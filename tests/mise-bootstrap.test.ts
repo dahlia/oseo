@@ -570,6 +570,10 @@ test("metadata verification precedes saves and data restores", async () => {
   });
   assert.equal(steps[2]?.id, "policy");
   assert.equal(steps[2]?.with?.version, "${{ steps.release.outputs.version }}");
+  assert.match(
+    steps[2]?.with?.["config-hash"] ?? "",
+    /format\('\{0\}\{1\}', hashFiles\([\s\S]*\),\s*env\.MISE_DENO_VERSION\)/u,
+  );
   assert.equal(
     steps[2]?.with?.["metadata-directory"],
     "${{ steps.release.outputs.metadata-dir }}",
@@ -680,6 +684,7 @@ const denoArchive = "deno-aarch64-apple-darwin.zip";
 const denoSource = "https://dl.deno.land/release/v2.9.8/";
 const denoRelease =
   "https://github.com/denoland/deno/releases/download/v2.9.8/";
+const olderRelease = denoRelease.replace("2.9.8", "2.9.7");
 
 /**
  * Model the reviewed literal rules, not the Rust regex language or HTTP.
@@ -719,15 +724,22 @@ test("Deno routing is exact and confined to upstream setup", async () => {
   const pattern =
     "regex:^https://dl\\.deno\\.land/release/v2\\.9\\.8/" +
     "deno-aarch64-apple-darwin\\.zip";
+  const oldPattern = pattern.replace("9\\.8", "9\\.7");
   assert.deepEqual(rules, {
     [`${pattern}\\z`]: `${denoRelease}${denoArchive}`,
     [`${pattern}\\.sha256sum\\z`]: `${denoRelease}${denoArchive}.sha256sum`,
+    [`${oldPattern}\\z`]: `${olderRelease}${denoArchive}`,
+    [`${oldPattern}\\.sha256sum\\z`]: `${olderRelease}${denoArchive}.sha256sum`,
   });
   for (const suffix of ["", ".sha256sum"]) {
     const url = `${denoSource}${denoArchive}${suffix}`;
     assert.equal(
       fixtureUrlReplacement(url, rules),
       `${denoRelease}${denoArchive}${suffix}`,
+    );
+    assert.equal(
+      fixtureUrlReplacement(url.replace("2.9.8", "2.9.7"), rules),
+      `${olderRelease}${denoArchive}${suffix}`,
     );
     const others = [
       url.replace("2.9.8", "2.9.6"),

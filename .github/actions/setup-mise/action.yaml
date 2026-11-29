@@ -43,7 +43,7 @@ runs:
         cache-hit: ${{ steps.metadata.outputs.cache-hit }}
         install-args: ${{ inputs.install_args }}
         config-hash: >-
-          ${{ hashFiles(
+          ${{ format('{0}{1}', hashFiles(
             '**/mise.toml', '**/mise.lock',
             '**/mise.*.toml', '**/mise.*.lock',
             '**/.mise.toml', '**/.mise.lock',
@@ -57,7 +57,8 @@ runs:
             '**/.mise/config.toml', '**/.mise/config.lock',
             '**/.mise/config.*.toml', '**/.mise/config.*.lock',
             '**/mise/config.toml', '**/mise/config.lock',
-            '**/mise/config.*.toml', '**/mise/config.*.lock') }}
+            '**/mise/config.*.toml', '**/mise/config.*.lock'),
+            env.MISE_DENO_VERSION) }}
     - uses: actions/cache/save@v5
       if: steps.metadata.outputs.cache-hit != 'true'
       with:
@@ -82,13 +83,17 @@ runs:
         install: ${{ inputs.install }}
         install_args: ${{ inputs.install_args }}
       env:
-        # Route only these two official Deno assets; keep mise verification.
+        # Route only the pinned Deno assets; keep mise verification.
         MISE_URL_REPLACEMENTS: >-
           {
             "regex:^https://dl\\.deno\\.land/release/v2\\.9\\.8/deno-aarch64-apple-darwin\\.zip\\z":
             "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip",
             "regex:^https://dl\\.deno\\.land/release/v2\\.9\\.8/deno-aarch64-apple-darwin\\.zip\\.sha256sum\\z":
-            "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip.sha256sum"
+            "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip.sha256sum",
+            "regex:^https://dl\\.deno\\.land/release/v2\\.9\\.7/deno-aarch64-apple-darwin\\.zip\\z":
+            "https://github.com/denoland/deno/releases/download/v2.9.7/deno-aarch64-apple-darwin.zip",
+            "regex:^https://dl\\.deno\\.land/release/v2\\.9\\.7/deno-aarch64-apple-darwin\\.zip\\.sha256sum\\z":
+            "https://github.com/denoland/deno/releases/download/v2.9.7/deno-aarch64-apple-darwin.zip.sha256sum"
           }
         CURL_HOME: ${{ steps.policy.outputs.curl-home }}
         TMPDIR: ${{ runner.temp }}

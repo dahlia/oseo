@@ -59,12 +59,16 @@ The workflow's existing hosted and self-hosted placement is unchanged.
 Deno download routing
 ---------------------
 
-Only the upstream setup step receives `MISE_URL_REPLACEMENTS`. Two anchored
-regex rules route the Deno 2.9.8 macOS arm64 ZIP and its adjacent
+Only the upstream setup step receives `MISE_URL_REPLACEMENTS`. Anchored
+regex rules route the Deno 2.9.7 and 2.9.8 macOS arm64 ZIPs and their adjacent
 *.sha256sum* from `dl.deno.land` to the same assets in the official
 `denoland/deno` GitHub release. Both URLs must match in full, including the
 version, architecture, OS, and suffix. Other requests keep their existing
 routes. The setting is not exported to later steps or written to mise config.
+
+Self-hosted Mac native-support jobs temporarily use a `MISE_DENO_VERSION`
+override for reference execution. The setup cache key includes this override
+so the job restores the right installation without displacing the default.
 
 The rules use mise's `regex:` prefix, `^` start anchor, escaped literal dots,
 and Rust's `\z` end anchor. mise replaces the first regex match and stops

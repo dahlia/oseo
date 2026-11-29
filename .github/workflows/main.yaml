@@ -2373,6 +2373,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r1, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r1, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -2456,6 +2459,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r1, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r1, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -2729,6 +2735,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r3, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r3, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -2775,6 +2784,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r3, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r3, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -2889,6 +2901,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r4, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r4, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -2935,6 +2950,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r4, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r4, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -3207,6 +3225,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r5, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r5, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -3291,6 +3312,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r6, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r6, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -3375,6 +3399,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r6, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r6, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -3539,6 +3566,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r7, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r7, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -3585,6 +3615,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r7, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r7, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.
@@ -3679,6 +3712,9 @@ jobs:
       OSEO_PROPERTY_TIME_SCALE: >-
         ${{ contains(needs.mac_ready.outputs.r8, 'self-hosted')
         && '1' || '4' }}
+      MISE_DENO_VERSION: >-
+        ${{ contains(needs.mac_ready.outputs.r8, 'self-hosted')
+        && '2.9.7' || '' }}
     # Run 38551733723 lost a Linux shard to the previous 90-minute limit
     # while its work took a measured 32.9 to 62 minutes across runs; the
     # suites carry their own interrupt deadlines, so this is a backstop.

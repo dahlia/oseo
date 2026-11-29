@@ -1900,16 +1900,19 @@ test("eight Mac lanes route each label with its own hosted fallback", () => {
   }
 });
 
-/** The job-level scale a Mac-lane property job carries, by lane output. */
+/** The environment a Mac-lane property job carries, by lane output. */
 function fallbackEnvironment(runnerOutput: string) {
   return {
     OSEO_PROPERTY_TIME_SCALE:
       `\${{ contains(needs.mac_ready.outputs.${runnerOutput},` +
       ` 'self-hosted') && '1' || '${hostedFallbackTimeScale}' }}`,
+    MISE_DENO_VERSION:
+      `\${{ contains(needs.mac_ready.outputs.${runnerOutput},` +
+      " 'self-hosted') && '2.9.7' || '' }}",
   };
 }
 
-test("hosted fallback widens only Mac-lane property deadlines", () => {
+test("Mac-lane properties scope their deadline and Deno overrides", () => {
   // The scale restores the margin a Mac lane gives the fixed budgets, so
   // it must cover the family ratio the lane model converts walls with.
   assert.ok(Number.isSafeInteger(hostedFallbackTimeScale));
@@ -1953,8 +1956,9 @@ test("hosted fallback widens only Mac-lane property deadlines", () => {
       .flat()
       .filter((job) => job.family === "native support").length,
   );
-  // Without a Mac lane every job is hosted by design and keeps its limit.
+  // Without a Mac lane every job keeps its normal limit and tool version.
   assert.ok(!generated.includes("OSEO_PROPERTY_TIME_SCALE: >-\n        $"));
+  assert.ok(!generated.includes("MISE_DENO_VERSION:"));
   for (const job of macosJobs()) {
     assert.deepEqual(
       after.jobs[job.id]!.env,

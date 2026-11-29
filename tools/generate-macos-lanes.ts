@@ -536,22 +536,24 @@ function withReadinessNeed(block: string): string {
 const hostedFallbackFamilies: ReadonlySet<string> = new Set(["native support"]);
 
 /**
- * Job-level environment that widens only the interrupt limit of a Mac-lane
- * property job that the readiness probe sent to hosted `macos-15`. The
- * probe output is a JSON runner label array on a selected Mac lane and the
- * hosted JSON string, or empty when the probe was skipped, otherwise.
+ * Give hosted fallback jobs extra time and keep the previous Deno reference
+ * on self-hosted native support jobs while silent 2.9.8 exits are investigated.
  */
-function hostedFallbackEnvironment(
+function nativeSupportEnvironment(
   job: MacosLaneJob,
   runnerOutput: string,
 ): string {
   if (!hostedFallbackFamilies.has(job.family)) return "";
+  const runnerLabels = `needs.mac_ready.outputs.${runnerOutput}`;
+  const selfHosted = `contains(${runnerLabels}, 'self-hosted')`;
   return (
     "    env:\n" +
     "      OSEO_PROPERTY_TIME_SCALE: >-\n" +
-    `        \${{ contains(needs.mac_ready.outputs.${runnerOutput},` +
-    " 'self-hosted')\n" +
-    `        && '1' || '${hostedFallbackTimeScale}' }}\n`
+    `        \${{ ${selfHosted}\n` +
+    `        && '1' || '${hostedFallbackTimeScale}' }}\n` +
+    "      MISE_DENO_VERSION: >-\n" +
+    `        \${{ ${selfHosted}\n` +
+    "        && '2.9.7' || '' }}\n"
   );
 }
 
@@ -1066,7 +1068,7 @@ export function generateMacosWorkflow(
           `${pilotRunsOn ?? line}    if: \${{ !cancelled() }}\n` +
           (selfHosted
             ? "    needs:\n      - mac_ready\n" +
-              hostedFallbackEnvironment(job, runnerOutput)
+              nativeSupportEnvironment(job, runnerOutput)
             : predecessor == null
               ? selfHostedCount > 0
                 ? "    needs: mac_ready\n"
