@@ -399,8 +399,12 @@ export function inspectHostedMacSyntheticStack(
     const thread =
       queue !== null &&
       /^com\.apple\.main-thread\s+\(serial\)$/u.test(queue[1]!);
+    // Symbolicated sample reports can append a source location to a frame.
+    const frameText = text.replace(/(?<=\]) {2}[\w.-]+:[0-9]+$/u, "");
     const frame =
-      /^(\S+)\s+\(in (.+?)\)(?:\s+\+ [\d,.]+)?\s+\[([^\]]+)\]$/u.exec(text);
+      /^(\S+)\s+\(in (.+?)\)(?:\s+\+ [\d,.]+)?\s+\[([^\]]+)\]$/u.exec(
+        frameText,
+      );
     if (thread !== (parents.length === 0) || (!thread && !frame)) {
       return undefined;
     }

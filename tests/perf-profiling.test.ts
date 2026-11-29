@@ -333,6 +333,37 @@ test("hosted Mac smoke requires a complete named call-graph witness", () => {
   }
 });
 
+test("hosted Mac smoke accepts source locations emitted by sample", () => {
+  const symbolicated = hostedMacCallGraph
+    .replace("[0x1004]", "[0x1004]  generated.c:538")
+    .replace("[0x1024]", "[0x1024]  generated.c:106")
+    .replace("[0x1034]", "[0x1034]  runtime_binding.c:0");
+  assert.deepEqual(
+    inspectHostedMacSyntheticStack(symbolicated, "fixture"),
+    inspectHostedMacSyntheticStack(hostedMacCallGraph, "fixture"),
+  );
+  assert.equal(
+    inspectHostedMacSyntheticStack(
+      symbolicated.replace("[0x1024]", "[0x9040]"),
+      "fixture",
+    ),
+    undefined,
+  );
+  for (const suffix of [
+    "  generated.c",
+    "  generated.c:106 trailing-data",
+    " generated.c:106",
+  ]) {
+    assert.equal(
+      inspectHostedMacSyntheticStack(
+        hostedMacCallGraph.replace("[0x1024]", "[0x1024]" + suffix),
+        "fixture",
+      ),
+      undefined,
+    );
+  }
+});
+
 test("capture validates launch, bytes and frozen inputs", () => {
   for (const value of [null, {}, { kind: "existing-artifact" }]) {
     assert.throws(() => validateCaptureRequest(value));
