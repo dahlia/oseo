@@ -24,10 +24,7 @@ import { nativeTestArguments } from "./native-shard.ts";
 
 import { nativeTestWorkers } from "./native-test-workers.ts";
 
-const workerLimit = nativeTestWorkers(
-  availableParallelism(),
-  process.env.GITHUB_ACTIONS === "true",
-);
+const workerLimit = nativeTestWorkers(availableParallelism(), process.env);
 const input = process.argv.slice(2);
 const sharded = input.some(
   (arg) => arg === "--shard" || arg.startsWith("--shard="),

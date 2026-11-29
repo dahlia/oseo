@@ -28,17 +28,30 @@ import { fileURLToPath } from "node:url";
 import { nativeTestWorkers } from "../tools/native-test-workers.ts";
 
 test("uses the available CPUs on dedicated GitHub runners", () => {
-  assert.equal(nativeTestWorkers(3, true), 3);
-  assert.equal(nativeTestWorkers(4, true), 4);
-  assert.equal(nativeTestWorkers(2, true), 2);
+  const environment = {
+    GITHUB_ACTIONS: "true",
+    RUNNER_ENVIRONMENT: "github-hosted",
+  };
+  assert.equal(nativeTestWorkers(3, environment), 3);
+  assert.equal(nativeTestWorkers(4, environment), 4);
+  assert.equal(nativeTestWorkers(2, environment), 2);
+});
+
+test("shares CPUs between jobs on a self-hosted runner", () => {
+  const environment = {
+    GITHUB_ACTIONS: "true",
+    RUNNER_ENVIRONMENT: "self-hosted",
+  };
+  assert.equal(nativeTestWorkers(12, environment), 6);
+  assert.equal(nativeTestWorkers(1, environment), 1);
 });
 
 test("shares a local machine between two native lanes", () => {
   for (const cpus of [2, 3, 4, 8, 16, 32]) {
-    assert.ok(2 * nativeTestWorkers(cpus, false) <= cpus);
+    assert.ok(2 * nativeTestWorkers(cpus, {}) <= cpus);
   }
-  assert.equal(nativeTestWorkers(16, false), 8);
-  assert.equal(nativeTestWorkers(1, false), 1);
+  assert.equal(nativeTestWorkers(16, {}), 8);
+  assert.equal(nativeTestWorkers(1, {}), 1);
 });
 
 for (const exitCode of [0, 1]) {
