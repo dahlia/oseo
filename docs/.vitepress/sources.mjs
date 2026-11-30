@@ -56,10 +56,9 @@ for (const page of [
   const text = readFileSync(file, "utf8");
   const include = /^<!-- @include: ([^\n]+) -->\s*$/u.exec(text);
   const source = include == null ? file : resolve(dirname(file), include[1]);
-  const route = `/${page.replace(/(^|\/)index\.md$/u, "$1")}`;
-  published.set(file, route);
+  published.set(file, page);
   if (include != null) {
-    published.set(source, route);
+    published.set(source, page);
     included.set(file, source);
   }
   if (page.startsWith("adr/") && adrPattern.test(page.slice(4))) {
@@ -83,8 +82,51 @@ export const srcExclude = [
 
 export const adrIndex = adrs
   .toSorted((a, b) => a.page.localeCompare(b.page, "en"))
-  .map(({ page, title }) => `- [${title}](./${page.slice(4)})`)
+  .map(({ page, title }) => `- [${title}](/${page})`)
   .join("\n");
+
+// Resolve relative destinations from the file where each link was written.
+export function resolveRepositoryLink(
+  url,
+  source,
+  revision,
+  { format = "html", image = false } = {},
+) {
+  const html = format === "html";
+  if (html && source === es2026 && profileAnchors.has(url)) {
+    return profileAnchors.get(url);
+  }
+  if (/^(?:[a-z][\w+.-]*:|[/#?])/iu.test(url)) return;
+  const pathname = url.split(/[?#]/u, 1)[0];
+  if (pathname === "") return;
+  const suffix = url.slice(pathname.length);
+  const target = resolve(dirname(source), decodeURI(pathname));
+  const page =
+    published.get(target) ?? published.get(resolve(target, "index.md"));
+  if (page != null) {
+    if (html) {
+      const route = page.replace(/(^|\/)index\.md$/u, "$1");
+      const anchor = target === es2026 ? profileAnchors.get(suffix) : undefined;
+      return `/${route}${anchor ?? suffix}`;
+    }
+    // The plugin publishes section indexes as /section.md and skips the home.
+    const route =
+      page === "index.md" ? "" : page.replace(/\/index\.md$/u, ".md");
+    return `/${route}${suffix}`;
+  }
+  const path = relative(repoDir, target);
+  if (path === ".." || path.startsWith(`..${sep}`)) return;
+  const stat = lstatSync(target, { throwIfNoEntry: false });
+  if (stat == null) return;
+  const directory =
+    stat.isDirectory() ||
+    (stat.isSymbolicLink() && statSync(target).isDirectory());
+  const location = image
+    ? `https://raw.githubusercontent.com/dahlia/oseo/${revision}`
+    : `https://github.com/dahlia/oseo/${directory ? "tree" : "blob"}/${revision}`;
+  const encoded = path.split(sep).map(encodeURIComponent).join("/");
+  return `${location}/${encoded}${suffix}`;
+}
 
 // Rewrite Markdown tokens before VitePress normalizes URLs and checks links.
 // A whole-page include uses the original file, not the wrapper, as its base.
@@ -93,7 +135,6 @@ export function repositoryLinks(md, revision) {
     const file = state.env.realPath ?? state.env.path;
     if (file == null) return;
     const source = included.get(file) ?? file;
-    const base = dirname(source);
     for (const block of state.tokens) {
       for (const token of block.children ?? []) {
         const attr =
@@ -105,40 +146,10 @@ export function repositoryLinks(md, revision) {
         if (attr == null) continue;
         const url = token.attrGet(attr);
         if (url == null) continue;
-        if (source === es2026 && profileAnchors.has(url)) {
-          token.attrSet(attr, profileAnchors.get(url));
-          continue;
-        }
-        if (/^(?:[a-z][\w+.-]*:|[/#?])/iu.test(url)) continue;
-        const pathname = url.split(/[?#]/u, 1)[0];
-        if (pathname === "") continue;
-        const suffix = url.slice(pathname.length);
-        const target = resolve(base, decodeURI(pathname));
-        const route =
-          published.get(target) ?? published.get(resolve(target, "index.md"));
-        if (route != null) {
-          token.attrSet(
-            attr,
-            route +
-              (target === es2026
-                ? (profileAnchors.get(suffix) ?? suffix)
-                : suffix),
-          );
-          continue;
-        }
-        const path = relative(repoDir, target);
-        if (path === ".." || path.startsWith(`..${sep}`)) continue;
-        const stat = lstatSync(target, { throwIfNoEntry: false });
-        if (stat == null) continue;
-        const directory =
-          stat.isDirectory() ||
-          (stat.isSymbolicLink() && statSync(target).isDirectory());
-        const location =
-          attr === "src"
-            ? `https://raw.githubusercontent.com/dahlia/oseo/${revision}`
-            : `https://github.com/dahlia/oseo/${directory ? "tree" : "blob"}/${revision}`;
-        const encoded = path.split(sep).map(encodeURIComponent).join("/");
-        token.attrSet(attr, `${location}/${encoded}${suffix}`);
+        const link = resolveRepositoryLink(url, source, revision, {
+          image: attr === "src",
+        });
+        if (link != null) token.attrSet(attr, link);
       }
     }
   });

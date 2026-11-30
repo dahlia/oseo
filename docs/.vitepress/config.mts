@@ -17,11 +17,19 @@
  */
 
 import { readFileSync } from "node:fs";
+import { sep } from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { defineConfig, type HeadConfig } from "vitepress";
+import llmstxt from "vitepress-plugin-llms";
 import { withMermaid } from "vitepress-plugin-mermaid";
 import { checkInternalLinks } from "./links.mjs";
-import { adrIndex, repositoryLinks, srcExclude } from "./sources.mjs";
+import {
+  adrIndex,
+  repositoryLinks,
+  resolveRepositoryLink,
+  srcExclude,
+} from "./sources.mjs";
 
 const stableOrigin = "https://oseo.dev";
 const canaryOrigin = "https://canary.oseo.dev";
@@ -44,6 +52,8 @@ if (
 }
 
 const title = "Oseo";
+const revision =
+  channel === "stable" ? version : process.env.GITHUB_SHA || "main";
 const description =
   "A native ahead-of-time engine for JavaScript and TypeScript";
 const origin =
@@ -59,6 +69,14 @@ const quickstart =
         "utf8",
       ).replaceAll("{{VERSION}}", version)
     : "";
+function markdownModuleId(path: string): string {
+  return fileURLToPath(new URL(path, import.meta.url))
+    .split(sep)
+    .join("/");
+}
+
+const installPage = markdownModuleId("../using/install.md");
+const adrPage = markdownModuleId("../adr/index.md");
 const head: HeadConfig[] = [
   ["link", { rel: "icon", type: "image/svg+xml", href: "/oseo-logo.svg" }],
   ["meta", { property: "og:site_name", content: title }],
@@ -79,6 +97,36 @@ const config = withMermaid(
     // Keep engineering records in the repository rather than rendering them.
     srcExclude,
     head,
+    vite: {
+      plugins: [
+        // Expand shared content before either plugin consumes the Markdown.
+        {
+          name: "oseo-docs-content",
+          enforce: "pre",
+          transform(source, id) {
+            if (id === installPage) {
+              return source.replace(
+                "<!-- OSEO_STABLE_QUICKSTART -->",
+                () => quickstart,
+              );
+            }
+            if (id === adrPage) {
+              return source.replace("<!-- OSEO_ADR_INDEX -->", () => adrIndex);
+            }
+          },
+        },
+        // The plugin's development middleware is unnecessary for static docs.
+        ...llmstxt({
+          title,
+          description,
+          domain: origin ?? undefined,
+          transformLink: (url, { sourcePath }) =>
+            resolveRepositoryLink(url, sourcePath, revision, {
+              format: "markdown",
+            }),
+        }).map((plugin) => Object.assign(plugin, { apply: "build" as const })),
+      ],
+    },
     transformPageData(page) {
       if (origin == null || page.relativePath === "404.md") return;
       const path = page.relativePath
@@ -94,15 +142,7 @@ const config = withMermaid(
     markdown: {
       include: { rebaseRelativeUrls: false },
       config(md) {
-        repositoryLinks(
-          md,
-          channel === "stable" ? version : process.env.GITHUB_SHA || "main",
-        );
-        md.core.ruler.before("normalize", "oseo-quickstart", (state) => {
-          state.src = state.src
-            .replace("<!-- OSEO_STABLE_QUICKSTART -->", () => quickstart)
-            .replace("<!-- OSEO_ADR_INDEX -->", () => adrIndex);
-        });
+        repositoryLinks(md, revision);
       },
     },
     buildEnd: (site) => checkInternalLinks(site.outDir, origin ?? undefined),

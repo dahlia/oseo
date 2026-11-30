@@ -5,6 +5,7 @@
   "devDependencies": {
     "mermaid": "12.3.0",
     "vitepress": "2.0.0-alpha.21",
+    "vitepress-plugin-llms": "https://pkg.pr.new/vitepress-plugin-llms@0583ed2",
     "vitepress-plugin-mermaid": "2.0.17"
   }
 }
