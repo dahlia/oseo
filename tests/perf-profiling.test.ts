@@ -25,6 +25,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -1562,10 +1563,14 @@ for (const scenario of [
     `artifact target oracle survives ${scenario}`,
     { skip: process.platform !== "linux" || process.arch !== "x64" },
     async (context) => {
-      const directory = mkdtempSync(join(tmpdir(), "oseo-target-oracle-"));
+      const directory = realpathSync(
+        mkdtempSync(join(tmpdir(), "oseo-target-oracle-")),
+      );
       const output = join(directory, "capture");
       const profiler = join(directory, "gdb");
+      const readelf = join(directory, "readelf");
       writeFileSync(profiler, "fake profiler\n", { mode: 0o700 });
+      writeFileSync(readelf, "fake symbol tool\n", { mode: 0o700 });
       const originalPath = process.env.PATH;
       process.env.PATH = directory;
       const bytes = Buffer.from([0, 255, 65, 10]);
@@ -1630,6 +1635,9 @@ for (const scenario of [
             ]);
           } else {
             assert.equal(timeout, 20_000);
+            if (name === "symbols-before") {
+              assert.deepEqual(argv, [readelf, "-n", process.execPath]);
+            }
           }
           const stdout = `${name}.stdout`;
           const stderr = `${name}.stderr`;
@@ -1753,6 +1761,10 @@ for (const scenario of [
         assert.equal(result.performanceEvidence, false);
         assert.equal(result.captures.length, 8);
         assert.ok(result.lifetimes.every((run: RunRecord) => run.groupGone));
+        assert.equal(
+          launches.filter(({ name }) => name === "symbols-before").length,
+          1,
+        );
         assert.equal(
           launches.filter(({ name }) => name === "preflight").length,
           1,
