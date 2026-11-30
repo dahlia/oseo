@@ -754,6 +754,8 @@ and
 Package manifests and versions
 ------------------------------
 
+Oseo follows [Semantic Versioning 2.0.0].
+
 All published `@oseo/*` packages use one lockstep version. npm and JSR
 manifests for the same package must report the same version. Internal package
 dependencies should use the workspace protocol rather than hard-coded local
@@ -785,6 +787,8 @@ both npm and JSR artifacts distribute the GPL text.
 Keep the npm and JSR license metadata in sync with the
 [*runtime support surface inventory*](./docs/runtime-support-surface.md)
 and preserve the MIT and upstream notices on the files covered by them.
+
+[Semantic Versioning 2.0.0]: https://semver.org/spec/v2.0.0.html
 
 ### Planned release workflow
 
