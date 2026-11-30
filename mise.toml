@@ -561,7 +561,10 @@ run = "node tools/perf/prepare.ts"
 [tasks."check:perf"]
 depends = ["build"]
 description = "Validate benchmark self-checks and evidence contracts"
-run = "node --test tests/perf-harness.test.ts tests/perf-driver.test.ts"
+run = '''
+node --test tests/perf-harness.test.ts tests/perf-driver.test.ts \
+  tests/perf-demo-comparison.test.ts
+'''
 
 [tasks."perf:build"]
 description = "Build and freeze the nine-form optimized measurement matrix"
@@ -575,6 +578,35 @@ run = "node tools/perf/measure.ts"
 [tasks."perf:correctness"]
 description = "Check all frozen roles without collecting measurement samples"
 run = "node tools/perf/correctness.ts"
+
+[tasks."perf:demo:build"]
+description = "Build and freeze the optimized preview demo matrix"
+depends = ["build"]
+usage = 'arg "<build_dir>" help="New build directory; parent must exist"'
+run = 'node tools/perf/demo-driver.ts build "${usage_build_dir?}"'
+
+[tasks."perf:demo:correctness"]
+description = "Check frozen demo forms without collecting measurement samples"
+usage = '''
+arg "<build_dir>" help="Frozen demo build directory"
+arg "<output_dir>" help="New correctness directory; parent must exist"
+'''
+run = '''
+node tools/perf/demo-driver.ts correctness \
+  "${usage_build_dir?}" "${usage_output_dir?}"
+'''
+
+[tasks."perf:demo:measure"]
+description = "Measure frozen preview demos in a Root-assigned exclusive slot"
+usage = '''
+arg "<build_dir>" help="Frozen demo build directory"
+arg "<output_dir>" help="New measurement directory; parent must exist"
+arg "<slot_json>" help="JSON record of the assigned measurement slot"
+'''
+run = '''
+node tools/perf/demo-driver.ts measure \
+  "${usage_build_dir?}" "${usage_output_dir?}" "${usage_slot_json?}"
+'''
 
 [tasks."generate:commands"]
 description = "Generate the static CLI command registry"

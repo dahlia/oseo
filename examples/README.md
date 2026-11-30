@@ -4,8 +4,8 @@ Preview demonstrations
 These three small programs are original examples under the repository's
 license. They use ECMAScript, erasable TypeScript, and the process subset in
 [ADR 0038](../docs/adr/0038-process-input-and-exit-subset.md). Node.js,
-Deno, and Oseo's native executables run the same source with the same
-output. No performance comparison has been measured.
+Deno, Bun, and Oseo's native executables run the same source with the
+same output.
 
 Run from the repository root with the mise-pinned tools. The Deno commands
 grant environment variable access for the Node.js-compatible `process`
@@ -34,7 +34,7 @@ height, each an integer from 1 through 512; a single width keeps height 24.
 Invalid dimensions or extra arguments produce a diagnostic and exit status 2.
 
 This workload exposes floating-point arithmetic, calls to `Math.sqrt()`,
-loops, and string construction. A future comparison can use arguments
+loops, and string construction. The comparison uses arguments
 `160 120` with empty standard input. The 1-by-1 image is exactly
 `P3\n1 1\n255\n127 127 255\n`; tests also pin asymmetric sphere colors
 and sky colors independently of the implementation.
@@ -57,9 +57,9 @@ empty input has zero lines, and interior empty lines remain searchable.
 Invalid patterns or extra arguments produce a diagnostic and exit status 2.
 
 This workload exposes input decoding, regular expressions, strings, JSON,
-arguments, and environment access. For the fixed future comparison, use
-*inputs/lines.txt* as standard input, pass `^눈|error` and `selected` as the
-two arguments, and set `DEMO_LABEL=ignored`. The expected JSON value is:
+arguments, and environment access. The comparison uses *inputs/lines.txt*
+as standard input, passes `^눈|error` and `selected` as the two arguments,
+and sets `DEMO_LABEL=ignored`. The expected JSON value is:
 
 ~~~~ json
 {
@@ -97,10 +97,9 @@ for non-finite numbers. The default output is
 `{"iterations":1000,"results":[3,7,11]}` followed by LF.
 
 This workload exposes repeated function calls and guarded addition, rather
-than a broad numerical algorithm. For a future comparison, run every form
+than a broad numerical algorithm. The comparison runs every form
 with argument `100000`, empty standard input, and expected output
-`{"iterations":100000,"results":[3,7,11]}` followed by LF. No timing or
-specialization benefit has been measured. The source forms must receive
+`{"iterations":100000,"results":[3,7,11]}` followed by LF. The forms receive
 identical arguments, input, and environment variables.
 
 Run the separate *inputs/numeric-edges.json* input with argument `2`. For
@@ -127,7 +126,7 @@ Verification
 *tests/preview-demos-cases.ts* holds every fixed case: arguments, standard
 input, `DEMO_LABEL`, and the exact standard output, standard error, and
 exit status. The two ray tracer workloads are pinned by output length and
-SHA-256 digest instead of inline text. Two tests run these cases.
+SHA-256 digest instead of inline text.
 
 *tests/preview-demos.test.ts* imports `node:test` and `node:assert/strict`
 directly and runs each program as a subprocess under both Node.js and Deno,
@@ -158,3 +157,51 @@ string-hinted forms record identical counters in both modes, as do all three
 forms with specialization disabled: a string hint suppresses the
 specialization rather than missing its guard. The executables that
 `oseo build` retains carry no observation counters.
+
+
+Comparison runs
+---------------
+
+Build the matrix and check the fixed cases from the repository root. Use
+new directories for the build and correctness output.
+
+~~~~ sh
+mkdir -p artifacts
+mise run perf:demo:build artifacts/.oseo-demo-build
+mise run perf:demo:correctness \
+  artifacts/.oseo-demo-build artifacts/.oseo-demo-correctness
+~~~~
+
+The matrix includes optimized Oseo with specialization enabled and disabled,
+Node.js, Deno, Bun, and their single-executable forms. Correctness checks
+stdout and stderr bytes and exit status for every fixed case, including
+invalid input. The separate numeric builds record specialization counters
+on the edge input. `mise run check:perf` tests the comparison harness without
+building or running the full demo matrix. The correctness task writes
+*correctness.json* and raw launch records. A passing run establishes byte
+parity for the fixed cases on that host.
+
+For performance evidence, build into a new directory from a clean checkout.
+Measure that build on the same host and at the same commit, in a slot
+assigned exclusively to the run. Save a JSON file under *artifacts/* with a
+string `runId` and a `conditions` object. In `conditions`, record `power`,
+`backgroundLoad`, and `notes` for the slot and set `cachePolicy` to
+`warm-process-launch`.
+
+~~~~ sh
+mise run perf:demo:measure \
+  artifacts/.oseo-demo-build artifacts/.oseo-demo-measurement \
+  artifacts/.oseo-demo-slot.json
+~~~~
+
+Each startup and workload series uses three warmups and 15 retained
+launches per form in rotating order. Both series measure from process
+launch through output capture and exit, then check the result. Startup uses
+the same program and launcher as the workload series with a small input,
+so the measurement includes initialization and that invocation's work.
+Separate runs use `/usr/bin/time` to record peak resident set size.
+Executable sizes are file sizes, and interpreted forms report the launcher
+and source sizes separately. The run writes samples and distributions to
+*measured.json* and the instrumented numeric results to *observations.json*.
+Reports describe the fixed inputs and the producing host. The preview
+comparison requires measured runs on Linux AMD64 and macOS AArch64.
