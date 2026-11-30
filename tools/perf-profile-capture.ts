@@ -31,7 +31,11 @@ import {
 import { arch, hostname, release } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { discoverProfilingTools, executablePath } from "./perf-profile.ts";
+import {
+  discoverProfilingTools,
+  executablePath,
+  profilingProbes,
+} from "./perf-profile.ts";
 import { buildFixedProfileSmoke } from "./perf-profile-smoke.ts";
 import type {
   StructuredDataInput,
@@ -649,6 +653,28 @@ function stackCaptureResult(
   };
 }
 
+/** Match the complete target PID in GDB's detach record. */
+export function gdbDetachedFrom(text: string, pid: number): boolean {
+  const records = [
+    ...text.matchAll(
+      /^\[Inferior \d+ \(process (\d+)\) detached\][ \t]*\r?$/gmu,
+    ),
+  ];
+  return records.length === 1 && records[0]![1] === String(pid);
+}
+
+/** The process identity probe that precedes each Mac sampler. */
+export function sampleIdentityArgv(pid: number): readonly string[] {
+  return ["/bin/ps", "-p", String(pid), "-o", "comm="];
+}
+
+/** Confirm the installed sample supports the capture arguments. */
+export function sampleSupportsCapture(help: string): boolean {
+  return (
+    /duration/iu.test(help) && /interval/iu.test(help) && /-file/u.test(help)
+  );
+}
+
 /** Collect distinct Mac samplers together; Linux keeps serial GDB stops. */
 export async function captureOwnedStacks(
   options: OwnedStackCapture,
@@ -683,13 +709,10 @@ async function collectOwnedStacks(
         // Exit/attach races are retained as failures, never as samples.
       }
     } else {
-      const ps = await execute(`identity-${index}`, [
-        "/bin/ps",
-        "-p",
-        String(target.pid),
-        "-o",
-        "comm=",
-      ]);
+      const ps = await execute(
+        `identity-${index}`,
+        sampleIdentityArgv(target.pid),
+      );
       identityMatches =
         goodRun(ps) &&
         readFileSync(join(directory, ps.stdout), "utf8").trim() ===
@@ -744,7 +767,7 @@ async function collectOwnedStacks(
     const stack = inspectStack(raw + "\n" + stderr, platform);
     const processMatches =
       platform === "linux"
-        ? raw.includes(`process ${target.pid}`)
+        ? gdbDetachedFrom(raw, target.pid)
         : new RegExp(`^Process:.*\\[${target.pid}\\]`, "mu").test(raw);
     const targetAliveAtCompletion = !target.exited();
     // Lifecycle duration is only a lower-bound check, not sample coverage.
@@ -913,7 +936,8 @@ async function captureWithStackEvidence(
       join(directory, "discovery"),
       session,
     );
-    if (!JSON.parse(discovery).completed) {
+    const discovered = JSON.parse(discovery);
+    if (!discovered.completed) {
       throw new Error("Discovery interrupted or cleanup incomplete");
     }
     if (
@@ -976,27 +1000,44 @@ async function captureWithStackEvidence(
       chmodSync(join(directory, "files", String(index)), entry.mode);
     }
     writeJson(join(directory, "file-map.json"), before);
-    const symbolArgv =
-      process.platform === "linux"
-        ? [executablePath("readelf") ?? "readelf", "-n", request.executable]
-        : ["/usr/bin/dwarfdump", "--uuid", request.executable];
-    const symbolsBefore = await execute("symbols-before", symbolArgv);
+    const symbolTool = discovered.symbolToolPath;
+    if (
+      !isString(symbolTool) ||
+      !isAbsolute(symbolTool) ||
+      executablePath(symbolTool) !== symbolTool
+    ) {
+      throw new Error("Capture symbol tool unavailable");
+    }
+    const symbolArgv = [
+      symbolTool,
+      process.platform === "linux" ? "-n" : "--uuid",
+      request.executable,
+    ];
     const profiler =
       process.platform === "linux"
         ? executablePath("gdb")
         : executablePath("/usr/bin/sample");
     if (profiler == null) throw new Error("Capture tool unavailable");
+    const profilerName =
+      process.platform === "linux" ? "gdb" : "/usr/bin/sample";
+    if (
+      profilingProbes(process.platform).some(
+        (argv, index) =>
+          argv[0] === profilerName &&
+          discovered.commands[index]?.toolPath !== profiler,
+      ) ||
+      symbolTool === profiler
+    ) {
+      throw new Error("Capture tool identity differs from discovery");
+    }
+    const symbolsBefore = await execute("symbols-before", symbolArgv);
     const profilerBefore = fileIdentity(profiler);
     writeJson(join(directory, "profiler-before.json"), profilerBefore);
     if (process.platform === "darwin") {
       const help =
         readFileSync(join(directory, "discovery", "9.stderr"), "utf8") +
         readFileSync(join(directory, "discovery", "9.stdout"), "utf8");
-      if (
-        !/duration/iu.test(help) ||
-        !/interval/iu.test(help) ||
-        !/-file/u.test(help)
-      ) {
+      if (!sampleSupportsCapture(help)) {
         throw new Error(
           "Installed sample help does not confirm capture syntax",
         );

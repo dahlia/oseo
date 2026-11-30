@@ -29,7 +29,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { delimiter, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** Read-only discovery commands; none launches a profiling target. */
@@ -73,12 +73,14 @@ export function profilingProbes(
 }
 
 /** Resolve an installed executable without installing or modifying it. */
-export function executablePath(command: string): string | null {
+export function executablePath(
+  command: string,
+  searchPath: string = process.env.PATH ?? "",
+  cwd: string = process.cwd(),
+): string | null {
   const candidates = isAbsolute(command)
     ? [command]
-    : (process.env.PATH ?? "")
-        .split(delimiter)
-        .map((entry) => join(entry, command));
+    : searchPath.split(delimiter).map((entry) => resolve(cwd, entry, command));
   for (const candidate of candidates) {
     try {
       accessSync(candidate, constants.X_OK);
@@ -99,6 +101,9 @@ export async function discoverProfilingTools(
   mkdirSync(directory, { recursive: false });
   const session = sharedSession ?? new ProfilingSession();
   const commands: object[] = [];
+  const symbolToolPath = executablePath(
+    process.platform === "linux" ? "readelf" : "/usr/bin/dwarfdump",
+  );
   let completed = false;
   const bundle = (): string =>
     JSON.stringify(
@@ -109,6 +114,7 @@ export async function discoverProfilingTools(
         architecture: process.arch,
         cwd: process.cwd(),
         developerDirectory: process.env.DEVELOPER_DIR ?? null,
+        symbolToolPath,
         interrupted: session.interrupted,
         completed: completed && session.interrupted == null,
         commands,
