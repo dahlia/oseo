@@ -62,6 +62,8 @@ const origin =
     : channel === "canary"
       ? canaryOrigin
       : null;
+const plausibleDomain =
+  origin == null ? "" : (process.env.PLAUSIBLE_DOMAIN?.trim() ?? "");
 const quickstart =
   channel === "stable" && version != null
     ? readFileSync(
@@ -99,6 +101,18 @@ const config = withMermaid(
     head,
     vite: {
       plugins: [
+        {
+          name: "oseo-plausible-domain",
+          config(_config, { command }) {
+            return {
+              define: {
+                "import.meta.env.VITE_PLAUSIBLE_DOMAIN": JSON.stringify(
+                  command === "build" ? plausibleDomain : "",
+                ),
+              },
+            };
+          },
+        },
         // Expand shared content before either plugin consumes the Markdown.
         {
           name: "oseo-docs-content",

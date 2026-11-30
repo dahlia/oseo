@@ -16,7 +16,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { init } from "@plausible-analytics/tracker";
 import DefaultTheme from "vitepress/theme";
 import "./logo.css";
+
+const plausibleDomain = import.meta.env.VITE_PLAUSIBLE_DOMAIN;
+if (!import.meta.env.SSR && plausibleDomain) {
+  init({ domain: plausibleDomain });
+}
 
 export default DefaultTheme;

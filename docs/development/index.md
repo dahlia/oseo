@@ -44,3 +44,7 @@ identity. Stable builds include the version's download and install
 instructions. Canary builds show their canary version and link to the
 stable site. Preview builds are not indexed and do not include release
 downloads; a local build with no release metadata is a preview.
+
+Set the GitHub Actions repository variable `PLAUSIBLE_DOMAIN` to `oseo.dev`
+to enable Plausible Analytics. Stable and canary builds report to the same
+Plausible site. Preview builds and the development server keep analytics off.
