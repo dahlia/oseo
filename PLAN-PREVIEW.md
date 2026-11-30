@@ -58,8 +58,10 @@ tests their output and exit status under Node.js and Deno and as checked
 and optimized native executables on Linux AMD64 and macOS AArch64. The CLI
 guide gives the build and run commands for the [checkout demos].
 
-The preview comparison against Node.js, Deno, and Bun is pending. The
-executable-size investigation remains optional.
+The [preview demo comparison] records measured runs against Node.js, Deno,
+and Bun on Linux AMD64 and macOS AArch64. The preview remains open until
+the landing commit passes the integration gate. The executable-size
+investigation remains optional.
 
 The [M5 performance and code-size report] measured Oseo alone, using
 instrumented native test fixtures on one machine. The median executable was
@@ -68,6 +70,7 @@ was 6.8 ms and median peak resident set was 6,104 KiB.
 
 [ADR 0038]: ./docs/adr/0038-process-input-and-exit-subset.md
 [checkout demos]: ./docs/using/cli.md#preview-demos-from-a-checkout
+[preview demo comparison]: ./docs/evidence/performance/preview-demos.md
 [M5 performance and code-size report]: ./docs/evidence/m5-performance/README.md
 
 
@@ -164,18 +167,17 @@ input. The `number`-hinted variant exercises guard hits and generic fallbacks
 on the edge input. Both the unhinted variant and the variant with deliberately
 wrong `string` hints use the generic addition path. Tests collect guard
 counts in separate builds with the compiler's `observeSpecialization` option.
-The comparison will time builds without observation counters.
+The comparison timed builds without observation counters.
 
 ### Comparison measurements
 
-An evidence document records, for each demonstration program, the
-executable size, startup time, peak resident set, and run time of Oseo's
-executable against `node`, Deno, and Bun, and against their single-executable
-forms: Node.js single executable applications, `deno compile`, and
-`bun build --compile`. Measurements run on Linux AMD64 and macOS AArch64 with
-the method and its limits stated, using the harness from the first checkpoint
-of [*PLAN-PERF.md*](./PLAN-PERF.md), which pins Bun and the single-executable
-tools through mise. A result where Oseo is slower is reported as measured.
+The [preview demo comparison] records executable size, startup time, peak
+resident set, and run time for both Oseo specialization modes and the
+runtime and standalone forms of Node.js, Deno, and Bun. It gives the method
+and limits for all five sources and retains samples from both hosts. The
+demo driver shares sampling utilities with the performance harness
+described in [*PLAN-PERF.md*](./PLAN-PERF.md). That plan's separate
+four-kernel live profiling remains pending.
 
 ### Executable size investigation
 

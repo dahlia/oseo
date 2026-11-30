@@ -162,6 +162,9 @@ specialization rather than missing its guard. The executables that
 Comparison runs
 ---------------
 
+The [preview demo comparison] reports results for all five sources on Linux
+AMD64 and macOS AArch64 and links to the retained samples.
+
 Build the matrix and check the fixed cases from the repository root. Use
 new directories for the build and correctness output.
 
@@ -205,3 +208,5 @@ and source sizes separately. The run writes samples and distributions to
 *measured.json* and the instrumented numeric results to *observations.json*.
 Reports describe the fixed inputs and the producing host. The preview
 comparison requires measured runs on Linux AMD64 and macOS AArch64.
+
+[preview demo comparison]: ../docs/evidence/performance/preview-demos.md
