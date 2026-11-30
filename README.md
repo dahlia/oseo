@@ -45,10 +45,10 @@ printf '서울\n도쿄\n' | DEMO_LABEL=travel ./line-match '도쿄'
 The standalone CLI includes Node.js and acquires pinned Zig on the first
 native build. The compiled program runs without Node.js or Zig.
 See the [installation guide](./docs/using/install.md) for npm, pnpm, and
-mise installs, or [build the CLI from a checkout].
+mise installs. To try the current source, build and run the [checkout demos].
 
 [GitHub Releases]: https://github.com/dahlia/oseo/releases
-[build the CLI from a checkout]: ./docs/using/install.md#build-from-a-checkout
+[checkout demos]: ./docs/using/cli.md#preview-demos-from-a-checkout
 
 
 How it works

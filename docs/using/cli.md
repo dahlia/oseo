@@ -124,6 +124,43 @@ for readers but does not promise crash durability.
 [ADR 0037]: ../adr/0037-retained-native-executables.md
 
 
+Preview demos from a checkout
+-----------------------------
+
+After [building the CLI from a checkout][built from a checkout], run these
+commands from the repository root on Linux AMD64 or macOS AArch64.
+`oseo build` uses the optimized configuration by default. Use `--zig` to
+select the Zig installed by mise and `-o` to save each executable in
+*artifacts/preview/*.
+
+~~~~ sh
+(
+  set -e
+  mkdir -p artifacts/preview
+  zig_path=$(mise which zig)
+  mise run oseo build examples/ray-tracer.ts \
+    --zig "$zig_path" -o artifacts/preview/ray-tracer
+  ./artifacts/preview/ray-tracer 32 24 > artifacts/preview/image.ppm
+
+  mise run oseo build examples/line-match.ts \
+    --zig "$zig_path" -o artifacts/preview/line-match
+  printf '서울\n도쿄\n' |
+    DEMO_LABEL=travel ./artifacts/preview/line-match '도쿄'
+
+  for demo in numeric-hinted numeric-unhinted numeric-wrong-hints; do
+    mise run oseo build "examples/$demo.ts" \
+      --zig "$zig_path" -o "artifacts/preview/$demo"
+    "./artifacts/preview/$demo" 2 < examples/inputs/numeric-edges.json
+  done
+)
+~~~~
+
+The ray tracer writes a PPM image. The line matcher prints one JSON object
+with the matching input line, and all three numeric variants print the same
+JSON result. See the sample inputs, expected results, and test commands in
+the [preview demos README](../../examples/README.md).
+
+
 Compile and run a script
 ------------------------
 

@@ -4,14 +4,13 @@ Technical preview plan
 Status
 ------
 
-Implementation status: in progress. This plan defines a short
-checkpoint that makes Oseo demonstrable to people outside the project before
-M6 begins: ordinary TypeScript programs compile, the CLI retains a native
-executable, a program can read its arguments and input and set its exit
-status, and a few demonstration programs come with measured comparisons
-against Node.js, Deno, and Bun. It reserves no milestone, changes no
-ECMAScript compatibility count, and does not decide a release, which
-[*PLAN-RELEASE.md*](./PLAN-RELEASE.md) keeps open.
+The preview is in progress. It gives people outside the project a way to try
+Oseo before M6 begins. The checkpoint covers compiling ordinary TypeScript
+programs, retaining a native executable, reading program input and arguments,
+setting exit status, and comparing the demos with Node.js, Deno, and Bun.
+It reserves no milestone, changes no ECMAScript compatibility count, and
+does not decide a release, which [*PLAN-RELEASE.md*](./PLAN-RELEASE.md)
+keeps open.
 
 This plan is governed by [*WHITEPAPER.md*](./WHITEPAPER.md),
 [*DESIGN.md*](./DESIGN.md), [*ROADMAP.md*](./ROADMAP.md),
@@ -32,11 +31,8 @@ runtimes. The preview shows what Oseo already does well and where it is still
 slow. It makes no performance claim that the comparison does not measure.
 
 
-Current boundary
-----------------
-
-The frontend admission below is implemented; the remaining gaps keep the
-current checkout from supporting that demonstration.
+Current status
+--------------
 
 The frontend accepts erasable TypeScript syntax at the Node.js type-stripping
 boundary, recorded in the
@@ -46,28 +42,33 @@ The hint vocabulary remains `any`, `bigint`, `boolean`, `null`, `number`,
 inline destructuring annotations. Other annotations erase without hints.
 Runtime TypeScript transformations remain unsupported.
 
-Every executable built for Linux AMD64 or macOS AArch64 is a checking
-build. `describeTarget()` in *packages/compiler/src/native.ts* requests
-AddressSanitizer and UndefinedBehaviorSanitizer for both execution targets,
-the generated C receives no optimization flag, and without one `zig cc`
-compiles in its debug mode. There is no optimized
-build configuration.
+`oseo build` retains an optimized native executable by default. Linux AMD64
+and macOS AArch64 support native execution. The `--target linux-aarch64-musl`
+option cross-links for AArch64 Linux. `oseo run` uses a temporary executable
+and defaults to the checked configuration. Both commands accept
+`--build-config`.
 
-The CLI compiles a source, runs the result from a temporary directory, and
-deletes it. There is no command that keeps the executable or builds it for
-another target, as [*PLAN-CLI.md*](./PLAN-CLI.md) describes.
+Compiled programs can read arguments and environment variables, read standard
+input through `readFileSync(0)` from `node:fs`, write to standard output and
+standard error, and set their exit status within the subset defined by
+[ADR 0038].
 
-A compiled program can print with `console.log()`, schedule timers, and read
-the clock. It cannot read its command-line arguments, environment, or
-standard input, and it cannot choose its exit status.
+The ray tracer, line matcher, and numeric kernel are in *examples/*. CI
+tests their output and exit status under Node.js and Deno and as checked
+and optimized native executables on Linux AMD64 and macOS AArch64. The CLI
+guide gives the build and run commands for the [checkout demos].
 
-The
-[M5 performance and code-size report](./docs/evidence/m5-performance/README.md)
-measured the native test fixtures on one machine: a median executable of
-12,021,452 bytes, with the smallest at 10,522,048 bytes, a median execution
-latency of 6.8 ms, and a median peak resident set of 6,104 KiB. Those
-fixtures are test programs, not workloads, they are instrumented builds, and
-the report compares Oseo with nothing else.
+The preview comparison against Node.js, Deno, and Bun is pending. The
+executable-size investigation remains optional.
+
+The [M5 performance and code-size report] measured Oseo alone, using
+instrumented native test fixtures on one machine. The median executable was
+12,021,452 bytes, with a minimum of 10,522,048 bytes. Median execution latency
+was 6.8 ms and median peak resident set was 6,104 KiB.
+
+[ADR 0038]: ./docs/adr/0038-process-input-and-exit-subset.md
+[checkout demos]: ./docs/using/cli.md#preview-demos-from-a-checkout
+[M5 performance and code-size report]: ./docs/evidence/m5-performance/README.md
 
 
 Work units
@@ -125,33 +126,18 @@ Help and shell completion are covered separately in that plan.
 
 ### Program input and exit status
 
-Programs get a small part of the Node.js process API. WinterTC's
-[CLI API proposal] is a draft
-that does not yet define standard input or output and does not name its
-argument property, so the preview does not target it. Node.js is the
-interface most existing command-line code uses, and the same subset becomes
-the first part of M7's `process` surface instead of a surface M7 must
-replace.
+The preview implements the Node.js process subset in [ADR 0038]. The decision
+followed the interface most existing command-line code uses and established
+the first part of M7's `process` surface. At the time, WinterTC's
+[CLI API proposal] was a draft with no standard input or output definitions
+and no name for its argument property.
 
-The candidate subset is `process.argv`, `process.env`, `process.exitCode`,
+The subset includes `process.argv`, `process.env`, `process.exitCode`,
 `process.exit()`, `process.stdout.write()` and `process.stderr.write()` for
-strings, and synchronous reading of standard input through
-`readFileSync(0)` from `node:fs`. An architecture decision fixes the exact
-members and how they deviate from Node.js before implementation. It must
-answer at least these questions:
-
- -  whether `process` is a global, a `node:process` module, or both, and how
-    `node:fs` enters the closed module graph;
- -  what `process.argv[0]` and `process.argv[1]` contain for a native
-    executable;
- -  how strings are encoded on output and decoded on input, and what
-    `readFileSync(0)` returns without an encoding argument when `Buffer` is
-    not available;
- -  what happens on a closed pipe or a write error;
- -  how `process.exit()` interacts with pending timers, promise jobs, and
-    buffered output; and
- -  which uses outside the subset are rejected at build time and with which
-    diagnostics.
+strings and `Uint8Array` values, and synchronous standard input through
+`readFileSync(0)` from `node:fs`. The ADR defines the global and builtin
+module exports, native argument layout, text and byte handling, closed-pipe
+behavior, early exit, and diagnostics for unsupported uses.
 
 Streams on `process.stdin`, `Buffer`, and other `node:fs` operations are out
 of scope. They depend on the file transport of [*PLAN-NIO.md*](./PLAN-NIO.md),
@@ -162,10 +148,10 @@ of M7.
 
 ### Demonstration programs
 
-Two or three programs live under *examples/* with tests. Each one runs
+Three programs live under *examples/* with tests. Each one runs
 unchanged under Node.js and Deno with the same output, uses only the admitted
-language and the input subset above, and shows a property the comparison
-measures. One candidate set, to be confirmed in the unit:
+language and the input subset above, and provides a workload for the
+comparison.
 
  -  a ray tracer that writes a PPM image to standard output;
  -  a text-processing tool that reads standard input and uses regular
@@ -173,10 +159,12 @@ measures. One candidate set, to be confirmed in the unit:
  -  a numeric kernel that runs with correct hints, without hints, and with
     deliberately wrong hints, producing the same output each time.
 
-The third program shows the guarded specialization model: only the timing
-changes. Its guard-hit and guard-miss counts come from a separate build
-compiled with the compiler's `observeSpecialization` option, which the CLI
-does not expose; the timed executables carry no instrumentation.
+The numeric variants produce the same output with identical arguments and
+input. The `number`-hinted variant exercises guard hits and generic fallbacks
+on the edge input. Both the unhinted variant and the variant with deliberately
+wrong `string` hints use the generic addition path. Tests collect guard
+counts in separate builds with the compiler's `observeSpecialization` option.
+The comparison will time builds without observation counters.
 
 ### Comparison measurements
 
@@ -211,9 +199,9 @@ Each has an accepted record:
     amends the sanitizer column of ADR 0014;
  -  [ADR 0037](./docs/adr/0037-retained-native-executables.md) defines the
     retained-executable destination and replacement contract that
-    [*PLAN-CLI.md*](./PLAN-CLI.md) requires before `build` lands; and
- -  [ADR 0038](./docs/adr/0038-process-input-and-exit-subset.md) defines the
-    process subset, its Node.js deviations, and its relation to M7.
+    [*PLAN-CLI.md*](./PLAN-CLI.md) requires for `build`; and
+ -  [ADR 0038] defines the process subset, its Node.js deviations, and its
+    relation to M7.
 
 The erasable TypeScript boundary changes the source-language profile, not
 the ECMAScript claim. The [M1 language profile](./docs/language-profile-m1.md)
