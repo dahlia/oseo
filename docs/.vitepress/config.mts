@@ -246,6 +246,10 @@ const config = withMermaid(
   }),
 );
 
+if (channel === "stable") {
+  config.sitemap = { hostname: stableOrigin };
+}
+
 // The plugin lists Mermaid's transitive dependencies as top-level imports.
 // Under pnpm, pre-bundle Mermaid itself so Vite resolves them from Mermaid.
 config.vite.optimizeDeps.include = ["mermaid"];
