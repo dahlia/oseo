@@ -101,11 +101,11 @@ behind one private runtime boundary. It measures immediate and heap
 representations, limb layouts, and external arithmetic components before
 selecting the remaining NaN-box tag or a backend.
 
-The M6 Web Crypto and selected M7 `node:crypto` surfaces are detailed in
-[*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md). That plan keeps API semantics and opaque
-key ownership behind an Oseo-owned provider boundary, separates cryptographic
-arithmetic from ECMAScript BigInt, and requires validated target artifact packs
-instead of an ambient host OpenSSL installation.
+[*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md) defines the target provider stack shared
+by M6 HTTPS and Web Crypto and the selected M7 `node:crypto` operations. It
+keeps API semantics and opaque key ownership behind an Oseo-owned boundary,
+separates cryptographic arithmetic from ECMAScript BigInt, and distinguishes
+validated build inputs from the generated executable's system dependencies.
 
 WebAssembly integration is detailed in [*PLAN-WASM.md*](./PLAN-WASM.md). Its
 first checkpoint compiles statically imported *.wasm* modules inside the closed
@@ -241,8 +241,8 @@ integration unit moved `Date` onto that real-time capability.
 
 M6 can begin its pure-data API groups earlier; its timer and performance work
 standardizes the APIs over that clock contract. `fetch()` waits for accepted
-and implemented socket and name-resolution backends plus an M6-owned TLS client
-and trust-store decision on both supported execution targets.
+and implemented socket and name-resolution backends plus the shared HTTPS
+and Web Crypto provider and trust decision on both execution targets.
 
 Selected M7 file APIs later extend the same operation, cancellation, buffer,
 and liveness contracts rather than creating a second event loop.
@@ -796,9 +796,10 @@ still depend on completing the relevant ECMAScript work.
 [*PLAN-M6.md*](./PLAN-M6.md) records the group prerequisites, standards
 boundary, and exit criteria in detail. Its monotonic-clock and `fetch()` work
 consume the native adapter gates in [*PLAN-NIO.md*](./PLAN-NIO.md); web API
-semantics, TLS client, and trust-store decisions remain owned by M6.
-[*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md) owns the separate Web Crypto algorithm,
-provider, packaging, and security-update boundary.
+semantics, TLS client behavior, and trust policy remain owned by M6. M6's
+HTTPS and Web Crypto provider and trust decision uses the target profiles,
+algorithm matrix, and distribution requirements in
+[*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md).
 [*PLAN-WASM.md*](./PLAN-WASM.md) owns static *.wasm* module integration, the
 AOT compiler decision, the JavaScript value and runtime-store boundary, and the
 runtime execution decision consumed by the WebAssembly API group.

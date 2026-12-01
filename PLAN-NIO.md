@@ -389,7 +389,8 @@ for native I/O. Its standardized timeout and performance work consumes the
 monotonic contract from this plan. `fetch()` begins only after the network
 capabilities, cancellation, buffer ownership, and deterministic adapter have an
 accepted decision and an implemented backend on both supported execution
-targets, and after M6 accepts its separate TLS client and trust-store decision.
+targets, and after M6 accepts the shared HTTPS and Web Crypto provider and
+trust decision in [*PLAN-M6.md*](./PLAN-M6.md).
 
 M6 owns Web API semantics, HTTP and TLS behavior, trust-store policy, streams,
 abort integration, and web-platform-test evidence. This plan owns transport

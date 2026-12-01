@@ -120,8 +120,8 @@ shared prerequisite; changing it updates this plan in the same change.
     Prerequisites: groups 1 through 5; accepted and implemented socket and
     name-resolution backends on Linux AMD64 and macOS AArch64, including the
     cancellation, buffer-lifetime, and fallback decisions under
-    [*PLAN-NIO.md*](./PLAN-NIO.md); and the accepted TLS client and trust-store
-    decision described below. The in-memory objects form a sub-checkpoint
+    [*PLAN-NIO.md*](./PLAN-NIO.md); and the shared provider and trust decision
+    described below. The in-memory objects form a sub-checkpoint
     that may land first: `Headers`, `Request`, and `Response` constructed
     and read by the program, with string and byte bodies, need groups 1
     and 4 and no transport, and stream-backed bodies join when group 5
@@ -129,10 +129,11 @@ shared prerequisite; changing it updates this plan in the same change.
     consumes that sub-checkpoint. It does not complete group 6; `fetch()`
     and the network, name-resolution, and TLS prerequisites do.
 7.  Web Crypto. `crypto.getRandomValues()`, `crypto.randomUUID()`, and
-    `SubtleCrypto`. Prerequisites: binary data and a reviewed cryptography
-    dependency decision. [*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md) owns the frozen
-    algorithm matrix, provider-independent semantic boundary, target artifact
-    packs, security updates, and conformance evidence. Oseo does not implement
+    `SubtleCrypto`. Prerequisites: binary data, the Web Crypto standards
+    decision, and the shared provider and trust decision.
+    [*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md) owns the frozen algorithm matrix,
+    provider-independent semantic boundary, target artifact packs, security
+    updates, and conformance evidence. Oseo does not implement
     primitives itself without recorded rationale.
 8.  WebAssembly. The JavaScript and web APIs required by the targeted
     edition. [*PLAN-WASM.md*](./PLAN-WASM.md) owns the core and API feature
@@ -185,22 +186,31 @@ the unspecified language scheduler.
 HTTPS security boundary
 -----------------------
 
-[*PLAN-NIO.md*](./PLAN-NIO.md) ends at asynchronous byte transport. M6 owns the
-TLS client and trust-store decision required before group 6 begins. That
-decision selects the provider or system framework on each supported target and
-records its pinned version or operating-system boundary, license, update path,
-C and Zig toolchain integration, static-link behavior, binary cost, and
-replacement boundary. A TLS choice does not select the group 7 Web Crypto
-implementation implicitly.
+[*PLAN-NIO.md*](./PLAN-NIO.md) ends at asynchronous byte transport. M6 owns
+the TLS client and trust behavior of `fetch()`. M6 accepts one provider and
+trust decision for HTTPS and Web Crypto. It follows the target profiles and
+provider probes in [*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md). The in-memory part of
+group 6 can proceed while that decision is open. HTTPS depends on evidence that
+the chosen stack can support the frozen Web Crypto matrix. HTTPS can land
+before the Web Crypto API implementation.
 
-The decision freezes the supported TLS and ALPN baseline, SNI behavior,
+The shared decision records the supported TLS and ALPN baseline, SNI behavior,
 certificate-chain and hostname verification, certificate-validity time source,
 revocation policy, trust-store discovery and override policy, and error mapping.
-Production uses the target's recorded trust source and fails with an owned
-capability or TLS error when that source is unavailable. It must not silently
-disable certificate or hostname verification. Handshake cancellation, shutdown,
-buffer lifetime, and scheduler handoff follow the same liveness rules as the
-transport beneath them.
+On macOS, use the platform trust evaluation. On Linux, honor the target's
+system trust inputs and administrator changes. Probe the distribution's
+trust-policy integration for GnuTLS, including p11-kit where available.
+For each target profile that uses OpenSSL, record which policy the adapter
+can enforce from its system trust inputs, including limitations of a CA bundle.
+Test administrator-installed roots and explicit distrust where the selected
+system interface exposes it. Production fails with an owned capability or TLS
+error when required trust material is unavailable. Certificate and hostname
+verification stay enabled. Handshake cancellation, shutdown, buffer lifetime,
+and scheduler handoff follow the transport's liveness rules. If the macOS
+HTTPS path uses Network.framework TLS, that framework owns the connection.
+The probe records how that path uses the native I/O adapter, including
+connection establishment, name resolution, and completion. Resolve any
+incompatible macOS transport choice before accepting the shared decision.
 
 Checked-in HTTPS tests use a loopback server, a private test CA, fixed leaf
 certificates, and an injected verification time. They cover a valid chain,
@@ -275,8 +285,9 @@ Performance and code size
 
 Each group records generated C size, executable size, and startup cost
 before and after it lands. Streams, Web Crypto, and WebAssembly receive
-size budgets when their conformance matrices are written. TLS and compression
-dependencies need recorded pinning, target, and replacement boundaries.
+size budgets when their conformance matrices are written. Record each TLS
+and compression dependency's target, version or ABI contract, and
+replacement boundary.
 [*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md) defines the stronger pack, offline-build,
 identity, and update requirements for cryptography.
 [*PLAN-WASM.md*](./PLAN-WASM.md) separately measures the static AOT compiler,
@@ -306,21 +317,18 @@ It does not depend on the earlier M6 API groups and does not complete group 8.
     implement group 3 and the data and queuing semantics in groups 4 and 5.
 5.  Complete the native socket and name-resolution adapter decision and both
     supported backends.
-6.  Probe candidate TLS clients and trust sources on Linux AMD64 and macOS
-    AArch64. Record Zig and C integration, static-link behavior, binary cost,
-    default trust-store discovery, deterministic loopback HTTPS evidence, and
-    AArch64 Linux compile-link evidence.
-7.  Accept the TLS client and trust-store decision from that target evidence.
+6.  Freeze the Web Crypto edition, algorithm matrix, key formats, and
+    server-runtime deviations in the separate cryptography standards decision.
+7.  Probe the shared provider profiles against that matrix and the HTTPS
+    trust requirements. Accept the shared decision and validate the target
+    inputs under [*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md).
 8.  Implement the in-memory `Headers`, `Request`, and `Response`
     sub-checkpoint of group 6. It may precede items 5 through 7 once the
     groups it uses are in place.
 9.  Implement `fetch()` with deterministic transport and TLS completion
     injection, completing group 6.
-10. Freeze the Web Crypto edition, algorithm matrix, key formats, and
-    server-runtime deviations in the separate cryptography standards decision.
-    Then complete the provider probes, accept the provider decision, build the
-    validated target packs, and implement group 7 through
-    [*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md).
+10. Implement and verify the Web Crypto API through
+    [*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md), completing group 7.
 11. Freeze the WebAssembly API matrix, resolve the runtime execution decision,
     and implement group 8 through [*PLAN-WASM.md*](./PLAN-WASM.md), reusing the
     static checkpoint where its semantics and artifacts match.
@@ -361,9 +369,9 @@ M6 is complete only when:
     supported target, validates certificate chains and hostnames, and passes the
     loopback security, cancellation, and failure corpus without a verification
     bypass;
- -  Web Crypto satisfies the frozen algorithm matrix through an accepted
-    provider and validated target packs, without requiring or automatically
-    discovering a host cryptography installation;
+ -  Web Crypto satisfies the frozen algorithm matrix through the same target
+    stack as HTTPS, with validated target inputs and documented build-host
+    and execution-time dependency requirements;
  -  WebAssembly satisfies its frozen core and API matrices through an accepted
     runtime execution engine, while static-import evidence remains separately
     identifiable and arbitrary runtime bytes are not limited to build-known

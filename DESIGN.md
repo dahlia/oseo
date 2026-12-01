@@ -871,12 +871,13 @@ support. Native I/O libraries and system frameworks are selected per operation
 and target under [*PLAN-NIO.md*](./PLAN-NIO.md), with a tested fallback rather
 than an assumption that one API covers every clock, socket, and file operation.
 
-The M6 compatibility boundary separately owns the TLS client, certificate and
-hostname verification, and trust-store decision layered over that transport.
-The Web Crypto and selected `node:crypto` surfaces use the separate
-provider-independent boundary in [*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md).
-Official builds consume pinned, validated target artifact packs through exact
-paths rather than discovering an ambient host OpenSSL installation.
+M6 owns TLS client behavior and system trust above the native transport.
+HTTPS, Web Crypto, and the selected `node:crypto` operations share the
+target's provider stack through Oseo-owned adapters. Generated programs
+include their Oseo runtime and adapter code in the executable. Third-party
+and system library dependencies follow the target profile in
+[*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md). Official compilation uses validated
+target inputs without requiring cryptography packages from the compiler host.
 
 The complete runtime archive is an implementation input, not a requirement that
 every executable retain every component. [*PLAN-DYN.md*](./PLAN-DYN.md) defines
@@ -1245,9 +1246,9 @@ dependency of later milestones:
  -  the BigInt immediate and heap representations, arithmetic component,
     literal materialization, and replacement boundary, as scoped by
     [*PLAN-BIGINT.md*](./PLAN-BIGINT.md);
- -  the Web Crypto and selected `node:crypto` provider ABI, algorithm matrix,
-    target artifact packs, update policy, and platform-provider replacement
-    boundary, as scoped by [*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md);
+ -  the provider and trust decision shared by HTTPS and Web Crypto, including
+    the cryptographic algorithm matrix, target artifact packs, update policy,
+    and provider replacement boundary in [*PLAN-CRYPTO.md*](./PLAN-CRYPTO.md);
  -  the native event-loop and system-library boundary, including the
     completion, cancellation, buffer-lifetime, and fallback decisions scoped by
     [*PLAN-NIO.md*](./PLAN-NIO.md);

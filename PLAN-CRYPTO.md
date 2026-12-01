@@ -5,11 +5,10 @@ Status
 ------
 
 Implementation status: planned, standards freeze and provider probes not
-started. This plan owns the cryptographic runtime boundary used by M6 Web
-Crypto and the selected M7 `node:crypto` compatibility surface. It does not
-admit either API to an active profile, select a provider, or make a
-cryptography library part of the host installation contract before the
-required evidence and architecture decisions exist.
+started. This plan owns the shared provider and distribution policy for M6
+HTTPS and Web Crypto and the selected M7 `node:crypto` surface. The target
+profiles below guide the probes. An architecture decision records the
+supported providers, versions, and trust boundaries once the evidence exists.
 
 This plan is governed by [*WHITEPAPER.md*](./WHITEPAPER.md),
 [*DESIGN.md*](./DESIGN.md), [*ROADMAP.md*](./ROADMAP.md),
@@ -34,16 +33,14 @@ cryptographic primitives and manages opaque key material. It does not choose
 algorithm names, parameter validation, key usages, extractability, error
 priority, promise scheduling, or Node.js compatibility behavior.
 
-The official distribution should be reproducible and usable offline. Compiling
-an Oseo program must not require the user to install OpenSSL, development
-headers, `pkg-config`, Perl, Make, Homebrew packages, or a distribution-specific
-`libssl-dev` package. A cryptography dependency is a pinned target artifact,
-not an ambient host capability.
+HTTPS and Web Crypto use the same provider stack on each target. The selected
+M7 `node:crypto` operations reuse that stack. Oseo owns the API semantics and
+can replace a provider behind its private operation table.
 
-The boundary must also leave provider replacement possible. OpenSSL is the
-leading portable candidate, not a public ABI. A later platform provider or
-different portable library should implement the same Oseo-owned operations
-without changing generated C, standards behavior, or stable Oseo target names.
+Official builds use validated target inputs and can run offline once those
+inputs are provisioned. The compiler host needs no separately installed TLS or
+cryptography library, headers, or `pkg-config` for this work. The generated
+executable's dependencies follow its target profile.
 
 
 Non-goals
@@ -53,10 +50,10 @@ Oseo does not implement cryptographic primitives from scratch as part of M6 or
 M7. An owned implementation of a primitive requires a separate rationale,
 expert review, known-answer and side-channel evidence, and a maintenance plan.
 
-The M6 HTTPS client and trust-store decision remains separate. TLS and Web
-Crypto may eventually share a dependency, but selecting one does not select
-the other. Certificate-chain building, hostname verification, ALPN, and system
-trust discovery remain M6 HTTPS concerns.
+[*PLAN-M6.md*](./PLAN-M6.md) defines the HTTPS behavior and trust requirements,
+including certificate-chain and hostname verification and trust discovery.
+M6's shared architecture decision records how the selected stacks meet those
+requirements and the Web Crypto matrix.
 
 This plan does not promise the complete Node.js `crypto` module. M7 selects
 operations from package evidence and publishes the exact supported surface.
@@ -76,9 +73,9 @@ Standards and compatibility boundary
 ------------------------------------
 
 The M6 opening decision freezes the targeted Minimum common web API edition and
-web-platform-test revision. Before group 7 begins, a separate cryptography
-decision freezes the Web Crypto edition, algorithm matrix, key formats, and
-server-runtime deviations against that test revision.
+web-platform-test revision. Before the shared provider probes, freeze the Web
+Crypto edition, algorithm matrix, key formats, and server-runtime deviations
+against that test revision in a cryptography standards decision.
 [Web Cryptography Level 2] is currently a working draft, so its latest text is
 evidence for a candidate matrix rather than an unversioned moving contract.
 
@@ -214,113 +211,113 @@ cryptography provider. Conversely, a provider's internal multiprecision
 implementation is not a candidate representation for JavaScript BigInt.
 
 
-Provider candidates
--------------------
+Target profiles and provider selection
+--------------------------------------
 
-Provider selection follows checked-in target probes and an architecture
-decision. The decision compares semantic coverage, stable high-level API,
-static-link support, target support, security response, release lifetime,
-license, redistribution, code size, allocator behavior, global state,
-threading, failure isolation, and replacement cost.
+Initial deployment uses one profile per native target ID. The form in
+[ADR 0015](./docs/adr/0015-native-target-identifiers.md) stays unchanged.
+Provider and linkage overrides are deferred until a supported use case needs
+them. Every generated executable includes the Oseo runtime and its selected
+Oseo adapter code. Deployment requires no Oseo shared runtime or adapter
+shared objects.
 
-### OpenSSL candidate
+On Linux, the provider and linkage policy follows the `gnu` or `musl` ABI
+suffix across architectures. The table lists the current Oseo targets and the
+evidence required for each. Each additional Linux architecture and ABI
+combination requires its own target admission and evidence.
 
-[OpenSSL 3.5 LTS] is the leading initial portable candidate. The implementation
-decision pins an exact patched release, source digest, build configuration, and
-accepted support window. It uses the high-level EVP and provider APIs through
-an Oseo-owned adapter. OpenSSL 3 releases use the
-[Apache License 2.0][OpenSSL license]; the artifact pack carries the required
-license and notice material.
+| Target               | Planned provider and linkage                                                                                                                                                    | Required evidence                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `linux-x86_64-gnu`   | Dynamic glibc. The embedded adapter loads a distribution-managed GnuTLS and Nettle stack, with distribution-managed OpenSSL as the fallback.                                    | Native execution and ELF inspection                               |
+| `linux-aarch64-musl` | Static musl, OpenSSL TLS and crypto, and all provider code they require. HTTPS reads trust data from the system at execution time.                                              | Cross-compile, link, and ELF inspection                           |
+| `macos-aarch64`      | System TLS and trust through Network.framework and Security.framework. Evaluate CryptoKit, CommonCrypto, and Security for the crypto operations, including any required bridge. | Native execution, framework linkage, and deployment-target checks |
 
-The probe uses a private `OSSL_LIB_CTX`, explicitly loads only the providers
-the artifact requires, and verifies that the algorithm matrix works without
-ambient OpenSSL configuration. Low-level algorithm APIs, ENGINE, the legacy
-provider, implicit global defaults, and arbitrary provider discovery are not
-part of the candidate contract.
+The probes compare coverage, API and ABI stability, security update windows,
+licenses and notices, packaging, process-global state, threading, failure
+isolation, and binary size. On GNU, the decision records supported
+distributions, SONAMEs, the minimum ABI and symbols for each complete stack,
+and the accepted trust integration. For musl, it pins an exact supported
+OpenSSL source release, digest, and build configuration. The musl probe
+checks that the link retains the provider code required by the matrix and
+that the build depends on no loadable OpenSSL provider modules. Successful
+initialization in the musl executable requires separate execution evidence.
+Windows requires a separate target decision.
 
-The default provider may be linked statically when the probe proves that every
-required implementation is retained and initialized. A later FIPS pack remains
-a distinct profile rather than a switch applied to the default pack.
+### GNU provider selection
 
-[OpenSSL 3.5 LTS]: https://openssl-library.org/roadmap/index.html
-[OpenSSL license]: https://www.openssl-library.org/source/license/index.html
+The embedded GNU adapter resolves libraries explicitly at execution time.
+On first use of the shared stack, it tries GnuTLS with Nettle, then OpenSSL
+if the first stack cannot be loaded or fails its ABI or required-symbol
+checks. It validates the complete candidate before publishing the
+process-wide selection for HTTPS, Web Crypto, and applicable M7 calls.
+A candidate can use directly loaded libraries or their documented
+transitive dependencies. Check the ABI of every library the adapter calls
+directly, including `libnettle`, `libhogweed`, and OpenSSL's `libcrypto`
+where used. For transitive dependencies, verify the distribution package
+relationships. Once selected, the stack stays fixed for the process. Report
+trust, TLS handshake, and cryptographic operation failures through the owning
+API without retrying another stack.
 
-### Other portable candidates
+The probes verify which operations GnuTLS can supply through documented
+APIs and which need Nettle's symmetric or public-key library. They check
+AES-CTR counter wrap, AES-KW, the supported ECDH curves and key formats, and
+RSA-OAEP and RSA-PSS parameters. A GnuTLS library with a matching SONAME can
+still predate APIs used by the adapter. Record the minimum usable versions and
+test incomplete installations. Oseo adapts keys and parameters at the standards
+boundary and delegates primitive operations to the selected libraries.
 
-[LibreSSL Portable] supports the current target operating systems and remains a
-valid comparison candidate. Its one-year stable-branch update period and API
-differences need to provide a measurable benefit over the OpenSSL adapter
-before Oseo accepts the additional maintenance and update cadence.
+Probe the matrix on each intended distribution with its default policy and
+representative restricted policies, including FIPS mode where available.
+Record which system crypto configuration each stack and directly called
+primitive library applies, and how policy-disabled operations surface as
+capability errors. Record the configurations that satisfy the matrix without
+bypassing policy or retrying another stack.
 
-[BoringSSL] is not the default candidate. Its own project documentation does
-not recommend general third-party dependency and provides no API or ABI
-stability guarantee. A future probe would need a specific advantage, a pinned
-source snapshot, and ownership of every update and compatibility change.
+### GNU dependency metadata
 
-[LibreSSL Portable]: https://www.libressl.org/releases.html
-[BoringSSL]: https://boringssl.googlesource.com/boringssl/+/HEAD/README.md
+GNU outputs must have no mandatory `DT_NEEDED` dependency on either stack,
+including through another needed library. The probe inspects the generated
+ELF and runs it with either complete stack, both complete stacks, incomplete
+or incompatible stacks, and neither stack installed. A build that includes
+the HTTPS and cryptography adapter records its runtime dependencies in
+artifact metadata.
 
-### Native platform candidates
+Evaluate [UAPI.12 `.note.dlopen`] for libraries the executable explicitly
+loads. Use a `soname` array for interchangeable SONAMEs in preference order
+at one load site. A flat array of libraries from both stacks would describe
+any single library as enough. Separate required entries would describe both
+stacks as mandatory. The packaging dependency accepts either complete stack.
+For each stack, cover all directly used libraries and verify that their
+packages bring in the required transitive dependencies at the recorded
+version and ABI floors. Use distribution package metadata to declare the
+alternative stacks where the note or its consumers cannot express them. Check
+the dependencies the target packaging tools generate before enabling automatic
+dependency inference. At execution time the adapter enforces availability and
+compatibility.
 
-A platform-specific provider is acceptable when it implements the same private
-operation table and passes the same standards, error, interoperability, and
-lifetime corpus. Platform selection must not silently change the advertised
-algorithm matrix.
-
-On macOS, a probe must not assume that CryptoKit alone covers the complete
-candidate matrix and every key format. It inventories CryptoKit, CommonCrypto,
-Security, and `SecKey`, then records any bridge, deployment-target, and
-framework-link requirements. A native adapter remains a future size, policy,
-or integration candidate rather than the initial assumption.
-
-Windows support receives a separate target decision. A future native adapter
-should evaluate CNG through `BCrypt` and `NCrypt`, not make the legacy CryptoAPI
-the new design baseline. MSVC, `clang-cl`, MinGW, SDK versions, key storage,
-provider policy, and error mapping are separate evidence partitions.
+[UAPI.12 `.note.dlopen`]: https://uapi-group.org/specifications/specs/elf_dlopen_metadata/
 
 
 Artifact pack and linking policy
 --------------------------------
 
-Official builds consume a content-addressed cryptography artifact pack produced
-by release automation. A pack contains:
+Official builds consume content-addressed target inputs provisioned by
+release automation. The packs record the target and deployment boundary,
+toolchain and flags, header and archive digests as applicable, source and
+patch digests for bundled dependencies, build and inspection results, and
+redistribution notices. The GNU pack records the runtime ABI contract and
+supplies any declarations the C adapter needs. Linking for the GNU target
+requires no GnuTLS, Nettle, or OpenSSL shared object. The macOS adapter uses
+the accepted SDK and framework interfaces. The musl pack supplies matching
+headers, configuration, and exact static TLS and crypto archives from the same
+OpenSSL build. The musl link step uses those archive paths. The probe checks
+that the executable has no shared library or dynamic loader dependency.
 
- -  target-specific public headers and generated configuration;
- -  the exact static cryptography archive and Oseo provider-adapter archive;
- -  dependency version, source URL, source digest, and patch digests;
- -  target, ABI, deployment target, compile flags, and toolchain identity;
- -  enabled providers, algorithms, and configuration options;
- -  archive and header digests;
- -  build and inspection records; and
- -  license, copyright, and NOTICE material required for redistribution.
-
-The Oseo runtime archive, `liboseo_crypto_openssl.a`, and `libcrypto.a` remain
-separate inputs. This keeps ownership and binary-size measurements visible and
-allows a future provider adapter to replace the OpenSSL archive without
-rewriting the language runtime.
-
-The linker receives exact archive paths from the validated pack. It does not
-search the host library path for `-lcrypto`, consult `pkg-config`, inherit
-Homebrew or system include directories, or accept an ABI-compatible-looking
-shared object. Provider headers and the archive come from the same pack.
-
-Initial pack evidence covers `linux-x86_64-gnu` and `macos-aarch64` execution,
-plus `linux-aarch64-musl` compile-link and inspection. Each pack proves that
-the selected C toolchain can consume its C ABI. Cross-target packs are
-downloaded or installed explicitly; the compiler does not treat a same-host
-pack as satisfying another target.
-
-A downstream system-integration profile may intentionally build against a
-named system OpenSSL installation. It records the discovered version,
-configuration, headers, archive or shared object, and unsupported
-reproducibility boundary. It is never an automatic fallback for a missing or
-invalid official pack and is not the artifact used for Oseo conformance
-results.
-
-The runtime archive reuse key includes the cryptography pack digest, adapter
-sources and headers, complete compile and link arguments, target, sanitizer
-mode, and observed toolchain identity. Changing a security release or build
-configuration invalidates the key.
+The build uses each target's validated inputs and resolves cross-target packs
+explicitly. It never substitutes compiler-host headers, libraries, or
+`pkg-config` results for a missing pack. The runtime archive reuse key
+includes the target pack digest, adapter sources and headers, compile and link
+arguments, target, sanitizer mode, and toolchain identity.
 
 
 Toolchain and distribution boundary
@@ -340,17 +337,16 @@ not be hidden by retrying an ambient compiler.
 
 The adapter probes compiler version, reported target, archiver and linker,
 C11 support, sysroot or SDK, deployment target, libc, sanitizer behavior, and
-the bundled cryptography ABI. `linux-aarch64-musl` cross compilation continues
-to use Zig unless an explicit cross-compiler adapter supplies equivalent
-evidence. Windows uses named MSVC, `clang-cl`, or MinGW adapters rather than a
-generic `cc` assumption.
+the applicable cryptography build interfaces. `linux-aarch64-musl` cross
+compilation continues to use Zig unless an explicit cross-compiler adapter
+supplies equivalent evidence. Windows uses named MSVC, `clang-cl`, or MinGW
+adapters rather than a generic `cc` assumption.
 
-Static cryptography does not prevent a native Oseo compiler from being
-distributed as one executable. The compiler does not need to link
-cryptography into itself when it only transports a pack as opaque build data.
-An official same-target compiler may embed a compressed pack, extract it into
-an Oseo-owned content-addressed cache, validate its digest, and pass exact
-paths to the toolchain.
+A native Oseo compiler can transport target packs as opaque build data,
+including static cryptography archives for musl. An official same-target
+compiler may embed a compressed pack, extract it into an Oseo-owned
+content-addressed cache, validate its digest, and pass exact paths to the
+toolchain.
 
 That design gives the user one distribution file, not a process that creates
 no files. Cross-target packs can remain optional downloads. A compiler that
@@ -362,12 +358,16 @@ path; it does not by itself remove Zig or other external native build tools.
 Security updates and operational policy
 ---------------------------------------
 
-Static linking transfers update responsibility to Oseo releases. The selected
-provider version and pack digest are recorded in produced artifacts so users
-can identify affected executables. A provider security update rebuilds target
-packs, invalidates compiler caches, reruns the complete cryptography corpus,
-and triggers an Oseo release or documented rebuild advisory according to the
-accepted response policy.
+On musl, a provider security fix needs a new static pack and regenerated
+applications. Record the provider version and pack digest in produced
+artifacts so users can identify affected builds. A fix invalidates affected
+caches, reruns the cryptography corpus, and triggers a release or rebuild
+advisory according to the accepted response policy.
+
+On GNU, an ABI-compatible distribution library update takes effect when the
+application restarts. Record the candidate ABI requirements in the executable
+and the provider selected at execution time in diagnostics. macOS framework
+updates follow the operating-system update path.
 
 The repository records how maintainers monitor upstream advisories, which
 severity and applicability findings require a release, and how rejected
@@ -380,11 +380,13 @@ startup, compile, or operation error according to the selected boundary. A
 separate restricted or FIPS profile publishes its different matrix and
 configuration explicitly.
 
-Provider initialization is bounded and context-owned. Configuration file
-lookup, environment-selected providers, mutable process-global defaults, and
-network access are disabled unless a later decision admits a specific use.
-Initialization and teardown are covered across multiple independent Oseo
-contexts in one process.
+Stack selection is process-wide and initialization is bounded. Providers can
+make network requests only for the application transport and trust behavior
+specified by the HTTPS decision. Mutable operation state, key ownership, and
+teardown remain context-owned. Document which system trust and policy inputs
+each adapter uses. Keep arbitrary OpenSSL module discovery outside the
+supported surface. Test concurrent initialization and teardown across
+independent Oseo contexts.
 
 
 Evidence and testing
@@ -419,11 +421,12 @@ compatibility tests compare the pinned Node.js release named by M7. Reference
 disagreement is retained as infrastructure or standards-version evidence, not
 silently resolved in favor of one host.
 
-The pack pipeline is tested offline from pinned source inputs. It verifies
-archive membership, exported symbols, forbidden dynamic dependencies, provider
-initialization, license payload, deterministic metadata, cache relocation,
-concurrent extraction, corrupted-pack rejection, and rebuild behavior after a
-dependency digest changes.
+Test pack provisioning and compilation offline from pinned inputs. Check
+license payloads, deterministic metadata, cache relocation, concurrent
+extraction, corrupted-pack rejection, and rebuilds after a digest changes.
+Inspect the musl archives and executable for required symbols and code, and
+check for forbidden dynamic dependencies. Verify provider initialization in
+the GNU and macOS execution lanes.
 
 Measurements record pack size, linked executable size per algorithm family,
 dead-stripping behavior, compiler startup, cold and warm extraction, compile
@@ -441,11 +444,12 @@ Delivery order
     against it.
 2.  Define the private operation table, owned error taxonomy, key and secret
     lifetime, scheduler handoff, and deterministic test adapter.
-3.  Check in OpenSSL, LibreSSL, and relevant platform-provider probes on the
-    configured target roles, retaining rejected evidence.
-4.  Accept an architecture decision for the initial provider, exact version,
-    adapter surface, static-link policy, target scope, update process, and
-    replacement triggers.
+3.  Probe the target profiles, GNU stack selection, and candidate coverage
+    against the frozen matrix. Coordinate the coverage probes needed by the
+    shared provider decision before M6 implements HTTPS.
+4.  Accept the M6 provider and trust decision. Record the target and ABI
+    floors, linkage, adapter surface, how each stack meets the M6 trust
+    requirements, and the security update process.
 5.  Build and validate content-addressed target packs, offline release tasks,
     notices, cache keys, and compiler consumption through exact paths.
 6.  Implement randomness, UUIDs, digest, symmetric algorithms, derivation,
@@ -474,16 +478,18 @@ The M6 part of this plan is complete only when:
  -  one frozen Web Crypto edition and algorithm matrix define the claim;
  -  every admitted operation, parameter combination, key format, and error
     path passes the applicable pinned web-platform tests;
- -  one accepted provider decision records version, license, source and build
-    digests, target scope, update policy, replacement boundary, and FIPS
-    non-claim;
- -  official compilation uses validated target packs and never requires or
-    automatically discovers a host OpenSSL installation;
+ -  the accepted shared decision records provider and trust policy, supported
+    target roles, build inputs, runtime compatibility, licenses, updates,
+    replacement, and the FIPS non-claim;
+ -  official builds use validated target inputs without needing an installed
+    compiler-host cryptography stack, and generated artifacts match the
+    linkage and dependency contract for each target role;
  -  opaque keys, secrets, asynchronous completions, collection, failure, and
     teardown satisfy the owned lifetime contract;
  -  known-answer, malformed-input, differential, interoperability, property,
     sanitizer, target, offline-packaging, and cache evidence passes;
- -  provider and pack identity are recoverable from produced artifacts; and
+ -  pack identity and linkage requirements are recoverable from produced
+    artifacts, and native GNU diagnostics identify the selected stack; and
  -  `mise run check`, `mise run test`, and the extended property task pass from
     a clean checkout within the published gate budgets.
 

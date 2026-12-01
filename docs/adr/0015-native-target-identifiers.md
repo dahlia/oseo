@@ -72,7 +72,10 @@ The canonical architecture names are `x86_64` and `aarch64`. Host adapters may
 accept spellings such as `amd64`, `x64`, and `arm64`, but they normalize those
 aliases before target selection. Serialized target IDs never contain aliases.
 
-The initial target IDs are:
+On Linux, architecture and ABI are independent. Both `x86_64` and `aarch64`
+can be paired with either `gnu` or `musl`. The table lists the initial Oseo
+targets and their supported uses. The other two combinations,
+`linux-x86_64-musl` and `linux-aarch64-gnu`, require separate admission.
 
 | Oseo target ID       | Zig target string    | Use                        |
 | -------------------- | -------------------- | -------------------------- |
