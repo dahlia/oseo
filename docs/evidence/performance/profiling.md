@@ -4,10 +4,9 @@ Profiling method and acceptance
 Status and contract
 -------------------
 
-This method belongs to the first Measurement checkpoint of
-[*PLAN-PERF.md*](../../../PLAN-PERF.md), alongside
-[*PLAN-PREVIEW.md*](../../../PLAN-PREVIEW.md). Linux GDB has recovered useful
-user stacks from actual optimized synthetic programs; the
+This method belongs to the performance plan's [measurement checkpoint].
+Linux GDB has recovered useful user stacks from optimized synthetic
+programs. The
 [smoke evidence](./profiling/linux-smoke/README.md) also retains a failed
 late attachment. This establishes limited tool and unwind feasibility,
 not corpus acceptance or measured costs. Portable capture is available. The
@@ -32,6 +31,8 @@ Linux AMD64 must execute `linux-x86_64-gnu`; macOS AArch64 must execute
 portability and inspection evidence only. It supplies no execution profile.
 The compiler host (Node.js or Deno) is separate from the execution host;
 profile the produced program, not the compiler or a compile-and-run wrapper.
+
+[measurement checkpoint]: ../../../PLAN-PERF.md#measurement
 
 
 Artifact and run procedure

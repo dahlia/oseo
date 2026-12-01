@@ -4,9 +4,7 @@ ADR 0038: Node.js process input and exit subset
 Status
 ------
 
-Accepted on 2026-11-08 for the program input and exit status unit of
-[*PLAN-PREVIEW.md*](../../PLAN-PREVIEW.md). Until that unit lands, compiled
-programs have no `process` global and every `node:` specifier stays rejected.
+Accepted on 2026-11-08 and implemented in the technical preview.
 
 This record admits two builtin modules, `node:process` and
 `node:fs`, with the exports listed below. It narrows the classification that
@@ -323,8 +321,8 @@ property reads return `undefined`.
 The differential harness gains standard input and byte-exact output
 comparison, which later NIO and M7 work can reuse.
 
-*docs/using/cli.md* drops its statement that standard input is unsupported and
-documents `oseo run SOURCE -- ARGS...` when the implementation lands.
+The [CLI guide](../using/cli.md) documents `oseo run SOURCE -- ARGS...`
+and shows how to pipe input into the checkout demos.
 
 
 Failure modes and replacement triggers
@@ -345,8 +343,6 @@ Reopen this decision if:
 Links
 -----
 
- -  [*PLAN-PREVIEW.md*](../../PLAN-PREVIEW.md) defines the unit this record
-    serves.
  -  [ADR 0009](./0009-module-identity-and-linking.md) defines module identity
     and linking.
  -  [ADR 0016](./0016-dynamic-source-boundary.md) keeps the graph closed.

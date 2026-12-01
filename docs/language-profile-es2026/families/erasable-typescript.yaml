@@ -40,7 +40,7 @@ scope:
     module reference enables verbatimModuleSyntax; its default TypeScript
     emitter drops these empty requests."
 owners:
-  - PLAN-PREVIEW.md
+  - docs/language-profile-es2026.md
   - packages/parser-babel/README.md
 evidence:
   differential:

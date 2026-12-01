@@ -108,11 +108,11 @@ were checked on 2026-11-02 and 2026-11-03.
     only on the path that reaches the reference. Plain uses of the
     `Function` global such as `instanceof Function` work; only its
     constructor forms are outside the profile.
- -  The TypeScript frontend rejects `import type`, type references to
-    non-primitive types, and optional parameters. A package that ships only
-    TypeScript source is therefore unusable today even when the resolver
-    finds it. Published JavaScript is the realistic input for the first
-    checkpoints.
+ -  The frontend now accepts [erasable TypeScript
+    syntax](./docs/language-profile-es2026.md#erasable-typescript-source),
+    including `import type`, type references, and optional parameters.
+    The first package checkpoints use published JavaScript. The later
+    TypeScript source unit will test installed packages that ship source.
  -  The audit of 48 pinned packages in
     [*docs/evidence/package-audit/README.md*](./docs/evidence/package-audit/README.md)
     found 13 packages whose selected ESM graph needs only the resolver, and
@@ -304,14 +304,12 @@ with annotations erased, comparing results, exceptions, guard success rates,
 generated code, and allocation. Boundary hints from `.d.ts` files are a later
 candidate with the same measurement and are not implemented by this plan.
 
-Before the condition is useful, the frontend must admit the TypeScript syntax
-that published source uses: `import type` and `export type`, type references
-to non-primitive types erased to no hint, optional parameters, and the
-remaining erasable annotation forms. `enum`, `namespace`, decorators, and
-parameter properties are not required by the candidate list and stay
-rejected until a corpus result needs them. Each admission keeps the
-type-erased program's semantics and is covered by the hint-invariance gates
-in [*DESIGN.md*](./DESIGN.md).
+The technical preview implemented the erasable TypeScript syntax this
+unit needs. The candidate list requires none of the runtime forms
+`enum`, value-bearing `namespace` declarations, decorators, or parameter
+properties. Those forms stay rejected until a corpus result needs them.
+Type erasure must preserve program behavior, as checked by the
+hint-invariance gates in [*DESIGN.md*](./DESIGN.md).
 
 
 JSR
@@ -469,10 +467,9 @@ Delivery order
     and publish the laboratory records with the reproducible install step.
 5.  When the HTTP objects checkpoint in [*PLAN-M6.md*](./PLAN-M6.md) lands,
     run rung 2 and record the Hono scenario.
-6.  Land the TypeScript source unit: the `oseo` condition, the frontend
-    admissions it needs, a fixture whose tarball ships the source, and the
-    three-way measurement. JavaScript package usability does not wait for
-    this unit.
+6.  Land the TypeScript source unit with the `oseo` condition, a fixture
+    whose tarball ships the source, and the three-way measurement.
+    JavaScript package usability does not wait for this unit.
 7.  Decide, from the corpus records, whether direct JSR source acquisition
     is worth a plan of its own.
 

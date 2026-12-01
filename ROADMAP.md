@@ -153,13 +153,18 @@ packages that npm, pnpm, or Yarn installed into *node\_modules* through
 M7 adds Node.js APIs or CommonJS. It reserves no milestone and changes no
 language semantics; its results are per-package scenario records.
 
-A technical preview checkpoint is recorded in
-[*PLAN-PREVIEW.md*](./PLAN-PREVIEW.md). Before M6 begins, it admits erasable
-TypeScript syntax, retains optimized native executables through `oseo build`,
-gives programs a small Node.js-compatible process subset for arguments,
-input, and exit status as the first part of M7's `process` surface, and
-publishes demonstration programs with measured comparisons. It reserves no
-milestone and decides no release.
+The technical preview checkpoint is complete. Oseo accepts [erasable TypeScript
+syntax](./docs/language-profile-es2026.md#erasable-typescript-source) and
+`oseo build` retains optimized native executables. The preview added the
+first part of M7's `process` surface, a Node.js-compatible subset for
+arguments, input, and exit status
+([ADR 0038](./docs/adr/0038-process-input-and-exit-subset.md)). The
+[CLI guide](./docs/using/cli.md#preview-demos-from-a-checkout) shows how
+to run the demos. The
+[comparison report](./docs/evidence/performance/preview-demos.md) records their
+results on Linux AMD64 and macOS AArch64. The checkpoint reserved no
+milestone. Release decisions remain in
+[*PLAN-RELEASE.md*](./PLAN-RELEASE.md).
 
 A performance track is recorded in [*PLAN-PERF.md*](./PLAN-PERF.md). It starts
 with an optimized build configuration and a benchmark corpus and harness

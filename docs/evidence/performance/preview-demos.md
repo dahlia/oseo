@@ -200,10 +200,8 @@ journals, raw streams, and correctness and counter records. The temporary
 macOS workspace was removed after transfer. Archive digests identify the
 original bundles. The JSON supplies the samples used for the tables.
 
-This comparison supplies the measured demo evidence for the [preview plan].
 Live profiling of the separate [performance plan]'s four kernels remains
 pending. That profiling must use the same artifacts as the four-kernel
 measurements. The demo results add no ECMAScript compatibility claim.
 
-[preview plan]: ../../../PLAN-PREVIEW.md
 [performance plan]: ../../../PLAN-PERF.md#measurement

@@ -4,11 +4,11 @@ Performance plan
 Status
 ------
 
-Implementation status: planned, not started. This plan defines how Oseo
-measures and improves the speed of compiled programs. It reserves no
-milestone and changes no language semantics or compatibility counts. Its
-first checkpoint runs alongside [*PLAN-PREVIEW.md*](./PLAN-PREVIEW.md), which
-uses its measurements.
+This plan defines how Oseo measures and improves the speed of compiled
+programs. The optimized build configuration and [preview demo comparison]
+are complete. The four-kernel comparison and live profiling remain open.
+This plan reserves no milestone and changes no language semantics or
+compatibility counts.
 
 This plan is governed by [*WHITEPAPER.md*](./WHITEPAPER.md),
 [*DESIGN.md*](./DESIGN.md), [*ROADMAP.md*](./ROADMAP.md),
@@ -17,6 +17,8 @@ This plan is governed by [*WHITEPAPER.md*](./WHITEPAPER.md),
 [M2 specialization contract](./docs/specialization-m2.md), and the records
 under *docs/adr/*. Evidence that changes one of those contracts updates the
 affected document in the same change.
+
+[preview demo comparison]: ./docs/evidence/performance/preview-demos.md
 
 
 Goal
@@ -60,21 +62,22 @@ The frontend reads the primitive annotations `any`, `bigint`, `boolean`,
 JSDoc tags, and primitive members of inline object, tuple, and array
 annotations on destructuring patterns. Only the M2 addition consumes hints.
 
-Both execution targets build every executable as a checking build:
-`describeTarget()` requests AddressSanitizer and UndefinedBehaviorSanitizer.
+Before optimized builds landed, both execution targets used what is now the
+`checked` configuration. In that configuration, `describeTarget()` requests
+AddressSanitizer and UndefinedBehaviorSanitizer.
 The [sanitizer activity audit](./docs/sanitizer-activity.md) records the
-verified coverage in the Zig and host C compiler lanes. The runtime
-archive is compiled with `-O2`, and the generated C receives no
-optimization flag, which leaves `zig cc` in its debug mode. Link-time
+verified coverage in the Zig and host C compiler lanes. A `checked` build
+compiles the runtime archive with `-O2` and passes no optimization flag
+for generated C, so `zig cc` compiles that code in debug mode. Link-time
 optimization is disabled with `-fno-lto` when prebuilt objects or additional
 generated sources are linked.
 
 The
 [M5 performance and code-size report](./docs/evidence/m5-performance/README.md)
-times the native test fixtures on one machine in that instrumented
+times the native test fixtures on one machine in the `checked`
 configuration. It is a baseline for those fixtures, not a benchmark, and it
-compares Oseo with no other engine. There is no benchmark corpus and no
-repeatable profiling method. Two investigations sampled stacks by hand:
+compares Oseo with no other engine. Before work on the measurement
+checkpoint began, two investigations sampled stacks by hand:
 [regexp property escape match cost](./docs/m5c-graph/regexp-property-escape-match-cost.md)
 used GDB, and the array lookup node above names no tool.
 
@@ -114,15 +117,15 @@ that the two configurations cannot diverge in behavior unnoticed.
 A benchmark corpus and harness come next. The corpus uses well-known
 kernels whose licenses allow redistribution, for example Richards,
 DeltaBlue, n-body, a ray tracer, JSON processing, and regular expression
-matching, limited to the admitted language profile and the input subset of
-[*PLAN-PREVIEW.md*](./PLAN-PREVIEW.md). Each benchmark checks its own output
-so that a fast wrong result fails.
+matching, limited to the admitted language profile and the
+[process input subset](./docs/adr/0038-process-input-and-exit-subset.md).
+Each benchmark checks its own output so that a fast wrong result fails.
 
 The harness runs each benchmark compiled by Oseo with specialization enabled
 and disabled, and under `node`, `node --jitless`, Deno, and Bun, and builds
-the single-executable forms that [*PLAN-PREVIEW.md*](./PLAN-PREVIEW.md)
-compares: Node.js single executable applications, `deno compile`, and
-`bun build --compile`. Bun and any single-executable tooling are pinned
+the same single-executable forms used in the [preview demo comparison].
+Those forms are Node.js single executable applications, `deno compile`,
+and `bun build --compile`. Bun and any single-executable tooling are pinned
 through mise, as [*CONTRIBUTING.md*](./CONTRIBUTING.md) requires. The
 `--jitless` run separates Oseo's distance from an interpreter from its
 distance from an optimizing JIT. It records run time, startup time, peak
@@ -137,6 +140,10 @@ limits.
 A profiling method that works on both targets is part of this checkpoint, so
 that later checkpoints can attribute time to generic helpers, allocation,
 property lookup, calls, and numeric boxing.
+
+An optional follow-up can explain the size of optimized executables by
+measuring the contributions of the linked runtime, symbols, and data tables.
+Any size reduction needs tests that verify unchanged program behavior.
 
 ### Generic path costs
 
@@ -167,10 +174,8 @@ Unboxed doubles and 32-bit integers in loops and local variables, with
 guarded entry and exit. The hint vocabulary grows beyond primitive names:
 array element types, object and class instance types, and return types
 become specialization inputs. Destructuring patterns already map primitive
-members of inline annotations; non-primitive annotations on identifier
-bindings, type references that need resolution, and interfaces compile only
-after the erasable TypeScript unit
-of [*PLAN-PREVIEW.md*](./PLAN-PREVIEW.md) lands.
+members of inline annotations. The [language profile] defines
+which annotations the compiler currently erases without producing hints.
 
 If profiling shows that repeated guards or boxing are costly in a hot loop,
 try loop versioning: compile a specialized loop and a generic loop, and
@@ -185,6 +190,7 @@ work would be repeated. It can restore the old value after certain slot
 stores; if an effect prevents a restart, the guard branches to a local
 generic path instead.
 
+[language profile]: ./docs/language-profile-es2026.md#erasable-typescript-source
 [Bun's AOT design]: https://bun.com/bun-aot-how
 
 ### Whole-program inference

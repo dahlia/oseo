@@ -13,13 +13,16 @@ the tag.
 
 This plan coordinates the first release. [*PLAN-RELEASE.md*](./PLAN-RELEASE.md)
 defines the distribution contract, [*CONTRIBUTING.md*](./CONTRIBUTING.md)
-describes contribution and versioning, and
-[*PLAN-PREVIEW.md*](./PLAN-PREVIEW.md) sets the demo and measurement criteria.
-The release requires a tested TypeScript example that builds and runs, not
-the full preview measurement report. This plan reserves no engine milestone.
+describes contribution and versioning. The release requires a tested
+TypeScript example that builds and runs. The [checkout demos] give readers
+examples to try, and the [preview comparison] records the measurements.
+The release can proceed independently of the comparison.
+This plan reserves no engine milestone.
 
 [JSConf JP 2026]: https://jsconf.jp/2026/ja/talks/hong-minhee
 [FOSS for All Conference 2026]: https://2026.fossforall.org/sessions/oseo-qgthps/
+[checkout demos]: ./docs/using/cli.md#preview-demos-from-a-checkout
+[preview comparison]: ./docs/evidence/performance/preview-demos.md
 
 
 Work and dependencies
@@ -35,8 +38,7 @@ changing manifests or packaging. Verify the
 applicable notices in source, generated C, registry packages, and the CLI
 archives. Check third-party terms and provide access to Corresponding Source
 for the CLI distribution. Finish this work before any npm seed or public
-canary. Keep a repository-wide header sweep out of the critical path and
-coordinate it after the concurrent preview work lands.
+canary. Keep a repository-wide header sweep out of the critical path.
 
 Keep the public reporting policy in [*SECURITY.md*](./SECURITY.md) and link it
 from the contributor guide. The maintainer verifies that private vulnerability
@@ -51,10 +53,8 @@ Exercise both the development and release-commit states from clean checkouts.
 Do not backfill pre-0.1.0 work as changelog entries.
 
 In parallel, build the CLI with [Node.js SEA] and add verified Zig acquisition,
-stage npm
-and JSR artifacts, and build the docs. The release pipeline uses the template
-for *main.yaml*; coordinate edits to that template, *mise.toml*, and dependency
-locks with the preview work. The versioning and license work must land before
+stage npm and JSR artifacts, and build the docs. The release pipeline uses
+the template for *main.yaml*. The versioning and license work must land before
 the registry rehearsal. The Node.js SEA and Zig checks must pass before
 automated canary or stable publication; the manual npm seed is only for OIDC
 setup.

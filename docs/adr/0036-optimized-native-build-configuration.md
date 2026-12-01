@@ -4,10 +4,9 @@ ADR 0036: Checked and optimized native build configurations
 Status
 ------
 
-Accepted on 2026-11-08 for the optimized build unit shared by
-[*PLAN-PREVIEW.md*](../../PLAN-PREVIEW.md) and the measurement checkpoint of
-[*PLAN-PERF.md*](../../PLAN-PERF.md). Until that unit lands, every native
-build uses the configuration described under *Context*.
+Accepted on 2026-11-08. The technical preview implemented this configuration
+for native builds and used it in the
+[demo comparison](../evidence/performance/preview-demos.md).
 
 This record amends the sanitizer column of
 [ADR 0014](./0014-native-target-support.md). The column then describes the
@@ -220,8 +219,7 @@ undefined behavior the debug build happened to tolerate, now becomes a
 fixture or scheduled-job failure rather than staying latent. The UBSan
 evidence from `checked` remains the guard against introducing such code.
 
-The command-line option becomes public in
-[*docs/using/cli.md*](../using/cli.md) when the implementation lands, and
+The [CLI guide](../using/cli.md) documents `--build-config`, and
 [*PLAN-CLI.md*](../../PLAN-CLI.md) records it in its option inventory.
 
 
@@ -252,5 +250,5 @@ Links
  -  [ADR 0015](./0015-native-target-identifiers.md) defines target IDs.
  -  [ADR 0037](./0037-retained-native-executables.md) defines where
     `oseo build` writes its output.
- -  [*PLAN-PERF.md*](../../PLAN-PERF.md) and
-    [*PLAN-PREVIEW.md*](../../PLAN-PREVIEW.md) consume this configuration.
+ -  [*PLAN-PERF.md*](../../PLAN-PERF.md) uses this configuration for its
+    measurement checkpoint.
