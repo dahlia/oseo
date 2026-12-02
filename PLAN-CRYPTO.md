@@ -234,22 +234,26 @@ combination requires its own target admission and evidence.
 
 The probes compare coverage, API and ABI stability, security update windows,
 licenses and notices, packaging, process-global state, threading, failure
-isolation, and binary size. On GNU, the decision records supported
-distributions, SONAMEs, the minimum ABI and symbols for each complete stack,
-and the accepted trust integration. For musl, it pins an exact supported
-OpenSSL source release, digest, and build configuration. The musl probe
-checks that the link retains the provider code required by the matrix and
-that the build depends on no loadable OpenSSL provider modules. Successful
-initialization in the musl executable requires separate execution evidence.
-Windows requires a separate target decision.
+isolation, and binary size. For Linux targets with the GNU ABI
+(`linux-*-gnu`), the decision records supported distributions, SONAMEs, the
+minimum ABI and symbols for each complete stack, and the accepted trust
+integration. For musl, it pins an exact supported OpenSSL source release,
+digest, and build configuration. The musl probe checks that the link retains
+the provider code required by the matrix and that the build depends on no
+loadable OpenSSL provider modules. Successful initialization in the musl
+executable requires separate execution evidence.
+[*PLAN-WINDOWS.md*](./PLAN-WINDOWS.md) defines the Windows target checkpoints
+and the Schannel and CNG probes for a separate Windows provider and trust
+decision. The initial M6 provider decision covers the targets in the table.
 
-### GNU provider selection
+### Provider selection for `linux-*-gnu`
 
-The embedded GNU adapter resolves libraries explicitly at execution time.
-On first use of the shared stack, it tries GnuTLS with Nettle, then OpenSSL
-if the first stack cannot be loaded or fails its ABI or required-symbol
-checks. It validates the complete candidate before publishing the
-process-wide selection for HTTPS, Web Crypto, and applicable M7 calls.
+For Linux targets with the GNU ABI, the embedded adapter explicitly loads
+provider libraries at execution time. On first use of the shared stack, it
+tries GnuTLS with Nettle, then OpenSSL if the first stack cannot be loaded or
+fails its ABI or required-symbol checks. It validates the complete candidate
+before publishing the process-wide selection for HTTPS, Web Crypto, and
+applicable M7 calls.
 A candidate can use directly loaded libraries or their documented
 transitive dependencies. Check the ABI of every library the adapter calls
 directly, including `libnettle`, `libhogweed`, and OpenSSL's `libcrypto`
@@ -273,14 +277,14 @@ primitive library applies, and how policy-disabled operations surface as
 capability errors. Record the configurations that satisfy the matrix without
 bypassing policy or retrying another stack.
 
-### GNU dependency metadata
+### Dependency metadata for `linux-*-gnu`
 
-GNU outputs must have no mandatory `DT_NEEDED` dependency on either stack,
-including through another needed library. The probe inspects the generated
-ELF and runs it with either complete stack, both complete stacks, incomplete
-or incompatible stacks, and neither stack installed. A build that includes
-the HTTPS and cryptography adapter records its runtime dependencies in
-artifact metadata.
+Executables built for `linux-*-gnu` must have no mandatory `DT_NEEDED`
+dependency on either stack, including through another needed library. The
+probe inspects the generated ELF and runs it with either complete stack,
+both complete stacks, incomplete or incompatible stacks, and neither stack
+installed. A build that includes the HTTPS and cryptography adapter records
+its runtime dependencies in artifact metadata.
 
 Evaluate [UAPI.12 `.note.dlopen`] for libraries the executable explicitly
 loads. Use a `soname` array for interchangeable SONAMEs in preference order
@@ -305,13 +309,13 @@ Official builds consume content-addressed target inputs provisioned by
 release automation. The packs record the target and deployment boundary,
 toolchain and flags, header and archive digests as applicable, source and
 patch digests for bundled dependencies, build and inspection results, and
-redistribution notices. The GNU pack records the runtime ABI contract and
-supplies any declarations the C adapter needs. Linking for the GNU target
-requires no GnuTLS, Nettle, or OpenSSL shared object. The macOS adapter uses
-the accepted SDK and framework interfaces. The musl pack supplies matching
-headers, configuration, and exact static TLS and crypto archives from the same
-OpenSSL build. The musl link step uses those archive paths. The probe checks
-that the executable has no shared library or dynamic loader dependency.
+redistribution notices. Each `linux-*-gnu` pack records the runtime ABI
+contract and supplies any declarations the C adapter needs. Linking for
+these targets requires no GnuTLS, Nettle, or OpenSSL shared object. The macOS
+adapter uses the accepted SDK and framework interfaces. The musl pack supplies
+matching headers, configuration, and exact static TLS and crypto archives from
+the same OpenSSL build. The musl link step uses those archive paths. The probe
+checks that the executable has no shared library or dynamic loader dependency.
 
 The build uses each target's validated inputs and resolves cross-target packs
 explicitly. It never substitutes compiler-host headers, libraries, or
@@ -339,8 +343,9 @@ The adapter probes compiler version, reported target, archiver and linker,
 C11 support, sysroot or SDK, deployment target, libc, sanitizer behavior, and
 the applicable cryptography build interfaces. `linux-aarch64-musl` cross
 compilation continues to use Zig unless an explicit cross-compiler adapter
-supplies equivalent evidence. Windows uses named MSVC, `clang-cl`, or MinGW
-adapters rather than a generic `cc` assumption.
+supplies equivalent evidence. Windows builds use a named toolchain adapter.
+[*PLAN-WINDOWS.md*](./PLAN-WINDOWS.md) records the first toolchain and CRT
+candidates.
 
 A native Oseo compiler can transport target packs as opaque build data,
 including static cryptography archives for musl. An official same-target
@@ -364,10 +369,10 @@ artifacts so users can identify affected builds. A fix invalidates affected
 caches, reruns the cryptography corpus, and triggers a release or rebuild
 advisory according to the accepted response policy.
 
-On GNU, an ABI-compatible distribution library update takes effect when the
-application restarts. Record the candidate ABI requirements in the executable
-and the provider selected at execution time in diagnostics. macOS framework
-updates follow the operating-system update path.
+For `linux-*-gnu` applications, an ABI-compatible distribution library
+update takes effect when the application restarts. Record the candidate ABI
+requirements in the executable and the provider selected at execution time in
+diagnostics. macOS framework updates follow the operating-system update path.
 
 The repository records how maintainers monitor upstream advisories, which
 severity and applicability findings require a release, and how rejected
@@ -426,7 +431,7 @@ license payloads, deterministic metadata, cache relocation, concurrent
 extraction, corrupted-pack rejection, and rebuilds after a digest changes.
 Inspect the musl archives and executable for required symbols and code, and
 check for forbidden dynamic dependencies. Verify provider initialization in
-the GNU and macOS execution lanes.
+the `linux-x86_64-gnu` and `macos-aarch64` execution lanes.
 
 Measurements record pack size, linked executable size per algorithm family,
 dead-stripping behavior, compiler startup, cold and warm extraction, compile
@@ -444,9 +449,9 @@ Delivery order
     against it.
 2.  Define the private operation table, owned error taxonomy, key and secret
     lifetime, scheduler handoff, and deterministic test adapter.
-3.  Probe the target profiles, GNU stack selection, and candidate coverage
-    against the frozen matrix. Coordinate the coverage probes needed by the
-    shared provider decision before M6 implements HTTPS.
+3.  Probe the target profiles, stack selection for `linux-*-gnu`, and
+    candidate coverage against the frozen matrix. Coordinate the probes needed
+    by the shared provider decision before M6 implements HTTPS.
 4.  Accept the M6 provider and trust decision. Record the target and ABI
     floors, linkage, adapter surface, how each stack meets the M6 trust
     requirements, and the security update process.
@@ -489,7 +494,7 @@ The M6 part of this plan is complete only when:
  -  known-answer, malformed-input, differential, interoperability, property,
     sanitizer, target, offline-packaging, and cache evidence passes;
  -  pack identity and linkage requirements are recoverable from produced
-    artifacts, and native GNU diagnostics identify the selected stack; and
+    artifacts, and `linux-*-gnu` diagnostics identify the selected stack; and
  -  `mise run check`, `mise run test`, and the extended property task pass from
     a clean checkout within the published gate budgets.
 

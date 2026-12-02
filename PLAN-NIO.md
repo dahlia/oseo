@@ -91,10 +91,10 @@ It does not require an I/O ring on a platform that has no suitable ring API.
 Nor does it require Oseo to use an API merely because it is newer than the
 fallback. Adoption needs compatibility, safety, and workload evidence.
 
-The plan does not define HTTP, TLS, URL, stream, or Node.js API semantics. M6
-and M7 own those surfaces. It also does not add Windows as an execution target;
-Windows probes become production work only after a separate target decision
-adds the toolchain, ABI, and continuous-integration evidence.
+M6 and M7 own HTTP, TLS, URL, stream, and Node.js API semantics.
+[*PLAN-WINDOWS.md*](./PLAN-WINDOWS.md) owns Windows target admission and
+its toolchain, ABI, and CI checkpoints. This plan defines the native I/O
+adapter contract those checkpoints use.
 
 The native I/O adapter is private runtime infrastructure. It is not a stable
 embedder API or a route to Node-API compatibility.
@@ -223,7 +223,7 @@ The candidate table guides probes. It is not an accepted backend decision.
 | ---------------------- | --------------------------------------------------- | ---------------------------------------------------- |
 | Linux                  | `io_uring` for supported socket and file operations | `epoll` for readiness and workers for blocking calls |
 | macOS                  | Network.framework, Dispatch I/O, and `kqueue`       | `kqueue` plus bounded workers where needed           |
-| Windows, future target | IOCP plus I/O Ring for supported file operations    | overlapped I/O or bounded workers                    |
+| Windows, future target | Winsock overlapped I/O with IOCP for sockets        | overlapped file I/O or bounded workers where needed  |
 | Deterministic tests    | in-memory clock, resolver, and completion source    | none; this is the semantic oracle                    |
 
 Clock probes select separate native facilities for monotonic deadlines and
@@ -252,12 +252,13 @@ framework linkage, Blocks or language extensions, Zig toolchain support, binary
 size, and whether the selected API keeps the shared runtime source within its
 documented C contract.
 
-[Windows I/O Ring][Windows I/O Ring API] currently exposes a
-capability-versioned operation set and does not by itself replace the network
-and general completion roles of IOCP. A future Windows target therefore probes
-a composed backend and performs run-time capability queries. The current Linux
-and macOS work must not invent a Windows ABI or make M6 wait for an unaccepted
-target.
+For Windows, probe Winsock overlapped operations with I/O completion ports
+(IOCP). Evaluate name resolution and cancellation separately. For file I/O,
+consider [Windows I/O rings][Windows I/O Ring API] if measurements justify
+their use. Query operation support at runtime for any ring path and keep the
+selected fallback available. Record the Windows ABI in the target decision.
+Windows work proceeds under [*PLAN-WINDOWS.md*](./PLAN-WINDOWS.md)
+independently of the M6 work on Linux and macOS.
 
 [Linux io_uring manual]: https://man7.org/linux/man-pages/man7/io_uring.7.html
 [libuv]: https://docs.libuv.org/en/v1.x/design.html
@@ -433,8 +434,9 @@ Delivery order
     capabilities required by M6.
 8.  Probe and select file backends only when an admitted M7 consumer requires
     them; file work does not gate M5 or M6.
-9.  Add a Windows probe and production backend only after Windows becomes a
-    supported execution target through its own decision and CI evidence.
+9.  Run the isolated Windows probes needed for the first target decision,
+    including clock or wakeup evidence. Integrate production backends after
+    that decision and verify each advertised capability in Windows native CI.
 
 The clock and wakeup checkpoint closes independently of socket, name-resolution,
 and file investigation. Each capability checkpoint updates the adapter
@@ -496,6 +498,6 @@ The initial native I/O track is complete when:
  -  `mise run check`, `mise run test`, the applicable native tasks, and the
     extended property task pass from a clean checkout.
 
-Windows support is not an exit criterion until Windows is an accepted execution
-target. Once accepted, its IOCP and I/O Ring composition must satisfy the same
-adapter and evidence contracts before it is described as supported.
+The initial track closes on the Linux and macOS evidence above. Apply the same
+adapter and evidence contracts before advertising each Windows capability
+under [*PLAN-WINDOWS.md*](./PLAN-WINDOWS.md).
