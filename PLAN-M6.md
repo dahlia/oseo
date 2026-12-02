@@ -19,11 +19,11 @@ This plan is governed by [*WHITEPAPER.md*](./WHITEPAPER.md),
 [*PLAN-NIO.md*](./PLAN-NIO.md), [*PLAN-PT.md*](./PLAN-PT.md),
 [*PLAN-WASM.md*](./PLAN-WASM.md), the frozen language profiles, and accepted
 records under *docs/adr/*. The completed runtime componentization recorded in
-[*docs/runtime-components.md*](./docs/runtime-components.md) satisfies
-the prerequisite for every large web API family: a new API lands in an
-owned runtime component, not in a catch-all translation unit. Evidence
-that changes one of these contracts updates the affected document in the
-same change.
+[*docs/runtime-components.md*](./docs/runtime-components.md) establishes
+component ownership for each new web API family. The same ownership covers
+TypeScript implementations, generated adapters, and handwritten C. Evidence
+that changes one of these contracts updates the affected document in the same
+change.
 
 [Minimum common web API]: https://min-common-api.proposal.wintertc.org/
 
@@ -237,6 +237,23 @@ module node, while the frontend and linker owned by
 [*PLAN-WASM.md*](./PLAN-WASM.md) handle WebAssembly semantics without adding
 web-platform API types or operations to JavaScript MIR.
 
+Begin each API group by evaluating an implementation of its JavaScript-visible
+behavior in the TypeScript subset Oseo compiles. Prefer
+TypeScript for argument handling, state transitions, queueing, and error
+mapping where the profile and runtime interfaces support them. Record the
+choice for each semantic unit in the group's implementation record, including
+which operations need handwritten C and why.
+
+Use the existing runtime interfaces for primitive operations and platform
+services. When a unit needs a generated binding, use the private adapters and
+TypeScript wrappers described in [*PLAN-FFI.md*](./PLAN-FFI.md). Record the
+FFI capability that unit requires. Units that can use the compiled profile
+and existing interfaces can proceed once the private runtime-source build
+path in [*PLAN-RUNTIME-MIGRATION.md*](./PLAN-RUNTIME-MIGRATION.md#work-plan)
+is available. That build path can be developed independently of generated
+FFI. Evaluate the in-memory HTTP objects and Streams queueing against the
+existing runtime interfaces.
+
 Every new heap kind defines tracing before allocation can collect it.
 Callbacks, listeners, stream queues, and in-flight operations are rooted
 explicitly, and forced collection runs at every new safepoint in the test
@@ -283,8 +300,9 @@ retained schedule evidence.
 Performance and code size
 -------------------------
 
-Each group records generated C size, executable size, and startup cost
-before and after it lands. Streams, Web Crypto, and WebAssembly receive
+Each group records the amount of handwritten C, generated C size, executable
+size, and startup cost before and after it lands. Include new native helpers
+in the handwritten C measurement. Streams, Web Crypto, and WebAssembly receive
 size budgets when their conformance matrices are written. Record each TLS
 and compression dependency's target, version or ABI contract, and
 replacement boundary.
@@ -360,8 +378,9 @@ M6 is complete only when:
     Completing M5 is not sufficient by itself, because M5 closed with
     authorized exclusions and named deferrals inside the claimed edition, as
     the [M5 exit report](./docs/m5c-closure/m5-exit-report.md) records;
- -  every API group lives in an owned runtime component with complete
-    tracing, rooting, forced-collection, and failure-injection coverage;
+ -  every API group records its implementation choices and lives in an
+    owned runtime component with complete tracing, rooting, forced-collection,
+    and failure-injection coverage;
  -  the platform event adapter keeps deterministic test execution and records
     monotonic-clock, real-time, socket, and name-resolution capabilities plus
     fallbacks per target under [*PLAN-NIO.md*](./PLAN-NIO.md);
