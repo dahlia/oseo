@@ -4,9 +4,8 @@ Releasing Oseo
 Status
 ------
 
-This procedure is planned for Oseo 0.1.0. See
-[*PLAN-RELEASE.md*](../PLAN-RELEASE.md) for the CI and artifact contracts and
-[*PLAN-0.1.0.md*](../PLAN-0.1.0.md) for the first release gate.
+Follow this procedure to publish and verify a release under the CI and
+artifact contracts in [*PLAN-RELEASE.md*](../PLAN-RELEASE.md).
 
 
 Set up a new package for publishing
@@ -63,14 +62,16 @@ branch.
     This updates *changes.d/next*, the materialized changelog, and the package
     manifests. Push the tag and branch, with the branch pointing at the bump
     commit rather than the release commit.
-4.  Check the tag's *main.yaml* run and verify the registry versions, GitHub
-    Release and assets, and any documentation deployment. If a publish job
-    stops midway, rerun it against the original staged artifacts; do not move
-    the tag or try to replace a published version.
-
-For 0.1.0, run `mise exec -- sacho release --allow-empty` if there are no change
-fragments. Do not backfill work that preceded the first release. Use a release
-introduction if readers need context.
+4.  Check the tag's *main.yaml* run. Verify that the required gates and artifact
+    checks passed for the release commit. Install the exact published npm and
+    JSR versions in clean Node.js and Deno environments, respectively.
+    Check the GitHub Release and its assets. If the tag updates the stable
+    site, confirm the deployment and follow the published install
+    instructions from `oseo.dev` to a working demo. Otherwise, use the
+    archive from the tag's GitHub Release to build and run the demo.
+    If a publish job stops midway, rerun it against the
+    original staged artifacts. Keep the original tag and published versions
+    in place when retrying.
 
 
 Forward-port fixes

@@ -4,11 +4,9 @@ Release and distribution plan
 Status
 ------
 
-Implementation status: planned. This plan defines the distribution channels,
-artifact contracts, and toolchain acquisition for Oseo releases.
-[*PLAN-0.1.0.md*](./PLAN-0.1.0.md) sets the first release schedule and
-acceptance criteria. Neither plan changes language semantics or compatibility
-counts.
+Oseo 0.1.0 shipped through the standalone CLI, npm, and JSR channels.
+This plan defines the distribution channels, artifact contracts, and
+toolchain acquisition for subsequent releases.
 
 This plan is governed by [*WHITEPAPER.md*](./WHITEPAPER.md),
 [*DESIGN.md*](./DESIGN.md), [*ROADMAP.md*](./ROADMAP.md), the package
@@ -51,10 +49,12 @@ headers, and materialize the source files where Zig can read them. The archive
 README identifies Node.js as the embedded compiler host; Oseo does not link it
 into programs the CLI produces.
 
-Every archive receives a smoke test that extracts it into a clean directory
-and compiles a fixture without the repository or an installed package tree
-present. Test execution on the named host, including macOS signing and
-download behavior, rather than inferring support from cross-build success.
+On each supported execution host, extract the staged CLI archive into a clean
+directory without the checkout, an installed Node.js or package tree, or Zig
+on `PATH`. Compile and run a fixture after first-use Zig acquisition. Repeat
+the build offline with the cached Zig and with an explicit Zig override.
+Record native execution results for both archive targets, including signing
+and download behavior on macOS.
 
 [Node.js SEA]: https://nodejs.org/api/single-executable-applications.html
 
@@ -168,15 +168,15 @@ must not move a dist-tag back. Keep canary CLI archives in Actions artifacts
 only. Registry publishing from `next` or `x.y-maintenance`, including
 per-line canary dist-tags, is deferred.
 
-Publish npm and JSR packages with OIDC in separate GitHub-hosted jobs. Before
-the first automated publish, the maintainer may seed each npm package
-manually at `0.1.0-canary.0` under the `canary` dist-tag, configure the trusted
-publisher with `main.yaml`, and link each JSR package to the repository.
-Publish in dependency order. Reuse the staged artifacts on a retry, skip an
-already published version only when it matches the expected release, and
-fail on mismatches or registry errors. On npm compare `dist.integrity` to the
-staged tarball. Verify that JSR's skip behavior works for a partially published
-workspace. Keep retrying a failed job distinct from starting a new release.
+Publish npm and JSR packages with OIDC in separate GitHub-hosted jobs.
+For each new package, follow the
+[registry setup procedure](./docs/releasing.md#set-up-a-new-package-for-publishing)
+before its first automated publication. Publish in dependency order. Reuse the
+staged artifacts on a retry, skip an already published version only when it
+matches the expected release, and fail on mismatches or registry errors. On npm
+compare `dist.integrity` to the staged tarball. Verify that JSR's skip behavior
+works for a partially published workspace. Keep retrying a failed job distinct
+from starting a new release.
 
 On a stable tag, require the tag, released Sacho section, and manifest
 versions to agree. Publish the tagged packages, then create the GitHub Release
@@ -201,19 +201,16 @@ downloadable Actions artifact.
 Release gate
 ------------
 
-Before any public seed, canary, or stable Oseo build, record and implement the
-license terms for Oseo code and its output support surface, with the required
-notices and artifact checks. For 0.1.0, the planned terms are
-`GPL-3.0-or-later` for Oseo code outside the output support surface and `MIT`
-for Oseo-authored runtime and emitted support code. The long-term GPL linking
-exception in [ADR 0021](./docs/adr/0021-runtime-linking-exception.md) is no
-longer a prerequisite; update the record before publication. A seed may
-precede the stable gate only to bootstrap npm trusted publishing.
+Before publishing a seed, canary, or stable build, verify the license notices
+and artifact checks required by
+[ADR 0021](./docs/adr/0021-runtime-linking-exception.md). The ADR records
+`GPL-3.0-or-later` for Oseo-authored code outside the output support surface
+and `MIT` for Oseo-authored runtime and emitted support code. A seed may precede
+the stable gate only to bootstrap npm trusted publishing.
 
 Every release publishes exact coverage and known gaps without the conformance
-label until the independent conformance criteria are met. See
-[*PLAN-0.1.0.md*](./PLAN-0.1.0.md#release-gate-and-handoff) for the first
-release gate.
+label until the independent conformance criteria are met. Follow the
+[release procedure](./docs/releasing.md) to verify the published result.
 
 
 Self-hosting transition
@@ -247,7 +244,7 @@ Each of these is recorded as an architecture decision when it is made:
 Exit criteria
 -------------
 
-The first-release work is complete when 0.1.0 ships through its gate with the
-contracts above. Its self-hosting work is complete when M8 replaces the
-artifact-production step without changing them. Evidence that invalidates a
-contract here updates this plan in the same change.
+The distribution stays ready for release when each channel meets the
+contracts above. The self-hosting transition is complete when M8 replaces
+the artifact-production step and preserves those contracts. Evidence that
+invalidates a contract here updates this plan in the same change.

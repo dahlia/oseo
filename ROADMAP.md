@@ -74,6 +74,8 @@ real programs and adds web-platform, Node.js, and package support. Compatibility
 experiments begin early, but compatibility claims follow the engine capabilities
 on which they depend.
 
+[*IDEAS.md*](./IDEAS.md) collects proposals for later exploration.
+
 A deferred interactive-development track is recorded in
 [*PLAN-REPL.md*](./PLAN-REPL.md). It reuses these capability gates without
 changing their order.
@@ -136,9 +138,9 @@ collectors remain measured decisions rather than milestone assumptions.
 
 A release and distribution track is recorded in
 [*PLAN-RELEASE.md*](./PLAN-RELEASE.md). It fixes the artifact, channel, and
-toolchain-acquisition contracts. [*PLAN-0.1.0.md*](./PLAN-0.1.0.md) sets the
-first release gate and schedule. Neither plan reserves a milestone or changes
-semantics or compatibility counts.
+toolchain-acquisition contracts. Language semantics and compatibility counts
+follow the engine and compatibility tracks. Maintainers follow the
+[release procedure](./docs/releasing.md) to publish and verify a release.
 
 A command-line evolution track is recorded in
 [*PLAN-CLI.md*](./PLAN-CLI.md). It separates compile-and-run behavior from
@@ -354,19 +356,17 @@ is a long-term idea and not part of any plan.
 Release and distribution track
 ------------------------------
 
-Oseo has published no release. [*PLAN-RELEASE.md*](./PLAN-RELEASE.md) defines
+The [changelog](./CHANGES.md) records 0.1.0 as Oseo's first release.
+[*PLAN-RELEASE.md*](./PLAN-RELEASE.md) defines
 the distribution channels: standalone CLI archives for the supported
-execution environments and the `@oseo/*` packages on npm and JSR. An unscoped
-npm launcher is not required for the first release. The plan also defines
-automatic acquisition of the pinned Zig toolchain by the released CLI.
-Before M8, [Node.js SEA]
-embeds the compiler's JavaScript host in the archive
+execution environments and the `@oseo/*` packages on npm and JSR. It also
+defines automatic acquisition of the pinned Zig toolchain by the released CLI.
+Before M8, [Node.js SEA] embeds the compiler's JavaScript host in the archive
 binary. Programs produced by the CLI embed no JavaScript runtime. M8 changes
 how the CLI executable is produced, not the distribution contract.
 
-[*PLAN-0.1.0.md*](./PLAN-0.1.0.md) coordinates the first release separately
-from the preview feature work. Intermediate releases publish exact coverage
-and known gaps without the conformance label.
+Releases report exact coverage and known gaps. Use the conformance label once
+the independent conformance criteria are met.
 
 [Node.js SEA]: https://nodejs.org/api/single-executable-applications.html
 
