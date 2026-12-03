@@ -90,6 +90,37 @@ function sourceRecord(sourceId: string, source: string): ModuleLoadResult {
   };
 }
 
+test("rejects invalid registrations before module discovery", async () => {
+  const bytes = await registration("bytes", 0);
+  const probe = await registration("probe", 0);
+  const sources = new Map<string, ModuleLoadResult>();
+  const register = (...modules: RegisteredFfiModule[]) =>
+    createFfiModuleLoader(sources, modules);
+  assert.throws(() => register(bytes, probe), /registration/u);
+  assert.throws(
+    () => register({ ...bytes, declaration: probe.declaration }),
+    /registration/u,
+  );
+  assert.throws(
+    () => register({ ...bytes, declaration: { header: "x.h", bindings: [] } }),
+    /registration/u,
+  );
+  assert.throws(
+    () => register({ ...bytes, abiVersion: "M5.160" }),
+    /adapter identity/u,
+  );
+  assert.throws(() => register({ ...bytes, moduleIndex: -1 }), /identity/u);
+});
+
+test("requires a registered target header name", async () => {
+  const probe = await registration("probe", 0);
+  assert.throws(() => emitFfiAdapter(probe, new Map()), /target header/u);
+  assert.throws(
+    () => emitFfiAdapter(probe, new Map([["probe.h", "../probe.h"]])),
+    /target header/u,
+  );
+});
+
 test("checks FFI trust again on a cached module", async () => {
   const ffi = await registration("bytes", 0);
   const user = new URL("user.js", fixtures).href;
@@ -117,6 +148,13 @@ test("checks FFI trust again on a cached module", async () => {
     (await discover(ffi.canonicalId)).diagnostics[0]!.message,
     /trusted module/u,
   );
+  sources.set(
+    entry,
+    sourceRecord(entry, 'import "./bytes.ffi.js" with { type: "json" };'),
+  );
+  const attributed = await discover(entry);
+  assert.match(attributed.diagnostics[0]!.message, /import attributes/u);
+  assert.equal(attributed.diagnostics[0]!.sourceId, entry);
   sources.set(entry, sourceRecord(entry, 'import "./bytes.ffi.js";'));
   const script = createBabelFrontend({ staticSpecifierImports: true }).parse({
     sourceId: entry,

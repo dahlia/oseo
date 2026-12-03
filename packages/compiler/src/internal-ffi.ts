@@ -138,6 +138,7 @@ export function createFfiModuleLoader(
   for (const module of modules) {
     const { bindings } = module.declaration;
     const id = module.canonicalId;
+    ffiAdapterName(module.abiVersion, module.moduleIndex, 0);
     if (
       !bindings.length ||
       !id.endsWith(".ffi.js") ||
