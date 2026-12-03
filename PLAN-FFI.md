@@ -4,7 +4,12 @@ C foreign function interface plan
 Status
 ------
 
-Implementation is planned. The goal is to move as much runtime behavior as
+The internal FFI pilot reads registered declarations and generates C adapters.
+Its archive fixture exercises the target header, the selected provider, and
+calls from a trusted module. CLI snapshot integration is planned after the
+[private runtime build work](./PLAN-RUNTIME-MIGRATION.md).
+
+The goal is to move as much runtime behavior as
 practical into Oseo's compiled TypeScript subset. Generated adapters let
 built-ins use native libraries while keeping JavaScript-facing behavior such
 as argument handling, state transitions, and error mapping in TypeScript.

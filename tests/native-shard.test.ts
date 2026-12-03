@@ -308,8 +308,10 @@ test("Linux weights match the three-run median case sums", async () => {
   const {
     [typescript]: placeholder,
     [processFile]: processPlaceholder,
+    ["tests/property/internal-ffi.property.test.ts"]: ffiWeight,
     ...costs
   } = registeredCosts;
+  assert.equal(ffiWeight, 1);
   const measured = Object.values(costs).toSorted((a, b) => a - b);
   assert.equal(placeholder, measured[Math.floor(measured.length / 2)]);
   assert.equal(placeholder, 423);

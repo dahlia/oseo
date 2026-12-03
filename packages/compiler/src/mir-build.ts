@@ -5467,6 +5467,7 @@ function lowerExpression(
     };
     detail = expression.target.method;
   } else if (
+    expression.target.kind === "internal-ffi" ||
     expression.target.kind === "builtin-export" ||
     expression.target.kind === "module-evaluate" ||
     expression.target.kind === "module-import"
@@ -5478,13 +5479,11 @@ function lowerExpression(
     );
     callArguments = [...lowered.ids];
     argumentListId = lowered.list;
-    callTarget = { kind: expression.target.kind };
+    callTarget = expression.target;
     detail =
-      expression.target.kind === "module-import"
-        ? "module_import"
-        : expression.target.kind === "builtin-export"
-          ? "builtin_export"
-          : "module_evaluate";
+      expression.target.kind === "internal-ffi"
+        ? expression.target.adapter
+        : expression.target.kind.replaceAll("-", "_");
   } else if (expression.target.kind === "super") {
     return lowerSuperCall(
       expression,

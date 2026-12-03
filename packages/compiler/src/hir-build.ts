@@ -1943,7 +1943,9 @@ function resolveExpression(
     argumentValues.push(resolved);
   }
   let target: HirCallTarget;
-  if (expression.target.kind === "console-log") {
+  if (expression.target.kind === "internal-ffi") {
+    target = { kind: "internal-ffi", adapter: expression.target.adapter };
+  } else if (expression.target.kind === "console-log") {
     const resolution = resolveName(scopes, state, "console", true);
     const binding = resolution.binding;
     target =

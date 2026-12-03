@@ -445,6 +445,10 @@ function printHirExpression(expression: HirExpression): string {
       ")"
     );
   }
+  if (expression.target.kind === "internal-ffi") {
+    const args = expression.arguments.map(printHirCallArgument).join(", ");
+    return `call ${expression.target.adapter}(${args})`;
+  }
   const target =
     expression.target.kind === "host-runtime-intrinsic"
       ? `host ${expression.target.name} (intrinsic fallback)`

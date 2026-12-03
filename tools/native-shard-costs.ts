@@ -195,6 +195,8 @@
  */
 export const nativeShardCosts = {
   "linux-x86_64-gnu": {
+    // Local extended run, tree 19dccac4: one registration, 81.403059 ms.
+    "tests/property/internal-ffi.property.test.ts": 1,
     "tests/property/erasable-typescript.property.test.ts": 423,
     "tests/property/preview-process.property.test.ts": 423,
     "tests/property/es2026-array-from-async.property.test.ts": 470,

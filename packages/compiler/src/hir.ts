@@ -545,6 +545,7 @@ export function anonymousDefinition(expression: HirExpression): boolean {
 
 /** A resolved call target in HIR. */
 export type HirCallTarget =
+  | { readonly kind: "internal-ffi"; readonly adapter: string }
   | { readonly kind: "builtin-export" }
   | {
       /** A host Script binding can shadow an otherwise private call target. */

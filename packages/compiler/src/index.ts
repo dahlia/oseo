@@ -21,6 +21,13 @@ import {
   type Diagnostic,
 } from "./source.ts";
 
+export type {
+  FfiBinding,
+  FfiDeclaration,
+  FfiParameter,
+  RegisteredFfiModule,
+} from "./internal-ffi.ts";
+export { createFfiModuleLoader, ffiAdapterName } from "./internal-ffi.ts";
 export type { DiagnosticCode } from "./source.ts";
 export type { ByteRange } from "./source.ts";
 export type { Position } from "./source.ts";

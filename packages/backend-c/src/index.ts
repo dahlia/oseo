@@ -1682,6 +1682,21 @@ function emitCall(state: EmitState, operation: MirOperation): void {
         argumentsValue.count,
       ) + renderC(emittedC.common.callSuffix, argumentsValue.name),
     );
+  } else if (target.kind === "internal-ffi") {
+    const name = target.adapter;
+    if (!/^oseo_ffi_[a-z0-9_]+_m[0-9]+_b[0-9]+$/u.test(name)) {
+      throw new Error("Invalid internal FFI call target.");
+    }
+    line(
+      state,
+      `extern OseoResult ${name}(` +
+        "OseoContext *, const OseoValue *, size_t);",
+    );
+    line(
+      state,
+      `result = ${name}(context, ${argumentsValue.name}, ` +
+        `${argumentsValue.count});`,
+    );
   } else if (target.kind === "builtin-export") {
     line(
       state,
@@ -5742,3 +5757,5 @@ ${[
     launcher: { source: emittedCNotice + launcher, sourceName: "launcher.c" },
   };
 }
+
+export { emitFfiAdapter, type FfiAdapterSource } from "./internal-ffi.ts";

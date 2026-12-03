@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { ffiModuleSyntax } from "./internal-ffi.ts";
 import type { ByteRange, Diagnostic } from "./source.ts";
 import { moduleNodeSyntax } from "./module-builtin.ts";
 import { jsonModuleSyntax } from "./module-json.ts";
@@ -345,6 +346,44 @@ async function discoverModules(
       );
     }
     if (loaded.diagnostics.length > 0) return;
+    if (loaded.internalFfi != null) {
+      const ffi = loaded.internalFfi;
+      const site = request?.site.location ?? {
+        range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
+      };
+      let error;
+      if (loaded.source != null || loaded.builtin != null) {
+        error = "A real module occupies the internal FFI identity.";
+      } else if (
+        canonicalId !== ffi.canonicalId ||
+        request?.origin.referrer.kind !== "module" ||
+        !ffi.trustedImporters.has(request.origin.referrer.id)
+      ) {
+        error = "Only a registered trusted module may import this FFI binding.";
+      } else if (referrer?.specifier.attributes?.length) {
+        error = "An internal FFI binding does not accept import attributes.";
+      }
+      if (error != null) {
+        diagnostics.push(
+          linkDiagnostic(referrer?.importerId ?? canonicalId, site, error),
+        );
+        return;
+      }
+      if (discovered.has(canonicalId)) return;
+      discovered.add(canonicalId);
+      if (request != null) {
+        origins.set(canonicalId, request.origin);
+        originSites.set(canonicalId, request.site);
+      }
+      modules.push({
+        canonicalId,
+        dependencies: [],
+        resolutions: [],
+        sourceHash: ffi.sourceHash,
+        syntax: ffiModuleSyntax(ffi),
+      });
+      return;
+    }
     if (loaded.builtin != null) {
       if (canonicalId !== loaded.builtin.specifier) {
         diagnostics.push(

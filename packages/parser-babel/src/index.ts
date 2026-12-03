@@ -225,3 +225,6 @@ export function createBabelModuleFrontend(
 /** Babel Module frontend with no optional language extensions. */
 export const babelModuleFrontend: ModuleSourceFrontend =
   createBabelModuleFrontend();
+
+export { parseFfiDeclaration } from "./internal-ffi.ts";
+export type { FfiParseResult } from "./internal-ffi.ts";

@@ -68,6 +68,10 @@ export type SyntaxThisMode = "global" | "module" | "strict";
 /** A call target admitted by the M1 language profile. */
 export type SyntaxCallTarget =
   | (LocatedSyntax & {
+      readonly kind: "internal-ffi";
+      readonly adapter: string;
+    })
+  | (LocatedSyntax & {
       readonly kind: "console-log";
     })
   | (LocatedSyntax & {
@@ -1378,6 +1382,7 @@ export interface LoadedBuiltinModule {
 
 /** Owned result of loading one canonical module identifier. */
 export interface ModuleLoadResult {
+  readonly internalFfi?: import("./internal-ffi.ts").RegisteredFfiModule;
   readonly diagnostics: readonly Diagnostic[];
   readonly source?: LoadedModuleSource | LoadedJsonModule;
   readonly builtin?: LoadedBuiltinModule;

@@ -694,3 +694,7 @@ families:
     owner: tests/property/preview-process.property.test.ts
     start: 0x6000b000
     end: 0x6000b0ff
+  - family: internal-ffi
+    owner: tests/property/internal-ffi.property.test.ts
+    start: 0x6000b100
+    end: 0x6000b1ff

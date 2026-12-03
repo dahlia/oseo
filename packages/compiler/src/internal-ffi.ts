@@ -1,0 +1,177 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import type { ByteRange, SourceRange } from "./source.ts";
+import type { ModuleLoader, ModuleLoadResult, SyntaxModule } from "./syntax.ts";
+
+/** Byte spans borrow a prefix bounded by the indexed size_t parameter. */
+export type FfiParameter =
+  | { readonly kind: "int" | "double" | "size_t" }
+  | { readonly kind: "bytes"; readonly lengthIndex: number };
+
+/** One checked declaration, retaining its original diagnostic location. */
+export interface FfiBinding {
+  readonly name: string;
+  readonly symbol: string;
+  readonly parameters: readonly FfiParameter[];
+  readonly result: "int" | "double" | "void";
+  readonly sourceId: string;
+  readonly range: SourceRange;
+  readonly byteRange: ByteRange;
+}
+
+/** Registered declaration input for a virtual module. */
+export interface FfiDeclaration {
+  readonly header: string;
+  readonly bindings: readonly FfiBinding[];
+}
+
+/** The composition root supplies the canonical identity and trust list. */
+export interface RegisteredFfiModule {
+  readonly declaration: FfiDeclaration;
+  readonly canonicalId: string;
+  readonly trustedImporters: ReadonlySet<string>;
+  readonly sourceHash: string;
+  readonly abiVersion: string;
+  /** Unique within the closed runtime snapshot. */
+  readonly moduleIndex: number;
+}
+
+/** Name shared by the generated call site and the runtime archive. */
+export function ffiAdapterName(
+  abiVersion: string,
+  moduleIndex: number,
+  bindingIndex: number,
+): string {
+  if (
+    !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(abiVersion) ||
+    !Number.isSafeInteger(moduleIndex) ||
+    moduleIndex < 0 ||
+    !Number.isSafeInteger(bindingIndex) ||
+    bindingIndex < 0
+  ) {
+    throw new Error("Invalid internal FFI adapter identity.");
+  }
+  const version = abiVersion.replaceAll("-", "_");
+  return `oseo_ffi_${version}_m${moduleIndex}_b${bindingIndex}`;
+}
+
+/** Construct wrappers directly from records, outside the source grammar. */
+export function ffiModuleSyntax(module: RegisteredFfiModule): SyntaxModule {
+  const bindings = module.declaration.bindings;
+  return {
+    kind: "module",
+    range: bindings[0]!.range,
+    sourceId: module.canonicalId,
+    imports: [],
+    varNames: [],
+    exports: bindings.map(({ name, range }) => ({
+      kind: "local",
+      localName: name,
+      exportedName: name,
+      range,
+    })),
+    body: bindings.map(({ name, parameters, range }, index) => {
+      const formals = parameters.map((_, i) => ({
+        name: `p${i}`,
+        hints: [],
+        range,
+      }));
+      return {
+        kind: "function",
+        name,
+        parameters: formals,
+        returnHints: [],
+        strict: true,
+        range,
+        body: [
+          {
+            kind: "return",
+            range,
+            expression: {
+              kind: "call",
+              range,
+              arguments: formals.map((p) => ({
+                kind: "identifier",
+                name: p.name,
+                range,
+              })),
+              target: {
+                kind: "internal-ffi",
+                range,
+                adapter: ffiAdapterName(
+                  module.abiVersion,
+                  module.moduleIndex,
+                  index,
+                ),
+              },
+            },
+          },
+        ],
+      };
+    }),
+  };
+}
+
+/** Compose the virtual bindings with an immutable, closed source snapshot. */
+export function createFfiModuleLoader(
+  sources: ReadonlyMap<string, ModuleLoadResult>,
+  modules: readonly RegisteredFfiModule[],
+): ModuleLoader {
+  const records = new Map(sources);
+  const indexes = new Set<number>();
+  for (const module of modules) {
+    const { bindings } = module.declaration;
+    const id = module.canonicalId;
+    if (
+      !bindings.length ||
+      !id.endsWith(".ffi.js") ||
+      bindings.some((b) => b.sourceId !== id.slice(0, -2) + "d.ts") ||
+      indexes.has(module.moduleIndex)
+    ) {
+      throw new Error("Invalid or duplicated internal FFI registration.");
+    }
+    if (records.has(id)) {
+      throw new Error(
+        `A module already occupies the internal FFI identity: ${id}`,
+      );
+    }
+    indexes.add(module.moduleIndex);
+    records.set(id, { diagnostics: [], internalFfi: module });
+  }
+  return {
+    async load(id) {
+      return (
+        records.get(id) ?? {
+          diagnostics: [
+            {
+              code: "OSEO1001",
+              sourceId: id,
+              byteRange: { start: 0, end: 0 },
+              range: {
+                start: { line: 1, column: 1 },
+                end: { line: 1, column: 1 },
+              },
+              message: "Module absent from the closed source snapshot.",
+            },
+          ],
+        }
+      );
+    },
+  };
+}

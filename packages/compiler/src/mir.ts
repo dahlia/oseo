@@ -42,6 +42,7 @@ export type MirConstant =
 
 /** A direct call target independent of HIR and source syntax. */
 export type MirCallTarget =
+  | { readonly kind: "internal-ffi"; readonly adapter: string }
   | { readonly kind: "builtin-export" }
   | { readonly kind: "console-log" }
   | { readonly kind: "dynamic" }
