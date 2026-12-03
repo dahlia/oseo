@@ -5406,7 +5406,9 @@ export interface PrivateRuntimeEntryEmission {
  *     OseoResult SYMBOL(OseoContext *, OseoValue receiver,
  *         size_t argument_count, const OseoValue *arguments);
  *
- * which a runtime caller invokes directly. The wrapper gives the body a
+ * which a runtime caller invokes directly. It completes any call the body
+ * leaves in tail position, so the caller always receives a finished result.
+ * The wrapper gives the body a
  * fresh environment and a private function object that carries it. That
  * object never reaches user code: its code ID is `SIZE_MAX`, so a call
  * through the user program's dispatcher would report an unknown function
@@ -5420,8 +5422,10 @@ export function emitPrivateRuntimeEntry(
   program: MirProgram,
   emission: PrivateRuntimeEntryEmission,
 ): string {
-  if (!/^oseo_private_[a-z0-9_]+$/u.test(emission.symbol)) {
-    throw new Error("A private runtime entry needs an oseo_private_ symbol.");
+  if (!/^oseo_private_entry_[a-z0-9_]+$/u.test(emission.symbol)) {
+    throw new Error(
+      "A private runtime entry needs an oseo_private_entry_ symbol.",
+    );
   }
   if (emission.provenance.includes("*/")) {
     throw new Error("Private runtime provenance cannot close its comment.");
@@ -5517,7 +5521,9 @@ OseoResult ${emission.symbol}(OseoContext *context, OseoValue receiver,
     oseo_roots_release(context, &frame);
     leave:
     oseo_frame_leave(context, ${cost});
-    return result;
+    /* The entry's frame is gone, so a call it left in tail position runs
+     * here, as the enclosing trampoline would run it. */
+    return oseo_call_complete(context, result);
 }
 `;
 }

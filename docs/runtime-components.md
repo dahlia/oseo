@@ -85,7 +85,7 @@ A runtime provider may also register private TypeScript entries. The CLI
 compiles each one into a generated unit before it assembles the archive, then
 archives that unit after the reviewed assets in registration order. The default
 runtime registers none, so the reviewed list above is still the whole default
-archive. A generated unit owns one external `oseo_private_*` symbol and
+archive. A generated unit owns one external `oseo_private_entry_*` symbol and
 file-static code, and it reaches the runtime only through *oseo\_runtime.h*.
 The handwritten component that calls it declares that symbol at the call site
 and owns the call boundary. See

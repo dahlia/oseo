@@ -427,46 +427,80 @@ const scriptModuleOnly = "The --script option applies only to a module entry.";
  * Refuse to load a registered private runtime entry as a user module. The
  * entry is runtime source compiled before the archive is assembled; a user
  * import of the same file would give a program a second copy that bypasses
- * the runtime's own call boundary. Identity is the canonical file URL that
- * module resolution already produces, so every relative spelling of the path
- * is covered. Bare `oseo:` specifiers never reach this loader, because the
- * resolver rejects them first.
+ * the runtime's own call boundary. Module IDs are URL spellings, so a query
+ * suffix, a symbolic link, or a hard link can name the same file under a
+ * different ID. The guard therefore compares the file each module ID reads,
+ * by device and inode when the host reports them and by path otherwise.
+ * Bare `oseo:` specifiers never reach this loader, because the resolver
+ * rejects them first.
  */
 function guardPrivateRuntimeEntries(
+  host: CompilerHost,
   loader: ModuleLoader,
   runtime: RuntimeInput,
 ): ModuleLoader {
-  const privateIds = new Set(
-    (runtime.generatedInputs ?? []).flatMap((input) =>
-      input.url.protocol === "file:"
-        ? [canonicalizeFileModuleUrl(input.url)]
-        : [],
-    ),
+  const privatePaths = (runtime.generatedInputs ?? []).flatMap((input) =>
+    input.url.protocol === "file:" ? [fileUrlPath(input.url)] : [],
   );
-  if (privateIds.size === 0) return loader;
+  if (privatePaths.length === 0) return loader;
+  const identity = async (path: string): Promise<string | undefined> => {
+    try {
+      const fingerprint = await host.describeFile?.(path);
+      return fingerprint == null
+        ? undefined
+        : `${fingerprint.device}:${fingerprint.inode}`;
+    } catch {
+      return undefined;
+    }
+  };
+  const privateIdentities = Promise.all(privatePaths.map(identity)).then(
+    (values) => new Set(values.filter((value) => value != null)),
+  );
   return {
-    load(canonicalId, referrer) {
-      if (!privateIds.has(canonicalId)) {
-        return loader.load(canonicalId, referrer);
+    async load(canonicalId, referrer) {
+      let path: string | undefined;
+      try {
+        const url = new URL(canonicalId);
+        if (url.protocol === "file:") path = fileUrlPath(url);
+      } catch {
+        // A non-URL ID is not a file and cannot be a private entry.
       }
-      const specifier = referrer?.specifier;
-      return Promise.resolve({
-        diagnostics: [
-          {
-            byteRange: specifier?.byteRange ?? { end: 0, start: 0 },
-            code: "OSEO3001",
-            message:
-              "A private runtime entry cannot be imported by a user module.",
-            range: specifier?.range ?? {
-              end: { column: 1, line: 1 },
-              start: { column: 1, line: 1 },
-            },
-            sourceId: referrer?.importerId ?? canonicalId,
-          },
-        ],
-      });
+      if (path != null) {
+        const known = await identity(path);
+        if (
+          privatePaths.includes(path) ||
+          (known != null && (await privateIdentities).has(known))
+        ) {
+          const specifier = referrer?.specifier;
+          return {
+            diagnostics: [
+              {
+                byteRange: specifier?.byteRange ?? { end: 0, start: 0 },
+                code: "OSEO3001",
+                message:
+                  "A private runtime entry cannot be imported by a user " +
+                  "module.",
+                range: specifier?.range ?? {
+                  end: { column: 1, line: 1 },
+                  start: { column: 1, line: 1 },
+                },
+                sourceId: referrer?.importerId ?? canonicalId,
+              },
+            ],
+          };
+        }
+      }
+      return await loader.load(canonicalId, referrer);
     },
   };
+}
+
+/** The filesystem path a file URL reads, ignoring any query or fragment. */
+function fileUrlPath(url: URL): string {
+  const bare = new URL(url.href);
+  bare.search = "";
+  bare.hash = "";
+  return fileURLToPath(bare);
 }
 
 /** A `--script` Script with the text the CLI read or was given. */
@@ -502,6 +536,7 @@ async function compileCliModuleGraph(
     };
   }
   const fileLoader = guardPrivateRuntimeEntries(
+    host,
     createFileModuleLoader(host, runtime.abiVersion),
     runtime,
   );
@@ -607,6 +642,7 @@ async function discoverCliScriptRequests(
   const result = await buildScriptRequests(
     defaultComponents.moduleFrontend,
     guardPrivateRuntimeEntries(
+      host,
       createFileModuleLoader(host, runtime.abiVersion),
       runtime,
     ),
@@ -1569,18 +1605,11 @@ async function executeNativeWorkflow(
         contents: asset.contents,
       }));
     } catch (error) {
-      if (error instanceof GeneratedRuntimeInputError) {
-        return diagnosticResult(
-          hostDiagnostic(
-            error.location,
-            `The private runtime entry was refused: ${error.message}`,
-          ),
-        );
-      }
+      if (!(error instanceof GeneratedRuntimeInputError)) throw error;
       return diagnosticResult(
         hostDiagnostic(
-          sourceId,
-          "A generated runtime input could not be read.",
+          error.location,
+          `The private runtime entry was refused: ${error.message}`,
         ),
       );
     }
@@ -1754,6 +1783,12 @@ async function executeNativeWorkflow(
       await requirePreparedGeneratedInputs(prepared, host);
     }
     for (const processRequest of plan.requests) {
+      // A generated input edited while an earlier step ran must not reach
+      // a later compile, the archive, or the link under the old snapshot.
+      if (prepared != null) {
+        // eslint-disable-next-line no-await-in-loop -- Steps are ordered.
+        await requirePreparedGeneratedInputs(prepared, host);
+      }
       // eslint-disable-next-line no-await-in-loop -- Native steps are ordered.
       const attempt = await observeProcess(host, processRequest);
       if ("failure" in attempt) {
@@ -1776,9 +1811,12 @@ async function executeNativeWorkflow(
     }
     // Every artifact this build produced, whether it is published under the
     // prepared key or only executed here, has to come from the pinned
-    // compiler, so the last recheck covers the whole build rather than only
-    // the publication branch below.
-    if (prepared != null) await requirePinnedToolchain(prepared, host);
+    // compiler and the recorded generated inputs, so the last recheck
+    // covers the whole build rather than only the publication branch below.
+    if (prepared != null) {
+      await requirePinnedToolchain(prepared, host);
+      await requirePreparedGeneratedInputs(prepared, host);
+    }
     if (
       publishArchivePath != null &&
       plan.runtimeArchivePath != null &&
@@ -1917,9 +1955,14 @@ export async function executeCliInvocation(
   publisher: ExecutablePublisher = createExecutablePublisher(),
   composition: NativeRuntimeComposition = {},
 ): Promise<CliResult> {
+  // One registration serves both the import guard and the linked runtime,
+  // so a provider that changes between calls cannot split them.
   const runtimeInput = (
     composition.runtime ?? defaultComponents.runtime
   ).getRuntimeInput();
+  const runtimeSnapshot: RuntimeInputProvider = {
+    getRuntimeInput: () => runtimeInput,
+  };
   const invalid = invocationDiagnostic(
     invocation,
     request.sourceId ?? invocation.sourceId,
@@ -2152,7 +2195,7 @@ export async function executeCliInvocation(
         ...includePropertiesWhen(() =>
           composition.runtime == null
             ? undefined
-            : { runtime: composition.runtime },
+            : { runtime: runtimeSnapshot },
         ),
         buildConfiguration:
           parsed.value.buildConfiguration ??

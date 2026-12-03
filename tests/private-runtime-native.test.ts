@@ -23,7 +23,15 @@
  */
 
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  link,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -132,7 +140,7 @@ function privateEntry(
     kind: "private-entry",
     name: "runtime_private_test_entry.c",
     exportName: "oseoPrivateTestEntry",
-    symbol: "oseo_private_test_entry",
+    symbol: "oseo_private_entry_test",
     url: pathToFileURL(path),
     ...overrides,
   };
@@ -156,7 +164,7 @@ const driver = `#include "oseo_runtime.h"
 #include <stddef.h>
 #include <stdio.h>
 
-OseoResult oseo_private_test_entry(OseoContext *, OseoValue, size_t,
+OseoResult oseo_private_entry_test(OseoContext *, OseoValue, size_t,
     const OseoValue *);
 
 static OseoResult dispatch(OseoContext *context, OseoValue callee,
@@ -182,19 +190,27 @@ static int report(OseoContext *context, OseoResult result) {
 int main(int argc, char **argv) {
     OseoContext context;
     OseoValue pair[2];
+    OseoResult callee;
     int failed = 0;
     oseo_context_init(&context, "driver.c", 8u);
     oseo_process_start(&context, argc, argv);
     oseo_context_set_function_dispatcher(&context, dispatch);
     pair[0] = oseo_number(20.5);
     pair[1] = oseo_boolean(1);
-    failed |= report(&context, oseo_private_test_entry(&context,
+    failed |= report(&context, oseo_private_entry_test(&context,
         oseo_undefined(), 2u, pair));
-    failed |= report(&context, oseo_private_test_entry(&context,
+    failed |= report(&context, oseo_private_entry_test(&context,
         oseo_undefined(), 0u, NULL));
     pair[0] = oseo_number(7.0);
     pair[1] = oseo_boolean(0);
-    failed |= report(&context, oseo_private_test_entry(&context,
+    failed |= report(&context, oseo_private_entry_test(&context,
+        oseo_undefined(), 2u, pair));
+    /* %Function.prototype% is callable and returns undefined; the entry
+     * calls it in tail position. */
+    callee = oseo_intrinsic(&context, OSEO_INTRINSIC_FUNCTION_PROTOTYPE);
+    if (callee.status != OSEO_STATUS_NORMAL) return 1;
+    pair[1] = callee.value;
+    failed |= report(&context, oseo_private_entry_test(&context,
         oseo_undefined(), 2u, pair));
     fflush(stdout);
     if (oseo_process_finish(&context) != 0) failed = 1;
@@ -203,7 +219,7 @@ int main(int argc, char **argv) {
 }
 `;
 
-const driverOutput = "42\nNaN\nthrown: 7\n";
+const driverOutput = "42\nNaN\nthrown: 7\nundefined\n";
 
 function runDriver(
   host: CompilerHost,
@@ -265,7 +281,7 @@ test(
       assert.match(unit?.generated?.digest ?? "", /^[0-9a-f]{64}$/u);
       assert.match(
         unit?.contents ?? "",
-        /OseoResult oseo_private_test_entry\(/u,
+        /OseoResult oseo_private_entry_test\(/u,
       );
       assert.ok(
         unit?.contents.includes(
@@ -390,7 +406,7 @@ test(
         [defaultComponents.runtime, prepared, "runtime asset set"],
         [runtime, plain, "runtime asset set"],
         [
-          runtimeWith({ ...entry, symbol: "oseo_private_other" }),
+          runtimeWith({ ...entry, symbol: "oseo_private_entry_other" }),
           prepared,
           "generated runtime input",
         ],
@@ -422,10 +438,16 @@ test(
   async () => {
     await withWorkspace(async ({ directory, entryPath, host, requests }) => {
       const runtime = runtimeWith(privateEntry(entryPath));
+      // Other names for the same file must be refused as well.
+      await symlink(entryPath, join(directory, "symbolic-link.ts"));
+      await link(entryPath, join(directory, "hard-link.ts"));
       for (const [name, source] of [
         ["static.mjs", 'import "./test-entry.ts";\n'],
         ["alias.mjs", 'import "./nested/../test-entry.ts";\n'],
         ["dynamic.mjs", 'await import("./test-entry.ts");\n'],
+        ["query.mjs", 'import "./test-entry.ts?copy";\n'],
+        ["symbolic.mjs", 'import "./symbolic-link.ts";\n'],
+        ["hard.mjs", 'import "./hard-link.ts";\n'],
         ["script.js", 'import("./test-entry.ts");\n'],
       ] as const) {
         const program = join(directory, name);

@@ -124,6 +124,12 @@ export async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
+/**
+ * Wrapper symbols live under their own prefix so that they cannot collide
+ * with a runtime API name such as `oseo_private_get`.
+ */
+const privateEntrySymbol = /^oseo_private_entry_[a-z0-9_]+$/u;
+
 function compilerHostName(): string {
   // Deno's process compatibility layer reports its own version here.
   const deno = process.versions.deno;
@@ -151,8 +157,10 @@ export function generatePrivateRuntimeEntry(
   if (!/^[A-Za-z0-9_-]+\.c$/u.test(entry.name)) {
     refuse("A private runtime entry needs a portable C file name.");
   }
-  if (!/^oseo_private_[a-z0-9_]+$/u.test(entry.symbol)) {
-    refuse("A private runtime entry symbol must start with oseo_private_.");
+  if (!privateEntrySymbol.test(entry.symbol)) {
+    refuse(
+      "A private runtime entry symbol must start with oseo_private_entry_.",
+    );
   }
   const compiled = compileSource(frontend, { source, sourceId: location });
   const diagnostic = compiled.diagnostics[0];
@@ -188,14 +196,22 @@ export function generatePrivateRuntimeEntry(
   ) {
     refuse("A private runtime entry must be an ordinary function.");
   }
+  if (fn?.argumentsBindingId != null || fn?.derivedThisBindingId != null) {
+    refuse("A private runtime entry cannot use an arguments object.");
+  }
   const owned = new Set([
     ...(fn?.parameters ?? []).map((parameter) => parameter.bindingId),
     ...(fn?.localBindingIds ?? []),
   ]);
+  // A call whose target is not a dynamic value names a host or
+  // intrinsic function directly, without a binding, such as an unshadowed
+  // console.log or setTimeout. It is a global access as much as a binding
+  // read is, so it is refused for the same reason.
   const escapes = (fn?.blocks ?? []).some((block) =>
     block.operations.some(
       (operation) =>
-        operation.bindingId != null && !owned.has(operation.bindingId),
+        (operation.bindingId != null && !owned.has(operation.bindingId)) ||
+        (operation.target != null && operation.target.kind !== "dynamic"),
     ),
   );
   if (escapes) {
@@ -224,10 +240,28 @@ export async function generateRuntimeAssets(
 ): Promise<readonly GeneratedRuntimeAsset[]> {
   const compiler = compilerHostName();
   const generated: GeneratedRuntimeAsset[] = [];
+  const symbols = new Set<string>();
   for (const descriptor of describeGeneratedInputs(inputs)) {
     const { input } = descriptor;
-    // eslint-disable-next-line no-await-in-loop -- Inputs settle in order.
-    const source = await host.readTextFile(new URL(descriptor.location));
+    // Two archive members exporting one symbol would let the linker pick
+    // either body, so a repeated symbol is refused before any read.
+    if (symbols.has(input.symbol)) {
+      throw new GeneratedRuntimeInputError(
+        descriptor.location,
+        `The private runtime entry symbol ${input.symbol} is registered twice.`,
+      );
+    }
+    symbols.add(input.symbol);
+    let source: string;
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Inputs settle in order.
+      source = await host.readTextFile(new URL(descriptor.location));
+    } catch {
+      throw new GeneratedRuntimeInputError(
+        descriptor.location,
+        "The private runtime entry could not be read.",
+      );
+    }
     // eslint-disable-next-line no-await-in-loop -- Inputs settle in order.
     const inputDigest = await sha256Hex(source);
     const contents = generatePrivateRuntimeEntry(
