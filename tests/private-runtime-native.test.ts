@@ -34,6 +34,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Buffer } from "node:buffer";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
@@ -79,6 +80,8 @@ interface Workspace {
   readonly directory: string;
   readonly entryPath: string;
   readonly host: CompilerHost;
+  /** Archive paths the cache published during the workspace's lifetime. */
+  readonly published: string[];
   readonly requests: ProcessRequest[];
 }
 
@@ -106,6 +109,7 @@ async function withWorkspace(
   assert.ok(concrete.cache != null);
   const cache = concrete.cache;
   const requests: ProcessRequest[] = [];
+  const published: string[] = [];
   const host: CompilerHost = {
     ...concrete,
     cache: {
@@ -117,8 +121,10 @@ async function withWorkspace(
         return path;
       },
       hasFile: (path) => cache.hasFile(path),
-      publishFile: (source, destination) =>
-        cache.publishFile(source, destination),
+      publishFile: async (source, destination) => {
+        await cache.publishFile(source, destination);
+        published.push(destination);
+      },
     },
     run: (request) => {
       requests.push(request);
@@ -126,7 +132,7 @@ async function withWorkspace(
     },
   };
   try {
-    await body({ directory, entryPath, host, requests });
+    await body({ directory, entryPath, host, published, requests });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -552,7 +558,8 @@ for (const buildConfiguration of ["optimized"] as const) {
           : false,
     },
     async () => {
-      await withWorkspace(async ({ directory, entryPath, host, requests }) => {
+      await withWorkspace(async (workspace) => {
+        const { directory, entryPath, host, published, requests } = workspace;
         const runtime = runtimeWith(privateEntry(entryPath));
         const program = join(directory, "program.js");
         const output = join(directory, "program-linux-aarch64-musl");
@@ -578,6 +585,15 @@ for (const buildConfiguration of ["optimized"] as const) {
         );
         assert.deepEqual(built, { exitStatus: 0, stderr: "", stdout: "" });
         assert.ok(compiledGeneratedUnit(requests));
+        // The user program never calls the entry, so the linker leaves the
+        // member out of the executable. The published archive must still
+        // hold it as an AArch64 object that defines the wrapper.
+        assert.equal(published.length, 1);
+        const archive = await readFile(published[0] ?? "");
+        assert.ok(archive.includes("oseo_private_entry_test"));
+        const member = archive.indexOf(Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+        assert.ok(member > 0);
+        assert.equal(archive.readUInt16LE(member + 18), 183, "EM_AARCH64");
         const bytes = await readFile(output);
         assert.equal(bytes.subarray(0, 4).toString("hex"), "7f454c46");
         assert.equal(bytes.readUInt16LE(18), 183);

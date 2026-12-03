@@ -116,6 +116,7 @@ import {
   describeGeneratedAssets,
   GeneratedRuntimeInputError,
   generateRuntimeAssets,
+  readGeneratedInput,
   sameGeneratedInput,
   sha256Hex,
 } from "./private-runtime.ts";
@@ -445,24 +446,11 @@ function guardPrivateRuntimeEntries(
     input.url.protocol === "file:" ? [fileUrlPath(input.url)] : [],
   );
   if (privatePaths.length === 0) return loader;
-  // Without file identities a link or alias cannot be told apart from the
-  // entry, so every file import is refused rather than guessed at.
-  if (host.describeFile == null) {
-    return {
-      load: (canonicalId, referrer) =>
-        Promise.resolve(
-          privateEntryRefusal(
-            canonicalId,
-            referrer,
-            "The compiler host cannot identify files, so it cannot keep " +
-              "private runtime entries out of user modules.",
-          ),
-        ),
-    };
-  }
+  const describeFile = host.describeFile?.bind(host);
   const identity = async (path: string): Promise<string | undefined> => {
+    if (describeFile == null) return undefined;
     try {
-      const fingerprint = await host.describeFile?.(path);
+      const fingerprint = await describeFile(path);
       return fingerprint == null
         ? undefined
         : `${fingerprint.device}:${fingerprint.inode}`;
@@ -470,9 +458,7 @@ function guardPrivateRuntimeEntries(
       return undefined;
     }
   };
-  const privateIdentities = Promise.all(privatePaths.map(identity)).then(
-    (values) => new Set(values.filter((value) => value != null)),
-  );
+  const privateIdentities = Promise.all(privatePaths.map(identity));
   return {
     async load(canonicalId, referrer) {
       let path: string | undefined;
@@ -482,28 +468,32 @@ function guardPrivateRuntimeEntries(
       } catch {
         // A non-URL ID is not a file and cannot be a private entry.
       }
-      if (path != null) {
-        const known = await identity(path);
-        const identities = await privateIdentities;
-        if (
-          privatePaths.includes(path) ||
-          (known != null && identities.has(known))
-        ) {
-          return privateEntryRefusal(
-            canonicalId,
-            referrer,
-            "A private runtime entry cannot be imported by a user module.",
-          );
-        }
-        // An entry the host cannot identify could be any file.
-        if (identities.size < privatePaths.length) {
-          return privateEntryRefusal(
-            canonicalId,
-            referrer,
-            "A private runtime entry could not be identified, so user " +
-              "modules cannot be checked against it.",
-          );
-        }
+      // Built-in modules and other non-file IDs read no file.
+      if (path == null) return await loader.load(canonicalId, referrer);
+      const entries = await privateIdentities;
+      const known = await identity(path);
+      if (
+        privatePaths.includes(path) ||
+        (known != null && entries.includes(known))
+      ) {
+        return privateEntryRefusal(
+          canonicalId,
+          referrer,
+          "A private runtime entry cannot be imported by a user module.",
+        );
+      }
+      // Either side without an identity could be the same file under
+      // another name, so the import is refused rather than guessed at.
+      if (known == null || entries.includes(undefined)) {
+        return privateEntryRefusal(
+          canonicalId,
+          referrer,
+          describeFile == null
+            ? "The compiler host cannot identify files, so it cannot keep " +
+                "private runtime entries out of user modules."
+            : "A file could not be identified, so it cannot be checked " +
+                "against the private runtime entries.",
+        );
       }
       return await loader.load(canonicalId, referrer);
     },
@@ -1187,15 +1177,17 @@ async function requirePreparedGeneratedInputs(
   for (const asset of prepared.assets) {
     const provenance = asset.generated;
     if (provenance == null) continue;
-    let source: string;
+    let inputDigest: string;
     try {
       // eslint-disable-next-line no-await-in-loop -- Checks settle in order.
-      source = await host.readTextFile(new URL(provenance.inputLocation));
+      ({ inputDigest } = await readGeneratedInput(
+        host,
+        provenance.inputLocation,
+      ));
     } catch {
       throw new PreparedNativeRuntimeMismatchError("generated runtime input");
     }
-    // eslint-disable-next-line no-await-in-loop -- Checks settle in order.
-    if ((await sha256Hex(source)) !== provenance.inputDigest) {
+    if (inputDigest !== provenance.inputDigest) {
       throw new PreparedNativeRuntimeMismatchError("generated runtime input");
     }
   }
@@ -1585,7 +1577,9 @@ async function executeNativeWorkflow(
     await host.writeTextFile(join(directory, unit.sourceName), unit.source);
   }
   const generatedSourcePath = join(directory, buildUnits[0]!.sourceName);
-  const runtime = runtimeProvider.getRuntimeInput();
+  // Names are validated, keyed, and staged from one copy of the
+  // registration, so a provider cannot rename a unit in between.
+  const runtime = snapshotRuntimeInput(runtimeProvider.getRuntimeInput());
   const generatedDescriptors = describeGeneratedAssets(runtime);
   const assetNames = new Set<string>();
   for (const asset of [...runtime.assets, ...generatedDescriptors]) {
@@ -2021,10 +2015,13 @@ export async function executeCliInvocation(
   publisher: ExecutablePublisher = createExecutablePublisher(),
   composition: NativeRuntimeComposition = {},
 ): Promise<CliResult> {
+  // The selections are read once, so a caller that changes its object
+  // later cannot drop the runtime this invocation guarded imports for.
+  const { preparedRuntime, runtime: composedRuntime } = composition;
   // One registration serves both the import guard and the linked runtime,
   // so a provider that changes between calls cannot split them.
   const runtimeInput = snapshotRuntimeInput(
-    (composition.runtime ?? defaultComponents.runtime).getRuntimeInput(),
+    (composedRuntime ?? defaultComponents.runtime).getRuntimeInput(),
   );
   const runtimeSnapshot: RuntimeInputProvider = {
     getRuntimeInput: () => runtimeInput,
@@ -2256,13 +2253,9 @@ export async function executeCliInvocation(
       selected.target,
       parsed.value.runtimeArchiveReuse,
       toolchain,
-      composition.preparedRuntime,
+      preparedRuntime,
       {
-        ...includePropertiesWhen(() =>
-          composition.runtime == null
-            ? undefined
-            : { runtime: runtimeSnapshot },
-        ),
+        runtime: runtimeSnapshot,
         buildConfiguration:
           parsed.value.buildConfiguration ??
           (parsed.value.command === "build" ? "optimized" : "checked"),

@@ -15,9 +15,11 @@ and must be unique. Before any archive key is derived, the
 CLI reads each entry once and compiles it with the running host compiler. It
 appends the generated unit to the runtime assets after the reviewed sources.
 `prepareNativeRuntime` keeps that unit in the same snapshot it keys and stages.
-The unit records the generator name and the input's SHA-256 digest in a
-comment, so an input edit that leaves the compiled body unchanged still
-changes the archive key. A prepared runtime also records the generator, the
+The unit records the generator name and an input digest in a comment, so an
+input edit that leaves the compiled body unchanged still changes the archive
+key. The digest is SHA-256 over the file's byte size and decoded text, because
+a host's decoder may drop a leading byte order mark; entries are therefore
+local files. A prepared runtime also records the generator, the
 compiler host, the target, the input location, and both digests. Before
 staging and again before linking, it rereads each input and compares the
 digest, and it repeats that check before every later build step. It also
@@ -25,8 +27,10 @@ compares every entry field with the active runtime's, so an edited input or a
 different entry is refused before anything links. A user module or `import()`
 that reads a registered entry is refused with OSEO3001. The guard compares the
 file a module ID reads, so a query suffix, a symbolic link, or a hard link to
-the entry is refused too. A host that cannot report file identities refuses
-every file import while an entry is registered. The wrapper completes a call
+the entry is refused too. While an entry is registered, a file import whose
+identity the host cannot report is refused, and so is every file import when
+an entry's identity is unknown. Built-in modules read no file and stay
+available. The wrapper completes a call
 that the entry leaves in tail position before it returns. The default runtime
 registers no entry. `runNativeCli` and `runNativeUnits` accept a runtime from a
 trusted composer, and no command-line option selects one.

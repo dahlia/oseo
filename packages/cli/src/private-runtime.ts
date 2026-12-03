@@ -27,6 +27,7 @@ import type {
 } from "@oseo/compiler";
 import { compileSource } from "@oseo/compiler";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 
 /**
  * Versioned name of the private entry generator. It is written into every
@@ -36,8 +37,9 @@ import process from "node:process";
 export const privateRuntimeEntryGenerator = "oseo-private-runtime-entry/1";
 
 /**
- * Where one generated runtime unit came from. `inputDigest` and `digest` are
- * SHA-256 hex digests of the generator input and of the generated C.
+ * Where one generated runtime unit came from. `inputDigest` is the SHA-256
+ * hex digest of the input's byte size and text, as `readGeneratedInput`
+ * derives it, and `digest` is that of the generated C.
  * `compiler` names the compiler host that ran the generator; the generated
  * bytes do not depend on it.
  */
@@ -235,6 +237,50 @@ export function generatePrivateRuntimeEntry(
 }
 
 /**
+ * Read one generated input and derive its digest. Hosts decode text before
+ * returning it, and a decoder may drop a leading byte order mark, so the
+ * digest covers the file's byte size as well as its text: a BOM-only edit
+ * changes the size even when the text is the same. Inputs are therefore
+ * local files whose size the host can report.
+ */
+export async function readGeneratedInput(
+  host: CompilerHost,
+  location: string,
+): Promise<{ readonly inputDigest: string; readonly source: string }> {
+  const url = new URL(location);
+  if (url.protocol !== "file:") {
+    throw new GeneratedRuntimeInputError(
+      location,
+      "A private runtime entry must be a local file.",
+    );
+  }
+  if (host.describeFile == null) {
+    throw new GeneratedRuntimeInputError(
+      location,
+      "The compiler host cannot describe the private runtime entry.",
+    );
+  }
+  let source: string;
+  let size: number | undefined;
+  try {
+    source = await host.readTextFile(url);
+    size = (await host.describeFile(fileURLToPath(url)))?.size;
+  } catch {
+    throw new GeneratedRuntimeInputError(
+      location,
+      "The private runtime entry could not be read.",
+    );
+  }
+  if (size == null) {
+    throw new GeneratedRuntimeInputError(
+      location,
+      "The private runtime entry could not be read.",
+    );
+  }
+  return { inputDigest: await sha256Hex(`${size}\n${source}`), source };
+}
+
+/**
  * Read and generate every generated input of a runtime, in registration
  * order. Each input is read once; the generated text, its input digest,
  * and the archive key a caller derives all come from that one read.
@@ -259,18 +305,11 @@ export async function generateRuntimeAssets(
       );
     }
     symbols.add(input.symbol);
-    let source: string;
-    try {
-      // eslint-disable-next-line no-await-in-loop -- Inputs settle in order.
-      source = await host.readTextFile(new URL(descriptor.location));
-    } catch {
-      throw new GeneratedRuntimeInputError(
-        descriptor.location,
-        "The private runtime entry could not be read.",
-      );
-    }
     // eslint-disable-next-line no-await-in-loop -- Inputs settle in order.
-    const inputDigest = await sha256Hex(source);
+    const { inputDigest, source } = await readGeneratedInput(
+      host,
+      descriptor.location,
+    );
     const contents = generatePrivateRuntimeEntry(
       frontend,
       input,
