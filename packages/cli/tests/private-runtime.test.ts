@@ -782,3 +782,31 @@ test("generated inputs must be local files", async () => {
   assert.equal(result.exitStatus, 1);
   assert.match(result.stderr, /must be a local file/u);
 });
+
+test("an entry URL with no local path is reported, not thrown", async () => {
+  const state = fixture(entrySource);
+  const elsewhere: RuntimeInputProvider = {
+    getRuntimeInput: () => ({
+      ...defaultComponents.runtime.getRuntimeInput(),
+      generatedInputs: [{ ...entry, url: new URL("file://elsewhere/p.ts") }],
+    }),
+  };
+  const emitted = await runNativeCli(
+    {
+      args: ["build", "--emit-c", "--module", "file:///work/main.mjs"],
+      source: "export const ok = 42;\n",
+      version: "0.0.0",
+    },
+    state.host,
+    state.toolchain,
+    undefined,
+    { runtime: elsewhere },
+  );
+  assert.equal(emitted.exitStatus, 0);
+  const imported = await runModule(state, 'import "./other.mjs";\n', elsewhere);
+  assert.equal(imported.exitStatus, 1);
+  assert.match(imported.stderr, /could not be identified/u);
+  const ran = await runModule(state, "export const ok = 42;\n", elsewhere);
+  assert.equal(ran.exitStatus, 1);
+  assert.match(ran.stderr, /private runtime entry could not be read/u);
+});

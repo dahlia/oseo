@@ -442,10 +442,20 @@ function guardPrivateRuntimeEntries(
   loader: ModuleLoader,
   runtime: RuntimeInput,
 ): ModuleLoader {
-  const privatePaths = (runtime.generatedInputs ?? []).flatMap((input) =>
-    input.url.protocol === "file:" ? [fileUrlPath(input.url)] : [],
-  );
-  if (privatePaths.length === 0) return loader;
+  const registered = runtime.generatedInputs ?? [];
+  if (registered.length === 0) return loader;
+  // An entry whose URL names no local path, such as a file URL with a
+  // remote host, cannot be identified; it stays undefined here, which makes
+  // every file import refused, and generation reports the entry itself.
+  const privatePaths = registered.map((input) => {
+    try {
+      return input.url.protocol === "file:"
+        ? fileUrlPath(input.url)
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  });
   const describeFile = host.describeFile?.bind(host);
   const identity = async (path: string): Promise<string | undefined> => {
     if (describeFile == null) return undefined;
@@ -458,7 +468,11 @@ function guardPrivateRuntimeEntries(
       return undefined;
     }
   };
-  const privateIdentities = Promise.all(privatePaths.map(identity));
+  const privateIdentities = Promise.all(
+    privatePaths.map((path) =>
+      path == null ? Promise.resolve(undefined) : identity(path),
+    ),
+  );
   return {
     async load(canonicalId, referrer) {
       let path: string | undefined;
@@ -466,7 +480,8 @@ function guardPrivateRuntimeEntries(
         const url = new URL(canonicalId);
         if (url.protocol === "file:") path = fileUrlPath(url);
       } catch {
-        // A non-URL ID is not a file and cannot be a private entry.
+        // A non-URL ID, or a file URL with no local path, reads no local
+        // file and cannot be a private entry.
       }
       // Built-in modules and other non-file IDs read no file.
       if (path == null) return await loader.load(canonicalId, referrer);

@@ -34,7 +34,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Buffer } from "node:buffer";
+import type { Buffer } from "node:buffer";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
@@ -545,6 +545,46 @@ test(
   },
 );
 
+/**
+ * Return the first member of a System V or GNU `ar` archive whose name
+ * matches. Each member
+ * has a 60-byte header whose first 16 bytes hold the name, either ending in
+ * `/` or as `/OFFSET` into the `//` long-name table, and whose bytes 48–57
+ * hold the decimal size; members are padded to an even offset.
+ */
+function archiveMember(
+  archive: Buffer,
+  matches: (name: string) => boolean,
+): Buffer | undefined {
+  assert.equal(archive.subarray(0, 8).toString("latin1"), "!<arch>\n");
+  let longNames = "";
+  let offset = 8;
+  while (offset + 60 <= archive.length) {
+    const rawName = archive
+      .subarray(offset, offset + 16)
+      .toString("latin1")
+      .trimEnd();
+    const size = Number(
+      archive
+        .subarray(offset + 48, offset + 58)
+        .toString("latin1")
+        .trim(),
+    );
+    const data = archive.subarray(offset + 60, offset + 60 + size);
+    let memberName = rawName.replace(/\/$/u, "");
+    if (rawName === "//") {
+      longNames = data.toString("latin1");
+    } else if (/^\/\d+$/u.test(rawName)) {
+      const start = Number(rawName.slice(1));
+      const end = longNames.indexOf("/\n", start);
+      memberName = longNames.slice(start, end < 0 ? undefined : end);
+    }
+    if (matches(memberName)) return data;
+    offset += 60 + size + (size % 2);
+  }
+  return undefined;
+}
+
 // The ordinary cross-link tests cover both configurations; one is enough to
 // show that the generated unit enters a static cross-linked archive.
 for (const buildConfiguration of ["optimized"] as const) {
@@ -590,10 +630,14 @@ for (const buildConfiguration of ["optimized"] as const) {
         // hold it as an AArch64 object that defines the wrapper.
         assert.equal(published.length, 1);
         const archive = await readFile(published[0] ?? "");
-        assert.ok(archive.includes("oseo_private_entry_test"));
-        const member = archive.indexOf(Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
-        assert.ok(member > 0);
-        assert.equal(archive.readUInt16LE(member + 18), 183, "EM_AARCH64");
+        // The Zig adapter names objects STEM-INDEX-TARGET.o.
+        const member = archiveMember(archive, (name) =>
+          /^runtime_private_test_entry-\d+-.*\.o$/u.test(name),
+        );
+        assert.ok(member != null, "the generated object is an archive member");
+        assert.equal(member.subarray(0, 4).toString("hex"), "7f454c46");
+        assert.equal(member.readUInt16LE(18), 183, "EM_AARCH64");
+        assert.ok(member.includes("oseo_private_entry_test"));
         const bytes = await readFile(output);
         assert.equal(bytes.subarray(0, 4).toString("hex"), "7f454c46");
         assert.equal(bytes.readUInt16LE(18), 183);
