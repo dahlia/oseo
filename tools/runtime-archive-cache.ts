@@ -33,6 +33,15 @@ export async function runtimeArchiveCache(
   target: TargetDescription,
   workingDirectory: string,
 ): Promise<{ readonly key: string; readonly path: string }> {
+  const input = runtime.getRuntimeInput();
+  // A generated unit is part of the archive key, and only the CLI's
+  // generator produces it, so a key computed from the registered assets
+  // alone would name a different archive.
+  if ((input.generatedInputs ?? []).length > 0) {
+    throw new Error(
+      "Runtime archive cache keys do not cover generated runtime inputs.",
+    );
+  }
   const reuse = toolchain.runtimeArchiveReuse;
   if (
     reuse == null ||
@@ -54,7 +63,6 @@ export async function runtimeArchiveCache(
   if (identity.exitStatus !== 0 || identity.stdout.trim() === "") {
     throw new Error("Cannot identify the runtime archive compiler.");
   }
-  const input = runtime.getRuntimeInput();
   const key = await reuse.createKey({
     buildConfiguration: toolchain.buildConfiguration ?? "checked",
     runtimeAbiVersion: input.abiVersion,

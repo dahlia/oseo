@@ -33,7 +33,7 @@ export function createNativeCliRunner(
   buildConfiguration: NativeBuildConfiguration,
   publisher?: ExecutablePublisher,
 ): typeof runNativeCli {
-  return async (request, host) => {
+  return async (request, host, _toolchain, _publisher, composition) => {
     const parsed = parseCliRequest(request);
     if (parsed.kind === "result") return parsed.value;
     const value = parsed.value;
@@ -47,6 +47,7 @@ export function createNativeCliRunner(
       host,
       toolchain,
       publisher,
+      composition,
     );
   };
 }

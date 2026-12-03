@@ -81,6 +81,17 @@ symbols test in *packages/runtime-c/tests/symbols.test.ts* enforces the
 reviewed list, the include boundaries, and the one-definition rule on every
 change.
 
+A runtime provider may also register private TypeScript entries. The CLI
+compiles each one into a generated unit before it assembles the archive, then
+archives that unit after the reviewed assets in registration order. The default
+runtime registers none, so the reviewed list above is still the whole default
+archive. A generated unit owns one external `oseo_private_entry_*` symbol and
+file-static code, and it reaches the runtime only through *oseo\_runtime.h*.
+The handwritten component that calls it declares that symbol at the call site
+and owns the call boundary. See
+[step 2 of the runtime migration plan](../PLAN-RUNTIME-MIGRATION.md#work-plan)
+for the admitted entry shape.
+
 Ownership follows the plan's target layout:
 
  -  *runtime\_core.c*: results, context lifecycle, diagnostics, call limits,
