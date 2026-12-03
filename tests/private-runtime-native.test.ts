@@ -1,0 +1,573 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * Step 2 of PLAN-RUNTIME-MIGRATION.md: a test-only private TypeScript entry,
+ * compiled by the host compiler into runtime C before the runtime archive is
+ * assembled, then linked and called from a native driver.
+ */
+
+import assert from "node:assert/strict";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+
+import {
+  defaultComponents,
+  prepareNativeRuntime,
+  runNativeUnits,
+} from "../packages/cli/src/index.ts";
+import {
+  describeTarget,
+  targetForExecutionHost,
+} from "../packages/compiler/src/index.ts";
+import type {
+  CompilerHost,
+  PrivateRuntimeEntry,
+  ProcessRequest,
+  RuntimeInputProvider,
+} from "../packages/compiler/src/index.ts";
+import {
+  createDenoHost,
+  createNodeHost,
+  normalizeExecutionHost,
+} from "../packages/host/src/index.ts";
+import { runNativeCli } from "./native-cli.ts";
+import {
+  hostCcLane,
+  nativeBuildConfiguration,
+  nativeToolchain,
+} from "./native-toolchain.ts";
+
+const nativeTarget = targetForExecutionHost(
+  normalizeExecutionHost(process.platform, process.arch),
+);
+const skip = nativeTarget == null ? "requires a supported native host" : false;
+const fixture = new URL(
+  "fixtures/private-runtime/test-entry.ts",
+  import.meta.url,
+);
+
+/** One scratch directory, a private archive cache, and observed commands. */
+interface Workspace {
+  readonly directory: string;
+  readonly entryPath: string;
+  readonly host: CompilerHost;
+  readonly requests: ProcessRequest[];
+}
+
+/*
+ * Every test shares one archive cache that starts empty for each file run,
+ * so each archive key is built once. The first test below runs against the
+ * empty cache and asserts that its first build is cold.
+ */
+const sharedCache = await mkdtemp(join(tmpdir(), "oseo-private-cache-"));
+test.after(() => rm(sharedCache, { recursive: true, force: true }));
+
+async function withWorkspace(
+  body: (workspace: Workspace) => Promise<void>,
+): Promise<void> {
+  const directory = await mkdtemp(join(tmpdir(), "oseo-private-runtime-"));
+  const cacheDirectory = sharedCache;
+  const entryPath = join(directory, "test-entry.ts");
+  await copyFile(fixture, entryPath);
+  // The compiler host that runs this file is the one that generates the
+  // private unit, so the same test proves the Node.js and Deno hosts.
+  const concrete =
+    Object.getOwnPropertyDescriptor(globalThis, "Deno")?.value == null
+      ? createNodeHost()
+      : createDenoHost();
+  assert.ok(concrete.cache != null);
+  const cache = concrete.cache;
+  const requests: ProcessRequest[] = [];
+  const host: CompilerHost = {
+    ...concrete,
+    cache: {
+      acquireFileLock: (path) => cache.acquireFileLock(path),
+      getDirectory: async (name) => {
+        const path = join(cacheDirectory, name);
+        const { mkdir } = await import("node:fs/promises");
+        await mkdir(path, { recursive: true });
+        return path;
+      },
+      hasFile: (path) => cache.hasFile(path),
+      publishFile: (source, destination) =>
+        cache.publishFile(source, destination),
+    },
+    run: (request) => {
+      requests.push(request);
+      return concrete.run(request);
+    },
+  };
+  try {
+    await body({ directory, entryPath, host, requests });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+function privateEntry(
+  path: string,
+  overrides: Partial<PrivateRuntimeEntry> = {},
+): PrivateRuntimeEntry {
+  return {
+    kind: "private-entry",
+    name: "runtime_private_test_entry.c",
+    exportName: "oseoPrivateTestEntry",
+    symbol: "oseo_private_test_entry",
+    url: pathToFileURL(path),
+    ...overrides,
+  };
+}
+
+function runtimeWith(entry: PrivateRuntimeEntry): RuntimeInputProvider {
+  return {
+    getRuntimeInput: () => ({
+      ...defaultComponents.runtime.getRuntimeInput(),
+      generatedInputs: [entry],
+    }),
+  };
+}
+
+/*
+ * A trusted native caller standing in for runtime C. It installs a
+ * dispatcher that runs no user code, calls the generated entry directly, and
+ * logs each completion through the ordinary console path.
+ */
+const driver = `#include "oseo_runtime.h"
+#include <stddef.h>
+#include <stdio.h>
+
+OseoResult oseo_private_test_entry(OseoContext *, OseoValue, size_t,
+    const OseoValue *);
+
+static OseoResult dispatch(OseoContext *context, OseoValue callee,
+    OseoValue receiver, size_t argument_count, const OseoValue *arguments,
+    OseoValue new_target) {
+    size_t code_id = 0u;
+    OseoResult result = oseo_function_code_id(context, callee, &code_id);
+    (void)receiver; (void)argument_count; (void)arguments; (void)new_target;
+    if (result.status != OSEO_STATUS_NORMAL) return result;
+    return oseo_unknown_function(context, code_id);
+}
+
+static int report(OseoContext *context, OseoResult result) {
+    if (result.status != OSEO_STATUS_NORMAL) {
+        fputs("thrown: ", stdout);
+        result = oseo_console_log(context, 1u, &result.value);
+    } else {
+        result = oseo_console_log(context, 1u, &result.value);
+    }
+    return result.status == OSEO_STATUS_NORMAL ? 0 : 1;
+}
+
+int main(int argc, char **argv) {
+    OseoContext context;
+    OseoValue pair[2];
+    int failed = 0;
+    oseo_context_init(&context, "driver.c", 8u);
+    oseo_process_start(&context, argc, argv);
+    oseo_context_set_function_dispatcher(&context, dispatch);
+    pair[0] = oseo_number(20.5);
+    pair[1] = oseo_boolean(1);
+    failed |= report(&context, oseo_private_test_entry(&context,
+        oseo_undefined(), 2u, pair));
+    failed |= report(&context, oseo_private_test_entry(&context,
+        oseo_undefined(), 0u, NULL));
+    pair[0] = oseo_number(7.0);
+    pair[1] = oseo_boolean(0);
+    failed |= report(&context, oseo_private_test_entry(&context,
+        oseo_undefined(), 2u, pair));
+    fflush(stdout);
+    if (oseo_process_finish(&context) != 0) failed = 1;
+    oseo_context_destroy(&context);
+    return failed;
+}
+`;
+
+const driverOutput = "42\nNaN\nthrown: 7\n";
+
+function runDriver(
+  host: CompilerHost,
+  runtime: RuntimeInputProvider,
+  options: {
+    readonly archiveReuse?: "enabled" | "disabled";
+    readonly prepared?: Awaited<ReturnType<typeof prepareNativeRuntime>>;
+  } = {},
+) {
+  return runNativeUnits(
+    {
+      prebuiltObjectPaths: [],
+      sources: [{ source: driver, sourceName: "driver.c" }],
+    },
+    "driver.c",
+    host,
+    nativeToolchain,
+    options.archiveReuse ?? "enabled",
+    options.prepared,
+    nativeBuildConfiguration,
+    undefined,
+    runtime,
+  );
+}
+
+function compiledGeneratedUnit(requests: readonly ProcessRequest[]): boolean {
+  return requests.some((request) =>
+    request.args.some((argument) =>
+      argument.endsWith("runtime_private_test_entry.c"),
+    ),
+  );
+}
+
+test(
+  "a private entry reaches a native caller through cold and warm reuse",
+  { skip },
+  async () => {
+    await withWorkspace(async ({ entryPath, host, requests }) => {
+      const runtime = runtimeWith(privateEntry(entryPath));
+      const target = nativeTarget ?? describeTarget("linux-x86_64-gnu");
+      const prepared = await prepareNativeRuntime(
+        host,
+        nativeToolchain,
+        target,
+        runtime,
+        nativeBuildConfiguration,
+      );
+      const generated = prepared.assets.filter(
+        (asset) => asset.generated != null,
+      );
+      assert.equal(generated.length, 1);
+      const [unit] = generated;
+      assert.equal(unit?.name, "runtime_private_test_entry.c");
+      assert.equal(unit?.location, pathToFileURL(entryPath).href);
+      assert.equal(unit?.generated?.target, target.name);
+      assert.equal(unit?.generated?.generator, "oseo-private-runtime-entry/1");
+      assert.match(unit?.generated?.compiler ?? "", /^(?:Node\.js|Deno) /u);
+      assert.match(unit?.generated?.inputDigest ?? "", /^[0-9a-f]{64}$/u);
+      assert.match(unit?.generated?.digest ?? "", /^[0-9a-f]{64}$/u);
+      assert.match(
+        unit?.contents ?? "",
+        /OseoResult oseo_private_test_entry\(/u,
+      );
+      assert.ok(
+        unit?.contents.includes(
+          `input sha256 ${unit.generated?.inputDigest ?? ""}`,
+        ),
+      );
+
+      requests.length = 0;
+      const cold = await runDriver(host, runtime, { prepared });
+      assert.equal(cold.stdout, driverOutput);
+      assert.equal(cold.exitStatus, 0, cold.stderr);
+      assert.ok(compiledGeneratedUnit(requests), "cold build compiles it");
+
+      requests.length = 0;
+      const warm = await runDriver(host, runtime, { prepared });
+      assert.equal(warm.stdout, driverOutput);
+      assert.equal(warm.exitStatus, 0, warm.stderr);
+      assert.ok(!compiledGeneratedUnit(requests), "warm build reuses it");
+    });
+  },
+);
+
+test(
+  "an unprepared private runtime build with reuse disabled",
+  { skip },
+  async () => {
+    await withWorkspace(async ({ directory, entryPath, host, requests }) => {
+      const runtime = runtimeWith(privateEntry(entryPath));
+      const driven = await runDriver(host, runtime, {
+        archiveReuse: "disabled",
+      });
+      assert.equal(driven.stdout, driverOutput);
+      assert.equal(driven.exitStatus, 0, driven.stderr);
+      assert.ok(compiledGeneratedUnit(requests));
+
+      // An unprepared user program generates the same unit for itself.
+      const program = join(directory, "program.ts");
+      await writeFile(program, "console.log(6 * 7);\n");
+      const ran = await runNativeCli(
+        { args: ["run", program], version: "0.0.0" },
+        host,
+        undefined,
+        undefined,
+        { runtime },
+      );
+      assert.equal(ran.stdout, "42\n");
+      assert.equal(ran.exitStatus, 0, ran.stderr);
+    });
+  },
+);
+
+test(
+  "a generated input change invalidates reuse even when the body is equal",
+  { skip },
+  async () => {
+    await withWorkspace(async ({ entryPath, host, requests }) => {
+      const runtime = runtimeWith(privateEntry(entryPath));
+      const target = nativeTarget ?? describeTarget("linux-x86_64-gnu");
+      const before = await prepareNativeRuntime(
+        host,
+        nativeToolchain,
+        target,
+        runtime,
+        nativeBuildConfiguration,
+      );
+      const first = await runDriver(host, runtime, { prepared: before });
+      assert.equal(first.stdout, driverOutput);
+
+      // A comment changes the input but not the compiled body.
+      const original = await readFile(entryPath, "utf8");
+      await writeFile(entryPath, `${original}// edited\n`);
+
+      // The earlier preparation now describes a different input at the
+      // same location, so it is refused before anything is linked.
+      requests.length = 0;
+      await assert.rejects(runDriver(host, runtime, { prepared: before }), {
+        message: /generated runtime input/u,
+        name: "PreparedNativeRuntimeMismatchError",
+      });
+      assert.ok(!requests.some((request) => request.args.includes("-o")));
+
+      const after = await prepareNativeRuntime(
+        host,
+        nativeToolchain,
+        target,
+        runtime,
+        nativeBuildConfiguration,
+      );
+      assert.notEqual(after.archiveKey, before.archiveKey);
+      requests.length = 0;
+      const second = await runDriver(host, runtime, { prepared: after });
+      assert.equal(second.stdout, driverOutput);
+      assert.ok(compiledGeneratedUnit(requests), "a new key rebuilds");
+    });
+  },
+);
+
+test(
+  "prepared runtimes with mismatched generated inputs are refused",
+  { skip },
+  async () => {
+    await withWorkspace(async ({ entryPath, host }) => {
+      const entry = privateEntry(entryPath);
+      const runtime = runtimeWith(entry);
+      const target = nativeTarget ?? describeTarget("linux-x86_64-gnu");
+      const prepared = await prepareNativeRuntime(
+        host,
+        nativeToolchain,
+        target,
+        runtime,
+        nativeBuildConfiguration,
+      );
+      const plain = await prepareNativeRuntime(
+        host,
+        nativeToolchain,
+        target,
+        defaultComponents.runtime,
+        nativeBuildConfiguration,
+      );
+      assert.equal(plain.generatedInputs, undefined);
+      const refusals: [RuntimeInputProvider, typeof prepared, string][] = [
+        [defaultComponents.runtime, prepared, "runtime asset set"],
+        [runtime, plain, "runtime asset set"],
+        [
+          runtimeWith({ ...entry, symbol: "oseo_private_other" }),
+          prepared,
+          "generated runtime input",
+        ],
+        [
+          runtimeWith({ ...entry, exportName: "other" }),
+          prepared,
+          "generated runtime input",
+        ],
+        [
+          runtimeWith({ ...entry, name: "runtime_private_other.c" }),
+          prepared,
+          "runtime asset set",
+        ],
+      ];
+      for (const [active, held, subject] of refusals) {
+        // eslint-disable-next-line no-await-in-loop -- One shared cache.
+        await assert.rejects(runDriver(host, active, { prepared: held }), {
+          message: new RegExp(subject, "u"),
+          name: "PreparedNativeRuntimeMismatchError",
+        });
+      }
+    });
+  },
+);
+
+test(
+  "user modules cannot import a registered private entry",
+  { skip },
+  async () => {
+    await withWorkspace(async ({ directory, entryPath, host, requests }) => {
+      const runtime = runtimeWith(privateEntry(entryPath));
+      for (const [name, source] of [
+        ["static.mjs", 'import "./test-entry.ts";\n'],
+        ["alias.mjs", 'import "./nested/../test-entry.ts";\n'],
+        ["dynamic.mjs", 'await import("./test-entry.ts");\n'],
+        ["script.js", 'import("./test-entry.ts");\n'],
+      ] as const) {
+        const program = join(directory, name);
+        // eslint-disable-next-line no-await-in-loop -- Ordered cases.
+        await writeFile(program, source);
+        // eslint-disable-next-line no-await-in-loop -- Ordered cases.
+        const refused = await runNativeCli(
+          { args: ["run", program], version: "0.0.0" },
+          host,
+          undefined,
+          undefined,
+          { runtime },
+        );
+        assert.equal(refused.exitStatus, 1, name);
+        assert.match(
+          refused.stderr,
+          /error\[OSEO3001\]: A private runtime entry cannot be imported/u,
+          name,
+        );
+      }
+      const bare = join(directory, "bare.mjs");
+      await writeFile(bare, 'import "oseo:runtime/test-entry";\n');
+      const refused = await runNativeCli(
+        { args: ["run", bare], version: "0.0.0" },
+        host,
+        undefined,
+        undefined,
+        { runtime },
+      );
+      assert.equal(refused.exitStatus, 1);
+      assert.match(refused.stderr, /Unsupported module specifier/u);
+      assert.ok(!compiledGeneratedUnit(requests), "nothing was built");
+    });
+  },
+);
+
+test(
+  "--emit-c prints one user unit that links against the private runtime",
+  { skip },
+  async () => {
+    await withWorkspace(async ({ directory, entryPath, host }) => {
+      const runtime = runtimeWith(privateEntry(entryPath));
+      const program = join(directory, "program.js");
+      await writeFile(program, "console.log(6 * 7);\n");
+      const emitted = await runNativeCli(
+        { args: ["build", "--emit-c", program], version: "0.0.0" },
+        host,
+        undefined,
+        undefined,
+        { runtime },
+      );
+      assert.equal(emitted.exitStatus, 0, emitted.stderr);
+      assert.equal(emitted.stdout.match(/\nint main\(/gu)?.length, 1);
+      assert.doesNotMatch(emitted.stdout, /oseo_private_/u);
+      const plain = await runNativeCli(
+        { args: ["build", "--emit-c", program], version: "0.0.0" },
+        host,
+      );
+      assert.equal(emitted.stdout, plain.stdout);
+
+      const target = nativeTarget ?? describeTarget("linux-x86_64-gnu");
+      const prepared = await prepareNativeRuntime(
+        host,
+        nativeToolchain,
+        target,
+        runtime,
+        nativeBuildConfiguration,
+      );
+      const linked = await runNativeUnits(
+        {
+          prebuiltObjectPaths: [],
+          sources: [{ source: emitted.stdout, sourceName: "generated.c" }],
+        },
+        program,
+        host,
+        nativeToolchain,
+        "enabled",
+        prepared,
+        nativeBuildConfiguration,
+        undefined,
+        runtime,
+      );
+      assert.equal(linked.stdout, "42\n");
+      assert.equal(linked.exitStatus, 0, linked.stderr);
+      // The same archive also serves the entry's own caller.
+      const driven = await runDriver(host, runtime, { prepared });
+      assert.equal(driven.stdout, driverOutput);
+    });
+  },
+);
+
+// The ordinary cross-link tests cover both configurations; one is enough to
+// show that the generated unit enters a static cross-linked archive.
+for (const buildConfiguration of ["optimized"] as const) {
+  test(
+    `private runtime Linux AArch64 cross-link (${buildConfiguration})`,
+    {
+      // The host sanitizer compiler does not cross-link.
+      skip:
+        nativeTarget == null || hostCcLane
+          ? "requires a supported native host"
+          : false,
+    },
+    async () => {
+      await withWorkspace(async ({ directory, entryPath, host, requests }) => {
+        const runtime = runtimeWith(privateEntry(entryPath));
+        const program = join(directory, "program.js");
+        const output = join(directory, "program-linux-aarch64-musl");
+        await writeFile(program, "console.log(42);\n");
+        const built = await runNativeCli(
+          {
+            args: [
+              "build",
+              program,
+              "--target",
+              "linux-aarch64-musl",
+              "--build-config",
+              buildConfiguration,
+              "-o",
+              output,
+            ],
+            version: "0.0.0",
+          },
+          host,
+          undefined,
+          undefined,
+          { runtime },
+        );
+        assert.deepEqual(built, { exitStatus: 0, stderr: "", stdout: "" });
+        assert.ok(compiledGeneratedUnit(requests));
+        const bytes = await readFile(output);
+        assert.equal(bytes.subarray(0, 4).toString("hex"), "7f454c46");
+        assert.equal(bytes.readUInt16LE(18), 183);
+        // The static profile has no program interpreter segment.
+        const headerOffset = Number(bytes.readBigUInt64LE(32));
+        const headerSize = bytes.readUInt16LE(54);
+        const headerCount = bytes.readUInt16LE(56);
+        for (let index = 0; index < headerCount; index++) {
+          const type = bytes.readUInt32LE(headerOffset + index * headerSize);
+          assert.notEqual(type, 3, "PT_INTERP");
+        }
+      });
+    },
+  );
+}

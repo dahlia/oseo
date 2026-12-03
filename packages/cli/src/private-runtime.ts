@@ -1,0 +1,254 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { emitPrivateRuntimeEntry } from "@oseo/backend-c";
+import type {
+  CompilerHost,
+  GeneratedRuntimeInput,
+  PrivateRuntimeEntry,
+  RuntimeInput,
+  SourceFrontend,
+  TargetName,
+} from "@oseo/compiler";
+import { compileSource } from "@oseo/compiler";
+import process from "node:process";
+
+/**
+ * Versioned name of the private entry generator. It is written into every
+ * generated unit, so changing the generator's contract changes the bytes
+ * the runtime archive key covers even when the emitted body does not.
+ */
+export const privateRuntimeEntryGenerator = "oseo-private-runtime-entry/1";
+
+/**
+ * Where one generated runtime unit came from. `inputDigest` and `digest` are
+ * SHA-256 hex digests of the generator input and of the generated C.
+ * `compiler` names the compiler host that ran the generator; the generated
+ * bytes do not depend on it.
+ */
+export interface GeneratedRuntimeProvenance {
+  readonly compiler: string;
+  readonly digest: string;
+  readonly generator: string;
+  readonly inputDigest: string;
+  readonly inputLocation: string;
+  readonly target: TargetName;
+}
+
+/**
+ * The asset a generated input occupies, known before generation. A prepared
+ * runtime compares these against the active runtime's own, so every field
+ * that can change the generated unit is part of the descriptor.
+ */
+export interface GeneratedAssetDescriptor {
+  readonly input: GeneratedRuntimeInput;
+  readonly kind: "source";
+  readonly location: string;
+  readonly name: string;
+}
+
+/** One generated unit with the text that will be staged and keyed. */
+export interface GeneratedRuntimeAsset extends GeneratedAssetDescriptor {
+  readonly contents: string;
+  readonly provenance: GeneratedRuntimeProvenance;
+}
+
+/** A generator refusal reported against the generator input. */
+export class GeneratedRuntimeInputError extends Error {
+  readonly location: string;
+  constructor(location: string, reason: string) {
+    super(reason);
+    this.name = "GeneratedRuntimeInputError";
+    this.location = location;
+  }
+}
+
+/** Describe the generated assets a runtime input registers, in order. */
+export function describeGeneratedAssets(
+  runtime: RuntimeInput,
+): readonly GeneratedAssetDescriptor[] {
+  return describeGeneratedInputs(runtime.generatedInputs ?? []);
+}
+
+function describeGeneratedInputs(
+  inputs: readonly GeneratedRuntimeInput[],
+): readonly GeneratedAssetDescriptor[] {
+  return inputs.map((input) => ({
+    input,
+    kind: "source",
+    location: input.url.href,
+    name: input.name,
+  }));
+}
+
+/**
+ * Compare two generated inputs field by field. The URL is compared by its
+ * serialization so that a caller cannot alias a different object.
+ */
+export function sameGeneratedInput(
+  left: GeneratedRuntimeInput,
+  right: GeneratedRuntimeInput,
+): boolean {
+  return (
+    left.kind === right.kind &&
+    left.name === right.name &&
+    left.exportName === right.exportName &&
+    left.symbol === right.symbol &&
+    left.url.href === right.url.href
+  );
+}
+
+/** SHA-256 hex digest of UTF-8 text. */
+export async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function compilerHostName(): string {
+  // Deno's process compatibility layer reports its own version here.
+  const deno = process.versions.deno;
+  return deno == null ? `Node.js ${process.versions.node}` : `Deno ${deno}`;
+}
+
+/**
+ * Compile one private entry's source text to its runtime unit. Admission is
+ * deliberately narrow: a strict Script whose only statement declares the
+ * registered function, which neither creates functions nor reaches any
+ * binding outside its own parameters and locals. Global bindings, closures,
+ * generators, and async functions need a dispatcher and environment the
+ * runtime does not yet give a private unit, so they are refused here.
+ */
+export function generatePrivateRuntimeEntry(
+  frontend: SourceFrontend,
+  entry: PrivateRuntimeEntry,
+  source: string,
+  inputDigest: string,
+): string {
+  const location = entry.url.href;
+  const refuse = (reason: string): never => {
+    throw new GeneratedRuntimeInputError(location, reason);
+  };
+  if (!/^[A-Za-z0-9_-]+\.c$/u.test(entry.name)) {
+    refuse("A private runtime entry needs a portable C file name.");
+  }
+  if (!/^oseo_private_[a-z0-9_]+$/u.test(entry.symbol)) {
+    refuse("A private runtime entry symbol must start with oseo_private_.");
+  }
+  const compiled = compileSource(frontend, { source, sourceId: location });
+  const diagnostic = compiled.diagnostics[0];
+  if (diagnostic != null) refuse(diagnostic.message);
+  const syntax = compiled.syntax;
+  const mir = compiled.mir;
+  if (syntax == null || mir == null) {
+    return refuse("The private runtime entry did not compile.");
+  }
+  const [declaration, ...others] = syntax.body;
+  if (
+    declaration == null ||
+    others.length > 0 ||
+    declaration.kind !== "function" ||
+    declaration.name !== entry.exportName
+  ) {
+    refuse(
+      "A private runtime entry must declare only the function " +
+        `'${entry.exportName}'.`,
+    );
+  }
+  const [fn, ...nested] = mir.functions;
+  if (fn == null || nested.length > 0) {
+    refuse("A private runtime entry cannot create functions.");
+  }
+  if (fn?.strict !== true) {
+    refuse("A private runtime entry must be strict code.");
+  }
+  if (
+    fn?.generator === true ||
+    fn?.asyncFunction === true ||
+    fn?.asyncGenerator === true
+  ) {
+    refuse("A private runtime entry must be an ordinary function.");
+  }
+  const owned = new Set([
+    ...(fn?.parameters ?? []).map((parameter) => parameter.bindingId),
+    ...(fn?.localBindingIds ?? []),
+  ]);
+  const escapes = (fn?.blocks ?? []).some((block) =>
+    block.operations.some(
+      (operation) =>
+        operation.bindingId != null && !owned.has(operation.bindingId),
+    ),
+  );
+  if (escapes) {
+    refuse(
+      "A private runtime entry may use only its own parameters and locals.",
+    );
+  }
+  return emitPrivateRuntimeEntry(mir, {
+    provenance:
+      `${privateRuntimeEntryGenerator}; entry ${entry.exportName}; ` +
+      `input sha256 ${inputDigest}`,
+    symbol: entry.symbol,
+  });
+}
+
+/**
+ * Read and generate every generated input of a runtime, in registration
+ * order. Each input is read once; the generated text, its input digest,
+ * and the archive key a caller derives all come from that one read.
+ */
+export async function generateRuntimeAssets(
+  host: CompilerHost,
+  frontend: SourceFrontend,
+  inputs: readonly GeneratedRuntimeInput[],
+  target: TargetName,
+): Promise<readonly GeneratedRuntimeAsset[]> {
+  const compiler = compilerHostName();
+  const generated: GeneratedRuntimeAsset[] = [];
+  for (const descriptor of describeGeneratedInputs(inputs)) {
+    const { input } = descriptor;
+    // eslint-disable-next-line no-await-in-loop -- Inputs settle in order.
+    const source = await host.readTextFile(new URL(descriptor.location));
+    // eslint-disable-next-line no-await-in-loop -- Inputs settle in order.
+    const inputDigest = await sha256Hex(source);
+    const contents = generatePrivateRuntimeEntry(
+      frontend,
+      input,
+      source,
+      inputDigest,
+    );
+    generated.push({
+      ...descriptor,
+      contents,
+      provenance: {
+        compiler,
+        // eslint-disable-next-line no-await-in-loop -- Inputs settle in order.
+        digest: await sha256Hex(contents),
+        generator: privateRuntimeEntryGenerator,
+        inputDigest,
+        inputLocation: descriptor.location,
+        target,
+      },
+    });
+  }
+  return generated;
+}

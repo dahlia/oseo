@@ -8,6 +8,45 @@ This plan moves existing built-in behavior from handwritten C into the
 TypeScript subset that Oseo compiles. The first migration is planned. See
 [*PLAN-M6.md*](./PLAN-M6.md) for the implementation guidance for new web APIs.
 
+The private build path from step 2 exists. A runtime provider lists each
+entry in `RuntimeInput.generatedInputs` with a file name, the function it
+declares, and its exported C symbol. Before any archive key is derived, the
+CLI reads each entry once and compiles it with the running host compiler. It
+appends the generated unit to the runtime assets after the reviewed sources.
+`prepareNativeRuntime` keeps that unit in the same snapshot it keys and stages.
+The unit records the generator name and the input's SHA-256 digest in a
+comment, so an input edit that leaves the compiled body unchanged still
+changes the archive key. A prepared runtime also records the generator, the
+compiler host, the target, the input location, and both digests. Before
+staging and again before linking, it rereads each input and compares the
+digest. It also compares every entry field with the active runtime's, so an
+edited input or a different entry is refused before anything links. A user
+module or `import()` that resolves to a registered entry is refused with
+OSEO3001. The default runtime registers no entry. `runNativeCli` and
+`runNativeUnits` accept a runtime from a trusted composer, and no command-line
+option selects one.
+
+*tests/private-runtime-native.test.ts* covers the test entry in
+*tests/fixtures/private-runtime/*. A native driver calls the entry through a
+cold and then a warm archive. The test also runs an unprepared build with
+reuse disabled, edits the input in place, and checks mismatched preparations,
+import refusal, and the `--emit-c` output linked on its own against the
+prepared runtime. An optimized `linux-aarch64-musl` cross-link is inspected
+for the static profile. It passes under both the Node.js and
+Deno compiler hosts on `linux-x86_64-gnu`. Native execution on
+`macos-aarch64` waits for CI.
+
+Admission is narrow for now. An entry is a strict Script that declares one
+ordinary function and nothing else. That function may use only its own
+parameters and locals: no global binding, nested function, generator, or async
+body. A private unit has neither the user program's function dispatcher nor
+its Script environment, so these are missing prerequisites rather than
+oversights. Each call also allocates a fresh environment and a private
+function object, and source locations in a thrown error name the user program,
+not the entry. Step 3 needs none of the refused forms for the
+`Math.atan2()` wrapper. Its cost measurement must account for that per-call
+allocation, or remove it first.
+
 
 Motivation
 ----------

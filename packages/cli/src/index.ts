@@ -23,6 +23,7 @@ import type {
   Diagnostic,
   EmittedNativeSource,
   MirProgram,
+  ModuleLoader,
   ModuleSourceFrontend,
   NativeBackend,
   NativeBuildConfiguration,
@@ -31,6 +32,7 @@ import type {
   ProcessObservation,
   ProcessRequest,
   FileFingerprint,
+  GeneratedRuntimeInput,
   RegExpPatternExtensions,
   RuntimeAsset,
   RuntimeInput,
@@ -108,6 +110,19 @@ import { fileURLToPath } from "node:url";
 
 import { cRuntimeProvider, createNodeHost } from "./cli-assets.ts";
 import { unicodeMatcherData } from "./regexp-unicode.ts";
+import {
+  describeGeneratedAssets,
+  GeneratedRuntimeInputError,
+  generateRuntimeAssets,
+  sameGeneratedInput,
+  sha256Hex,
+} from "./private-runtime.ts";
+import type {
+  GeneratedRuntimeAsset,
+  GeneratedRuntimeProvenance,
+} from "./private-runtime.ts";
+
+export type { GeneratedRuntimeProvenance } from "./private-runtime.ts";
 
 export {
   caseEquivalenceClasses,
@@ -408,6 +423,52 @@ function compileCliSource(
 
 const scriptModuleOnly = "The --script option applies only to a module entry.";
 
+/**
+ * Refuse to load a registered private runtime entry as a user module. The
+ * entry is runtime source compiled before the archive is assembled; a user
+ * import of the same file would give a program a second copy that bypasses
+ * the runtime's own call boundary. Identity is the canonical file URL that
+ * module resolution already produces, so every relative spelling of the path
+ * is covered. Bare `oseo:` specifiers never reach this loader, because the
+ * resolver rejects them first.
+ */
+function guardPrivateRuntimeEntries(
+  loader: ModuleLoader,
+  runtime: RuntimeInput,
+): ModuleLoader {
+  const privateIds = new Set(
+    (runtime.generatedInputs ?? []).flatMap((input) =>
+      input.url.protocol === "file:"
+        ? [canonicalizeFileModuleUrl(input.url)]
+        : [],
+    ),
+  );
+  if (privateIds.size === 0) return loader;
+  return {
+    load(canonicalId, referrer) {
+      if (!privateIds.has(canonicalId)) {
+        return loader.load(canonicalId, referrer);
+      }
+      const specifier = referrer?.specifier;
+      return Promise.resolve({
+        diagnostics: [
+          {
+            byteRange: specifier?.byteRange ?? { end: 0, start: 0 },
+            code: "OSEO3001",
+            message:
+              "A private runtime entry cannot be imported by a user module.",
+            range: specifier?.range ?? {
+              end: { column: 1, line: 1 },
+              start: { column: 1, line: 1 },
+            },
+            sourceId: referrer?.importerId ?? canonicalId,
+          },
+        ],
+      });
+    },
+  };
+}
+
 /** A `--script` Script with the text the CLI read or was given. */
 interface CliPreludeScript {
   readonly source: string;
@@ -421,6 +482,7 @@ async function compileCliModuleGraph(
   specialization: CliInvocation["specialization"],
   unhandledRejectionPolicy: UnhandledRejectionPolicy,
   script?: CliPreludeScript,
+  runtime: RuntimeInput = defaultComponents.runtime.getRuntimeInput(),
 ): Promise<
   | { readonly diagnostic: Diagnostic }
   | { readonly mir: MirProgram; readonly sourcePaths: readonly string[] }
@@ -439,9 +501,9 @@ async function compileCliModuleGraph(
       ),
     };
   }
-  const fileLoader = createFileModuleLoader(
-    host,
-    defaultComponents.runtime.getRuntimeInput().abiVersion,
+  const fileLoader = guardPrivateRuntimeEntries(
+    createFileModuleLoader(host, runtime.abiVersion),
+    runtime,
   );
   const result = await buildModuleGraph(
     defaultComponents.moduleFrontend,
@@ -516,6 +578,7 @@ async function discoverCliScriptRequests(
   sourcePath: string,
   source: string,
   sourceId: string,
+  runtime: RuntimeInput = defaultComponents.runtime.getRuntimeInput(),
 ): Promise<
   | { readonly diagnostic: Diagnostic }
   | { readonly requests?: ScriptModuleRequests }
@@ -543,9 +606,9 @@ async function discoverCliScriptRequests(
   }
   const result = await buildScriptRequests(
     defaultComponents.moduleFrontend,
-    createFileModuleLoader(
-      host,
-      defaultComponents.runtime.getRuntimeInput().abiVersion,
+    guardPrivateRuntimeEntries(
+      createFileModuleLoader(host, runtime.abiVersion),
+      runtime,
     ),
     fileModuleResolver,
     [{ canonicalId, program: parsed.program }],
@@ -791,6 +854,8 @@ function processStartDiagnostic(
  */
 export interface PreparedRuntimeAsset {
   readonly contents: string;
+  /** Present on a unit generated from a registered generated input. */
+  readonly generated?: GeneratedRuntimeProvenance;
   readonly kind: RuntimeAsset["kind"];
   readonly location: string;
   readonly name: string;
@@ -808,10 +873,11 @@ export interface PreparedRuntimeAsset {
  * The value records every input it was derived from so that it cannot be
  * reused silently against different ones. `runNativeUnits` rejects it with a
  * `PreparedNativeRuntimeMismatchError` when the execution's compiler host,
- * toolchain, target, runtime asset set, runtime ABI version, or captured
- * toolchain environment differs. `assetDigest` records which asset contents
- * the key was derived from; it is provenance for a failure report, not a
- * per-execution check.
+ * toolchain, target, runtime asset set, generated runtime inputs, runtime
+ * ABI version, or captured toolchain environment differs, or when a
+ * generated input's contents no longer match the recorded digest.
+ * `assetDigest` records which asset contents the key was derived from; it
+ * is provenance for a failure report, not a per-execution check.
  *
  * Passing a prepared runtime asserts that the runtime package's asset
  * contents are fixed for the lifetime of the process. Unlike the
@@ -822,7 +888,18 @@ export interface PreparedNativeRuntime {
   readonly buildConfiguration: NativeBuildConfiguration;
   readonly archiveKey: string;
   readonly assetDigest: string;
+  /**
+   * Registered assets in provider order, then one generated unit per
+   * entry of `generatedInputs`, in the same order.
+   */
   readonly assets: readonly PreparedRuntimeAsset[];
+  /**
+   * The generated inputs the generated assets came from, copied at
+   * preparation. Every execution compares them, field by field, with the
+   * active runtime's and rereads each input to compare its digest. Absent
+   * means the runtime registered none.
+   */
+  readonly generatedInputs?: readonly GeneratedRuntimeInput[];
   /** The executable every build of this preparation invokes. */
   readonly compilerPath: string;
   readonly host: CompilerHost;
@@ -853,16 +930,6 @@ export class PreparedNativeRuntimeMismatchError extends Error {
     );
     this.name = "PreparedNativeRuntimeMismatchError";
   }
-}
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(text),
-  );
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
 }
 
 /**
@@ -957,12 +1024,24 @@ function requirePreparedNativeRuntime(
   if (prepared.runtimeAbiVersion !== observed.runtime.abiVersion) {
     throw new PreparedNativeRuntimeMismatchError("runtime ABI version");
   }
+  const registered = observed.runtime.assets;
+  const generated = describeGeneratedAssets(observed.runtime);
   const sameAssets =
-    prepared.assets.length === observed.runtime.assets.length &&
+    prepared.assets.length === registered.length + generated.length &&
     prepared.assets.every((asset, index) => {
-      const actual = observed.runtime.assets[index];
+      const actual = registered[index];
+      if (actual == null) {
+        const expected = generated[index - registered.length];
+        return (
+          expected != null &&
+          asset.generated != null &&
+          expected.name === asset.name &&
+          expected.kind === asset.kind &&
+          expected.location === asset.location
+        );
+      }
       return (
-        actual != null &&
+        asset.generated == null &&
         actual.name === asset.name &&
         actual.kind === asset.kind &&
         actual.url.href === asset.location
@@ -970,6 +1049,16 @@ function requirePreparedNativeRuntime(
     });
   if (!sameAssets) {
     throw new PreparedNativeRuntimeMismatchError("runtime asset set");
+  }
+  const preparedInputs = prepared.generatedInputs ?? [];
+  if (
+    preparedInputs.length !== generated.length ||
+    preparedInputs.some((input, index) => {
+      const expected = generated[index];
+      return expected == null || !sameGeneratedInput(input, expected.input);
+    })
+  ) {
+    throw new PreparedNativeRuntimeMismatchError("generated runtime input");
   }
   if (
     observed.toolchainEnvironment == null ||
@@ -979,6 +1068,34 @@ function requirePreparedNativeRuntime(
     )
   ) {
     throw new PreparedNativeRuntimeMismatchError("toolchain environment");
+  }
+}
+
+/**
+ * Reread each generated input a prepared runtime holds and compare its
+ * digest with the one recorded at preparation. A prepared runtime never
+ * regenerates, so an input edited in place after preparation would
+ * otherwise link the old unit under the active runtime's name. This runs
+ * before staging and again before linking.
+ */
+async function requirePreparedGeneratedInputs(
+  prepared: PreparedNativeRuntime,
+  host: CompilerHost,
+): Promise<void> {
+  for (const asset of prepared.assets) {
+    const provenance = asset.generated;
+    if (provenance == null) continue;
+    let source: string;
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Checks settle in order.
+      source = await host.readTextFile(new URL(provenance.inputLocation));
+    } catch {
+      throw new PreparedNativeRuntimeMismatchError("generated runtime input");
+    }
+    // eslint-disable-next-line no-await-in-loop -- Checks settle in order.
+    if ((await sha256Hex(source)) !== provenance.inputDigest) {
+      throw new PreparedNativeRuntimeMismatchError("generated runtime input");
+    }
   }
 }
 
@@ -1060,7 +1177,13 @@ export async function prepareNativeRuntime(
     location: asset.url.href,
     name: asset.name,
   }));
-  const assets = await Promise.all(
+  // Generated inputs are copied at the same point, URLs included.
+  const generatedInputs = Object.freeze(
+    (runtime.generatedInputs ?? []).map((input) =>
+      Object.freeze({ ...input, url: new URL(input.url.href) }),
+    ),
+  );
+  const registeredAssets: readonly PreparedRuntimeAsset[] = await Promise.all(
     descriptors.map(async (descriptor) => ({
       contents: await host.readTextFile(new URL(descriptor.location)),
       kind: descriptor.kind,
@@ -1068,6 +1191,20 @@ export async function prepareNativeRuntime(
       name: descriptor.name,
     })),
   );
+  // Generation needs no archive: it reads only the generated inputs and
+  // runs the compiler in this process. The units it returns are the same
+  // snapshot the key below covers and every build of this preparation
+  // stages.
+  const generatedAssets = await generateRuntimeAssets(
+    host,
+    defaultComponents.frontend,
+    generatedInputs,
+    preparedTarget.name,
+  );
+  const assets: readonly PreparedRuntimeAsset[] = [
+    ...registeredAssets,
+    ...generatedAssets.map(preparedGeneratedAsset),
+  ];
   if (host.describeFile == null) {
     throw new Error(
       "The compiler host cannot fingerprint files, so a pinned toolchain " +
@@ -1188,6 +1325,10 @@ export async function prepareNativeRuntime(
     // Builds run the resolved file, so repointing the reported path later
     // cannot substitute a different compiler behind the recorded key.
     compilerPath,
+    // A runtime without generated inputs keeps the ordinary record shape.
+    ...includePropertiesWhen(() =>
+      generatedInputs.length === 0 ? undefined : { generatedInputs },
+    ),
     host,
     pinnedFiles,
     runtimeAbiVersion,
@@ -1196,6 +1337,18 @@ export async function prepareNativeRuntime(
     toolchainEnvironment,
     toolchainIdentity,
   };
+}
+
+function preparedGeneratedAsset(
+  asset: GeneratedRuntimeAsset,
+): PreparedRuntimeAsset {
+  return Object.freeze({
+    contents: asset.contents,
+    generated: Object.freeze({ ...asset.provenance }),
+    kind: asset.kind,
+    location: asset.location,
+    name: asset.name,
+  });
 }
 
 function samePinnedFiles(
@@ -1270,9 +1423,20 @@ async function requirePinnedToolchain(
   }
 }
 
+/** One runtime asset's staging name and kind with the text to stage. */
+interface StagedRuntimeAsset {
+  readonly asset: {
+    readonly kind: RuntimeAsset["kind"];
+    readonly name: string;
+  };
+  readonly contents: string;
+}
+
 interface NativeWorkflowOptions {
   readonly execution?: NativeExecutionOptions;
   readonly buildConfiguration: NativeBuildConfiguration;
+  /** Runtime provider for this execution; the default runtime otherwise. */
+  readonly runtime?: RuntimeInputProvider;
   readonly publication?: {
     readonly publisher: ExecutablePublisher;
     readonly destination: ExecutableDestination;
@@ -1291,6 +1455,7 @@ async function executeNativeWorkflow(
   options: NativeWorkflowOptions,
 ): Promise<CliResult> {
   const { buildConfiguration, publication, execution } = options;
+  const runtimeProvider = options.runtime ?? defaultComponents.runtime;
   const units = "sources" in input ? input : undefined;
   const emitted =
     "sources" in input
@@ -1318,9 +1483,10 @@ async function executeNativeWorkflow(
     await host.writeTextFile(join(directory, unit.sourceName), unit.source);
   }
   const generatedSourcePath = join(directory, buildUnits[0]!.sourceName);
-  const runtime = defaultComponents.runtime.getRuntimeInput();
+  const runtime = runtimeProvider.getRuntimeInput();
+  const generatedDescriptors = describeGeneratedAssets(runtime);
   const assetNames = new Set<string>();
-  for (const asset of runtime.assets) {
+  for (const asset of [...runtime.assets, ...generatedDescriptors]) {
     if (!isPortableAssetName(asset.name)) {
       return diagnosticResult(
         hostDiagnostic(
@@ -1376,6 +1542,48 @@ async function executeNativeWorkflow(
       toolchainEnvironment,
     });
     await requirePinnedToolchain(prepared, host);
+    await requirePreparedGeneratedInputs(prepared, host);
+  }
+  // Generated units come from the preparation's snapshot when there is
+  // one; otherwise they are generated here, from one read of each input,
+  // before any key is derived or any runtime source is staged.
+  let generatedAssets: readonly StagedRuntimeAsset[] = [];
+  if (prepared != null) {
+    generatedAssets = prepared.assets
+      .slice(runtime.assets.length)
+      .map((asset) => ({
+        asset: { kind: asset.kind, name: asset.name },
+        contents: asset.contents,
+      }));
+  } else if (generatedDescriptors.length > 0) {
+    try {
+      generatedAssets = (
+        await generateRuntimeAssets(
+          host,
+          defaultComponents.frontend,
+          generatedDescriptors.map((descriptor) => descriptor.input),
+          target.name,
+        )
+      ).map((asset) => ({
+        asset: { kind: asset.kind, name: asset.name },
+        contents: asset.contents,
+      }));
+    } catch (error) {
+      if (error instanceof GeneratedRuntimeInputError) {
+        return diagnosticResult(
+          hostDiagnostic(
+            error.location,
+            `The private runtime entry was refused: ${error.message}`,
+          ),
+        );
+      }
+      return diagnosticResult(
+        hostDiagnostic(
+          sourceId,
+          "A generated runtime input could not be read.",
+        ),
+      );
+    }
   }
   const cache =
     archiveReuse === "enabled" && reuse != null && toolchainEnvironment != null
@@ -1384,14 +1592,9 @@ async function executeNativeWorkflow(
   let cachedArchivePath: string | undefined;
   let publishArchivePath: string | undefined;
   let cacheLock: CompilerCacheLock | undefined;
-  let loadedAssets:
-    | {
-        readonly asset: (typeof runtime.assets)[number];
-        readonly contents: string;
-      }[]
-    | undefined;
+  let loadedAssets: StagedRuntimeAsset[] | undefined;
   const copiedAssets: {
-    readonly asset: (typeof runtime.assets)[number];
+    readonly asset: StagedRuntimeAsset["asset"];
     readonly destination: string;
   }[] = [];
   if (cache != null && reuse != null && toolchainEnvironment != null) {
@@ -1409,6 +1612,7 @@ async function executeNativeWorkflow(
         return entry == null ? [] : [{ asset, contents: entry.contents }];
       });
     }
+    loadedAssets.push(...generatedAssets);
     const readAssets = loadedAssets;
     try {
       const identity =
@@ -1483,6 +1687,12 @@ async function executeNativeWorkflow(
         await host.writeTextFile(destination, contents);
         copiedAssets.push({ asset, destination });
       }
+      for (const entry of generatedAssets) {
+        const destination = join(directory, entry.asset.name);
+        // eslint-disable-next-line no-await-in-loop -- Copies settle in order.
+        await host.writeTextFile(destination, entry.contents);
+        copiedAssets.push({ asset: entry.asset, destination });
+      }
     }
   } catch (error) {
     await releaseCacheLock(cacheLock);
@@ -1536,9 +1746,13 @@ async function executeNativeWorkflow(
     };
     const plan = toolchain.createBuildPlan(buildInput);
     executablePath = plan.executablePath;
-    // Staging ran between the last recheck and here, so the pin is confirmed
-    // once more immediately before the compiler is invoked.
-    if (prepared != null) await requirePinnedToolchain(prepared, host);
+    // Staging ran between the last recheck and here, so the pin and the
+    // generated inputs are confirmed once more immediately before the
+    // compiler is invoked.
+    if (prepared != null) {
+      await requirePinnedToolchain(prepared, host);
+      await requirePreparedGeneratedInputs(prepared, host);
+    }
     for (const processRequest of plan.requests) {
       // eslint-disable-next-line no-await-in-loop -- Native steps are ordered.
       const attempt = await observeProcess(host, processRequest);
@@ -1668,6 +1882,7 @@ export async function runNativeCli(
   host?: CompilerHost,
   toolchain: NativeToolchain = defaultComponents.toolchain,
   publisher?: ExecutablePublisher,
+  composition?: NativeRuntimeComposition,
 ): Promise<CliResult> {
   host ??= defaultNodeHost();
   const parsed = parseCliRequest(request);
@@ -1678,7 +1893,19 @@ export async function runNativeCli(
     host,
     toolchain,
     publisher,
+    composition,
   );
+}
+
+/**
+ * Runtime selection made by a trusted composer rather than by a command-line
+ * option. The runtime replaces the default for one invocation, and a
+ * prepared runtime must have been derived from that same runtime; a
+ * mismatch raises `PreparedNativeRuntimeMismatchError` before linking.
+ */
+export interface NativeRuntimeComposition {
+  readonly preparedRuntime?: PreparedNativeRuntime;
+  readonly runtime?: RuntimeInputProvider;
 }
 
 /** Execute typed command values, acquiring pinned Zig unless injected. */
@@ -1688,7 +1915,11 @@ export async function executeCliInvocation(
   host: CompilerHost = defaultNodeHost(),
   toolchain?: NativeToolchain,
   publisher: ExecutablePublisher = createExecutablePublisher(),
+  composition: NativeRuntimeComposition = {},
 ): Promise<CliResult> {
+  const runtimeInput = (
+    composition.runtime ?? defaultComponents.runtime
+  ).getRuntimeInput();
   const invalid = invocationDiagnostic(
     invocation,
     request.sourceId ?? invocation.sourceId,
@@ -1790,6 +2021,7 @@ export async function executeCliInvocation(
       parsed.value.specialization,
       parsed.value.unhandledRejectionPolicy,
       script,
+      runtimeInput,
     );
     if ("diagnostic" in compiled) {
       return diagnosticResult(compiled.diagnostic);
@@ -1806,6 +2038,7 @@ export async function executeCliInvocation(
       parsed.value.sourceId,
       source,
       sourceId,
+      runtimeInput,
     );
     if ("diagnostic" in discovered) {
       return diagnosticResult(discovered.diagnostic);
@@ -1894,6 +2127,7 @@ export async function executeCliInvocation(
     );
   }
   let result: CliResult;
+  let mismatch: PreparedNativeRuntimeMismatchError | undefined;
   try {
     if (selected == null) {
       throw new Error("The native execution target is unavailable.");
@@ -1913,8 +2147,13 @@ export async function executeCliInvocation(
       selected.target,
       parsed.value.runtimeArchiveReuse,
       toolchain,
-      undefined,
+      composition.preparedRuntime,
       {
+        ...includePropertiesWhen(() =>
+          composition.runtime == null
+            ? undefined
+            : { runtime: composition.runtime },
+        ),
         buildConfiguration:
           parsed.value.buildConfiguration ??
           (parsed.value.command === "build" ? "optimized" : "checked"),
@@ -1934,6 +2173,9 @@ export async function executeCliInvocation(
       },
     );
   } catch (error) {
+    // A composer's prepared runtime that does not match is its own error,
+    // as it is for runNativeUnits, not a diagnostic about the source.
+    if (error instanceof PreparedNativeRuntimeMismatchError) mismatch = error;
     result = diagnosticResult(
       hostDiagnostic(
         sourceId,
@@ -1944,6 +2186,7 @@ export async function executeCliInvocation(
   try {
     await host.remove(directory);
   } catch {
+    if (mismatch != null) throw mismatch;
     const cleanup = diagnosticResult(
       hostDiagnostic(
         sourceId,
@@ -1952,6 +2195,7 @@ export async function executeCliInvocation(
     );
     return { ...cleanup, stderr: result.stderr + cleanup.stderr };
   }
+  if (mismatch != null) throw mismatch;
   return result;
 }
 
@@ -1968,7 +2212,9 @@ export interface NativeUnits {
  * this execution reuses one process-wide runtime read, identity probe, and
  * archive key; a prepared runtime that does not match this execution's inputs
  * raises `PreparedNativeRuntimeMismatchError` after the temporary directory is
- * removed, and is never used.
+ * removed, and is never used. A `runtimeProvider` replaces the default
+ * runtime for this execution only; it is how a trusted composer, such as a
+ * test, links a runtime with generated private units.
  */
 export async function runNativeUnits(
   units: NativeUnits,
@@ -1980,6 +2226,7 @@ export async function runNativeUnits(
   buildConfiguration: NativeBuildConfiguration = toolchain.buildConfiguration ??
     "checked",
   execution?: NativeExecutionOptions,
+  runtimeProvider?: RuntimeInputProvider,
 ): Promise<CliResult> {
   validateNativeExecution(execution);
   const selected = selectExecutionTarget(host, undefined, sourceId);
@@ -2011,6 +2258,9 @@ export async function runNativeUnits(
         buildConfiguration,
         ...includePropertiesWhen(() =>
           execution == null ? undefined : { execution },
+        ),
+        ...includePropertiesWhen(() =>
+          runtimeProvider == null ? undefined : { runtime: runtimeProvider },
         ),
       },
     );

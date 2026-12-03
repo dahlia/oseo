@@ -5384,6 +5384,144 @@ export const cBackend: NativeBackend = {
   },
 };
 
+/**
+ * What a private runtime entry unit exports. The composer admits the
+ * program first; `emitPrivateRuntimeEntry` only rechecks the invariants its
+ * C depends on and raises when one does not hold.
+ */
+export interface PrivateRuntimeEntryEmission {
+  /** File-scope comment placed before the includes, without delimiters. */
+  readonly provenance: string;
+  /** External C symbol of the entry's call wrapper. */
+  readonly symbol: string;
+}
+
+/**
+ * Emit one runtime translation unit for a private entry: a strict Script
+ * that declares exactly one ordinary function and nothing else. The
+ * function body is the ordinary generated body, kept `static`, so it cannot
+ * collide with a user translation unit's functions. The only external
+ * symbol is the wrapper
+ *
+ *     OseoResult SYMBOL(OseoContext *, OseoValue receiver,
+ *         size_t argument_count, const OseoValue *arguments);
+ *
+ * which a runtime caller invokes directly. The wrapper gives the body a
+ * fresh environment and a private function object that carries it. That
+ * object never reaches user code: its code ID is `SIZE_MAX`, so a call
+ * through the user program's dispatcher would report an unknown function
+ * rather than run unrelated code.
+ *
+ * The body must not create functions or touch a binding outside its own
+ * parameters and locals, because a private unit has neither the user
+ * program's dispatcher nor its Script environment.
+ */
+export function emitPrivateRuntimeEntry(
+  program: MirProgram,
+  emission: PrivateRuntimeEntryEmission,
+): string {
+  if (!/^oseo_private_[a-z0-9_]+$/u.test(emission.symbol)) {
+    throw new Error("A private runtime entry needs an oseo_private_ symbol.");
+  }
+  if (emission.provenance.includes("*/")) {
+    throw new Error("Private runtime provenance cannot close its comment.");
+  }
+  const [entry, ...rest] = program.functions;
+  if (
+    entry == null ||
+    rest.length > 0 ||
+    entry.strict !== true ||
+    entry.generator === true ||
+    entry.asyncFunction === true ||
+    entry.asyncGenerator === true ||
+    entry.argumentsBindingId != null ||
+    entry.derivedThisBindingId != null
+  ) {
+    throw new Error(
+      "A private runtime entry must be exactly one strict ordinary function.",
+    );
+  }
+  const owned = new Set([
+    ...entry.parameters.map((parameter) => parameter.bindingId),
+    ...(entry.localBindingIds ?? []),
+  ]);
+  let totalBindingCount = 0;
+  for (const id of owned)
+    totalBindingCount = Math.max(totalBindingCount, id + 1);
+  for (const block of entry.blocks) {
+    for (const operation of block.operations) {
+      if (operation.bindingId == null) continue;
+      if (!owned.has(operation.bindingId)) {
+        throw new Error(
+          "A private runtime entry may use only its own bindings.",
+        );
+      }
+    }
+  }
+  const compact = compactRootIds(entry);
+  const count = rootCount(entry);
+  const counts = new Map([[entry.id, count]]);
+  const definition = emitFunction(
+    compact,
+    counts,
+    totalBindingCount,
+    program.observeSpecialization,
+    new Map(),
+    [],
+    [],
+    undefined,
+    undefined,
+    undefined,
+    new Set(),
+  );
+  const nameUnits = [...entry.name].flatMap((character) => {
+    const point = character.codePointAt(0) ?? 0;
+    if (point <= 0xffff) return [point];
+    const offset = point - 0x10000;
+    return [0xd800 + (offset >> 10), 0xdc00 + (offset & 0x3ff)];
+  });
+  const cost = `OSEO_CALLABLE_FRAME_COST(${count + 2}u)`;
+  return `${emittedCNotice}/* ${emission.provenance} */
+#include "oseo_runtime.h"
+
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+${prototype(compact)}
+OseoResult ${emission.symbol}(OseoContext *context, OseoValue receiver,
+    size_t argument_count, const OseoValue *arguments);
+
+${definition}
+OseoResult ${emission.symbol}(OseoContext *context, OseoValue receiver,
+    size_t argument_count, const OseoValue *arguments) {
+    static const uint16_t name_units[] = {${nameUnits.join(", ")}};
+    OseoRootFrame frame = {NULL, NULL, 0u};
+    OseoResult result = oseo_frame_enter(context, ${cost});
+    if (result.status != OSEO_STATUS_NORMAL) return result;
+    result = oseo_roots_allocate(context, &frame, 2u);
+    if (result.status != OSEO_STATUS_NORMAL) goto leave;
+    result = oseo_environment_create(context, ${totalBindingCount}u);
+    frame.slots[0] = result.value;
+    if (result.status != OSEO_STATUS_NORMAL) goto release;
+    result = oseo_function_create(context, SIZE_MAX, frame.slots[0],
+        name_units, ${nameUnits.length}u, ${entry.parameterCount}u,
+        OSEO_FUNCTION_ORDINARY, oseo_undefined(), oseo_undefined(),
+        OSEO_FUNCTION_NAME_PREFIX_NONE);
+    frame.slots[1] = result.value;
+    if (result.status != OSEO_STATUS_NORMAL) goto release;
+    result = oseo_function_${compact.id}(context, frame.slots[1], receiver,
+        argument_count, arguments, oseo_undefined());
+    release:
+    oseo_roots_release(context, &frame);
+    leave:
+    oseo_frame_leave(context, ${cost});
+    return result;
+}
+`;
+}
+
 /** Logical assembled-source coordinates supplied by the composing caller. */
 export interface FragmentSourceMap {
   readonly sourceId: string;

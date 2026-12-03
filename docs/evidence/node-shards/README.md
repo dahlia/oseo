@@ -226,6 +226,12 @@ of one macOS shard interrupted a property at its limit. `dedicatedNodeFiles`
 now removes it on both hosts, and it runs in one dedicated job per host; see
 [*ordinary exhaustive RegExp placement*](../regexp-exhaustive-node/README.md).
 
+*tests/private-runtime-native.test.ts* has no CI observation yet. Its
+summed top-level durations were 254.6 seconds in one local Node.js run on
+2026-12-03, with one file worker. The table scales that by the ratios above,
+to 656 seconds on Linux and 503 on macOS. Replace both with CI observations
+once three are available.
+
 Capacity remains a concern. The train C pieces add 2,317 weighted seconds
 to the three hosted macOS lanes that carry Node shards, which would put the
 run maximum near 60 minutes whatever the Node total is. That needs a
