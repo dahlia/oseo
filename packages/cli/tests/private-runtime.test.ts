@@ -30,6 +30,8 @@ import type {
 } from "@oseo/compiler";
 import { describeTarget } from "@oseo/compiler";
 import { babelFrontend } from "@oseo/parser-babel";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import {
   defaultComponents,
@@ -42,7 +44,13 @@ import {
   privateRuntimeEntryGenerator,
 } from "../src/private-runtime.ts";
 
-const entryUrl = new URL("file:///runtime/private/test-entry.ts");
+// Fixture files live under a platform-native absolute path, so their file
+// URLs convert to paths on POSIX and Windows alike. Nothing is written there.
+const fixtureRoot = resolve("/oseo-private-runtime-fixture");
+const entryPath = join(fixtureRoot, "runtime", "private", "test-entry.ts");
+const entryUrl = pathToFileURL(entryPath);
+const mainModuleUrl = pathToFileURL(join(fixtureRoot, "work", "main.mjs")).href;
+const otherModulePath = join(fixtureRoot, "work", "other.mjs");
 const entry: PrivateRuntimeEntry = {
   kind: "private-entry",
   name: "runtime_private_test_entry.c",
@@ -327,13 +335,12 @@ test("a refused entry stops the build with a diagnostic", async () => {
     privateRuntime,
   );
   assert.equal(result.exitStatus, 1);
-  assert.match(
-    result.stderr,
-    new RegExp(
-      `^${entryUrl.href}:1:1: error\\[OSEO3001\\]: ` +
+  assert.ok(
+    result.stderr.startsWith(
+      `${entryUrl.href}:1:1: error[OSEO3001]: ` +
         "The private runtime entry was refused:",
-      "u",
     ),
+    result.stderr,
   );
   assert.equal(state.plans.length, 0);
 });
@@ -536,7 +543,7 @@ test("a host without file identities refuses imports", async () => {
   const { describeFile: _unused, ...withoutIdentity } = state.host;
   const result = await runNativeCli(
     {
-      args: ["run", "--module", "file:///work/main.mjs"],
+      args: ["run", "--module", mainModuleUrl],
       source: 'import "./other.mjs";\n',
       version: "0.0.0",
     },
@@ -552,7 +559,9 @@ test("a host without file identities refuses imports", async () => {
 
 test("a registration mutated mid-invocation does not change it", async () => {
   const state = fixture(entrySource);
-  const otherUrl = "file:///runtime/private/other-entry.ts";
+  const otherUrl = pathToFileURL(
+    join(fixtureRoot, "runtime", "private", "other-entry.ts"),
+  ).href;
   state.files.set(
     otherUrl,
     '"use strict";\nfunction entry(left: unknown): unknown { return left; }\n',
@@ -568,7 +577,7 @@ test("a registration mutated mid-invocation does not change it", async () => {
     // The provider's own URL object is repointed while the module graph
     // loads the user import.
     readTextFile: async (path) => {
-      if (String(path) === "file:///work/other.mjs") {
+      if (String(path) === pathToFileURL(otherModulePath).href) {
         registered.url.href = otherUrl;
       }
       return await readTextFile(path);
@@ -576,7 +585,7 @@ test("a registration mutated mid-invocation does not change it", async () => {
   };
   const result = await runNativeCli(
     {
-      args: ["run", "--module", "file:///work/main.mjs"],
+      args: ["run", "--module", mainModuleUrl],
       source: 'import "./other.mjs";\n',
       version: "0.0.0",
     },
@@ -599,7 +608,7 @@ function runModule(
 ) {
   return runNativeCli(
     {
-      args: ["run", "--module", "file:///work/main.mjs"],
+      args: ["run", "--module", mainModuleUrl],
       source,
       version: "0.0.0",
     },
@@ -612,7 +621,7 @@ function runModule(
 
 test("an import whose identity is unknown is refused", async () => {
   const state = fixture(entrySource);
-  state.hidden.add("/work/other.mjs");
+  state.hidden.add(otherModulePath);
   const result = await runModule(
     state,
     'import "./other.mjs";\n',
@@ -723,7 +732,7 @@ test("a unit renamed after validation keeps its validated name", async () => {
 
 test("a size-only edit, such as a stripped BOM, changes the key", async () => {
   const state = fixture(entrySource);
-  const path = "/runtime/private/test-entry.ts";
+  const path = entryPath;
   state.sizes.set(path, entrySource.length);
   const before = await prepareNativeRuntime(
     state.host,
@@ -788,12 +797,15 @@ test("an entry URL with no local path is reported, not thrown", async () => {
   const elsewhere: RuntimeInputProvider = {
     getRuntimeInput: () => ({
       ...defaultComponents.runtime.getRuntimeInput(),
-      generatedInputs: [{ ...entry, url: new URL("file://elsewhere/p.ts") }],
+      // An encoded slash has no local path on any platform.
+      generatedInputs: [
+        { ...entry, url: new URL("file:///oseo-fixture/a%2Fb.ts") },
+      ],
     }),
   };
   const emitted = await runNativeCli(
     {
-      args: ["build", "--emit-c", "--module", "file:///work/main.mjs"],
+      args: ["build", "--emit-c", "--module", mainModuleUrl],
       source: "export const ok = 42;\n",
       version: "0.0.0",
     },
