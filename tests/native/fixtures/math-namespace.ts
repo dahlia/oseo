@@ -167,6 +167,64 @@ console.log(
   Math.abs(Math.log1p(0) - 0) < 1e-15,
   Math.abs(Math.atan2(1, 1) - Math.PI / 4) < 1e-15,
 );
+const atan2Order = [];
+const atan2Thrown = {};
+const atan2ThrowingOperand = {
+  valueOf() {
+    atan2Order.push("throw");
+    throw atan2Thrown;
+  },
+};
+const atan2Ordinate = {
+  valueOf() {
+    atan2Order.push("y");
+    return 1;
+  },
+};
+console.log(
+  "atan2 arity",
+  Number.isNaN(Math.atan2()),
+  Number.isNaN(Math.atan2(atan2Ordinate)),
+  Math.atan2(1, 1, atan2ThrowingOperand) === Math.atan2(1, 1),
+  atan2Order.join(","),
+);
+atan2Order.length = 0;
+try {
+  Math.atan2(atan2ThrowingOperand, atan2Ordinate);
+} catch (error) {
+  console.log("atan2 first throw", error === atan2Thrown, atan2Order.join(","));
+}
+atan2Order.length = 0;
+try {
+  Math.atan2(atan2Ordinate, atan2ThrowingOperand);
+} catch (error) {
+  console.log(
+    "atan2 second throw",
+    error === atan2Thrown,
+    atan2Order.join(","),
+  );
+}
+atan2Order.length = 0;
+let nestedAtan2 = 0;
+const outerAtan2 = Math.atan2(
+  {
+    valueOf() {
+      atan2Order.push("outer y");
+      nestedAtan2 = Math.atan2(
+        { valueOf() { atan2Order.push("inner y"); return -0; } },
+        { valueOf() { atan2Order.push("inner x"); return 1; } },
+      );
+      return 1;
+    },
+  },
+  { valueOf() { atan2Order.push("outer x"); return -1; } },
+);
+console.log(
+  "atan2 reentry",
+  1 / nestedAtan2,
+  Math.abs(outerAtan2 - (3 * Math.PI) / 4) < 1e-15,
+  atan2Order.join(","),
+);
 const draws = [];
 let inRange = true;
 let distinct = false;
