@@ -205,23 +205,31 @@ try {
   );
 }
 atan2Order.length = 0;
-let nestedAtan2 = 0;
+let nestedFromFirst = 0;
+let nestedFromSecond = 0;
 const outerAtan2 = Math.atan2(
   {
     valueOf() {
       atan2Order.push("outer y");
-      nestedAtan2 = Math.atan2(
+      nestedFromFirst = Math.atan2(
         { valueOf() { atan2Order.push("inner y"); return -0; } },
         { valueOf() { atan2Order.push("inner x"); return 1; } },
       );
       return 1;
     },
   },
-  { valueOf() { atan2Order.push("outer x"); return -1; } },
+  {
+    valueOf() {
+      atan2Order.push("outer x");
+      nestedFromSecond = Math.atan2(-1, 1);
+      return -1;
+    },
+  },
 );
 console.log(
   "atan2 reentry",
-  1 / nestedAtan2,
+  1 / nestedFromFirst,
+  Math.abs(nestedFromSecond + Math.PI / 4) < 1e-15,
   Math.abs(outerAtan2 - (3 * Math.PI) / 4) < 1e-15,
   atan2Order.join(","),
 );

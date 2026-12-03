@@ -10,6 +10,11 @@ raw samples record the compiler revision and the SHA-256 digests of those
 files and the runtime archives.
 [*Protocol*](./PROTOCOL.md) · [*Raw JSON samples*](./results.json.txt)
 
+To replay the recorded C revision, copy this directory into the same
+repository-relative location in that checkout before following the protocol.
+The runner uses the CLI from the checkout that contains the runner. Verify
+the revision and input digests in the output before comparing samples.
+
 | Workload or build      |           Median | Median absolute deviation / median |
 | ---------------------- | ---------------: | ---------------------------------: |
 | Primitive              |   411.55 ns/call |                              2.32% |
@@ -25,10 +30,11 @@ archive file identities and contents. The untimed coercion build invoked
 measured call samples passed the checksum.
 
 The Math namespace fixture exercises missing and extra arguments, exception
-identity and conversion order, and reentry from the first operand's
-`valueOf()`. In the nested call, two object operands convert to `-0` and
-`1`. The outer call resumes with its original second operand and returns the
-expected finite angle. The native runner exercises this fixture with
+identity and conversion order, and reentry from each operand's `valueOf()`.
+The first nested call converts two objects to `-0` and `1`. The second uses a
+negative ordinate after the outer call has converted its positive ordinate.
+The fixture checks the two nested results and the outer call's finite angle.
+The native runner exercises this fixture with
 collection at every safepoint and with both specialization policies. The
 existing Math fixture and test262 observations cover function metadata,
 nonconstructibility, signed zero, infinities, NaN and finite accuracy.
