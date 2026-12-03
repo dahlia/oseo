@@ -154,6 +154,8 @@ test("private entry admission refuses what a private unit cannot run", () => {
     [entrySource, { symbol: "entry_symbol" }, /oseo_private_entry_/u],
     [entrySource, { symbol: "oseo_private_get" }, /oseo_private_entry_/u],
     [entrySource, { name: "../escape.c" }, /portable C file name/u],
+    [entrySource, { name: "-private.c" }, /portable C file name/u],
+    [`${entrySource}// \uFFFD\n`, {}, /without U\+FFFD/u],
     ['"use strict"; function entry(', {}, /./u],
   ];
   for (const [source, overrides, reason] of refusals) {
@@ -198,7 +200,11 @@ function fixture(initialEntry: string) {
       publishFile: async () => {},
     },
     captureEnvironment: async () => ({ variables: { PATH: "/opt" } }),
-    describeFile: async () => fingerprint,
+    // Each path is its own file, so the import guard can tell them apart.
+    describeFile: async (path) => ({
+      ...fingerprint,
+      inode: [...path].reduce((sum, unit) => sum * 31 + unit.charCodeAt(0), 7),
+    }),
     executionHost: { architecture: "x86_64", operatingSystem: "linux" },
     makeTemporaryDirectory: async () => "/work",
     readTextFile: async (path) =>
@@ -503,4 +509,64 @@ test("one CLI invocation reads its runtime registration once", async () => {
     state.plans[0]?.runtimeSourcePaths.at(-1),
     `/work/${entry.name}`,
   );
+});
+
+test("a host without file identities refuses imports", async () => {
+  const state = fixture(entrySource);
+  const { describeFile: _unused, ...withoutIdentity } = state.host;
+  const result = await runNativeCli(
+    {
+      args: ["run", "--module", "file:///work/main.mjs"],
+      source: 'import "./other.mjs";\n',
+      version: "0.0.0",
+    },
+    withoutIdentity,
+    state.toolchain,
+    undefined,
+    { runtime: privateRuntime },
+  );
+  assert.equal(result.exitStatus, 1);
+  assert.match(result.stderr, /cannot identify files/u);
+  assert.equal(state.plans.length, 0);
+});
+
+test("a registration mutated mid-invocation does not change it", async () => {
+  const state = fixture(entrySource);
+  const otherUrl = "file:///runtime/private/other-entry.ts";
+  state.files.set(
+    otherUrl,
+    '"use strict";\nfunction entry(left: unknown): unknown { return left; }\n',
+  );
+  const registered = { ...entry, url: new URL(entryUrl.href) };
+  const input = {
+    ...defaultComponents.runtime.getRuntimeInput(),
+    generatedInputs: [registered],
+  };
+  const readTextFile = state.host.readTextFile.bind(state.host);
+  const host: CompilerHost = {
+    ...state.host,
+    // The provider's own URL object is repointed while the module graph
+    // loads the user import.
+    readTextFile: async (path) => {
+      if (String(path) === "file:///work/other.mjs") {
+        registered.url.href = otherUrl;
+      }
+      return await readTextFile(path);
+    },
+  };
+  const result = await runNativeCli(
+    {
+      args: ["run", "--module", "file:///work/main.mjs"],
+      source: 'import "./other.mjs";\n',
+      version: "0.0.0",
+    },
+    host,
+    state.toolchain,
+    undefined,
+    { runtime: { getRuntimeInput: () => input } },
+  );
+  assert.equal(result.stdout, "ran\n");
+  const staged = state.writes.get(`/work/${entry.name}`) ?? "";
+  assert.match(staged, /return \+\(left as number\)|oseo_add\(/u);
+  assert.doesNotMatch(staged, new RegExp(otherUrl, "u"));
 });

@@ -24,6 +24,8 @@ import type {
   EmittedNativeSource,
   MirProgram,
   ModuleLoader,
+  ModuleLoadReferrer,
+  ModuleLoadResult,
   ModuleSourceFrontend,
   NativeBackend,
   NativeBuildConfiguration,
@@ -443,6 +445,21 @@ function guardPrivateRuntimeEntries(
     input.url.protocol === "file:" ? [fileUrlPath(input.url)] : [],
   );
   if (privatePaths.length === 0) return loader;
+  // Without file identities a link or alias cannot be told apart from the
+  // entry, so every file import is refused rather than guessed at.
+  if (host.describeFile == null) {
+    return {
+      load: (canonicalId, referrer) =>
+        Promise.resolve(
+          privateEntryRefusal(
+            canonicalId,
+            referrer,
+            "The compiler host cannot identify files, so it cannot keep " +
+              "private runtime entries out of user modules.",
+          ),
+        ),
+    };
+  }
   const identity = async (path: string): Promise<string | undefined> => {
     try {
       const fingerprint = await host.describeFile?.(path);
@@ -467,31 +484,80 @@ function guardPrivateRuntimeEntries(
       }
       if (path != null) {
         const known = await identity(path);
+        const identities = await privateIdentities;
         if (
           privatePaths.includes(path) ||
-          (known != null && (await privateIdentities).has(known))
+          (known != null && identities.has(known))
         ) {
-          const specifier = referrer?.specifier;
-          return {
-            diagnostics: [
-              {
-                byteRange: specifier?.byteRange ?? { end: 0, start: 0 },
-                code: "OSEO3001",
-                message:
-                  "A private runtime entry cannot be imported by a user " +
-                  "module.",
-                range: specifier?.range ?? {
-                  end: { column: 1, line: 1 },
-                  start: { column: 1, line: 1 },
-                },
-                sourceId: referrer?.importerId ?? canonicalId,
-              },
-            ],
-          };
+          return privateEntryRefusal(
+            canonicalId,
+            referrer,
+            "A private runtime entry cannot be imported by a user module.",
+          );
+        }
+        // An entry the host cannot identify could be any file.
+        if (identities.size < privatePaths.length) {
+          return privateEntryRefusal(
+            canonicalId,
+            referrer,
+            "A private runtime entry could not be identified, so user " +
+              "modules cannot be checked against it.",
+          );
         }
       }
       return await loader.load(canonicalId, referrer);
     },
+  };
+}
+
+/**
+ * Copy a runtime registration, URLs included, so that a provider which
+ * mutates its own objects later cannot change what one invocation guards
+ * against and what it links.
+ */
+function snapshotRuntimeInput(runtime: RuntimeInput): RuntimeInput {
+  const generatedInputs = runtime.generatedInputs;
+  return Object.freeze({
+    abiVersion: runtime.abiVersion,
+    assets: Object.freeze(
+      runtime.assets.map((asset) =>
+        Object.freeze({ ...asset, url: new URL(asset.url.href) }),
+      ),
+    ),
+    ...includePropertiesWhen(() =>
+      generatedInputs == null
+        ? undefined
+        : {
+            generatedInputs: Object.freeze(
+              generatedInputs.map((input) =>
+                Object.freeze({ ...input, url: new URL(input.url.href) }),
+              ),
+            ),
+          },
+    ),
+  });
+}
+
+/** An OSEO3001 load failure reported at the importing specifier. */
+function privateEntryRefusal(
+  canonicalId: string,
+  referrer: ModuleLoadReferrer | undefined,
+  message: string,
+): ModuleLoadResult {
+  const specifier = referrer?.specifier;
+  return {
+    diagnostics: [
+      {
+        byteRange: specifier?.byteRange ?? { end: 0, start: 0 },
+        code: "OSEO3001",
+        message,
+        range: specifier?.range ?? {
+          end: { column: 1, line: 1 },
+          start: { column: 1, line: 1 },
+        },
+        sourceId: referrer?.importerId ?? canonicalId,
+      },
+    ],
   };
 }
 
@@ -1957,9 +2023,9 @@ export async function executeCliInvocation(
 ): Promise<CliResult> {
   // One registration serves both the import guard and the linked runtime,
   // so a provider that changes between calls cannot split them.
-  const runtimeInput = (
-    composition.runtime ?? defaultComponents.runtime
-  ).getRuntimeInput();
+  const runtimeInput = snapshotRuntimeInput(
+    (composition.runtime ?? defaultComponents.runtime).getRuntimeInput(),
+  );
   const runtimeSnapshot: RuntimeInputProvider = {
     getRuntimeInput: () => runtimeInput,
   };

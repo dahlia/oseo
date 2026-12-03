@@ -25,10 +25,11 @@ compares every entry field with the active runtime's, so an edited input or a
 different entry is refused before anything links. A user module or `import()`
 that reads a registered entry is refused with OSEO3001. The guard compares the
 file a module ID reads, so a query suffix, a symbolic link, or a hard link to
-the entry is refused too. The wrapper completes a call that the entry leaves in
-tail position before it returns. The default runtime registers no entry.
-`runNativeCli` and `runNativeUnits` accept a runtime from a trusted composer,
-and no command-line option selects one.
+the entry is refused too. A host that cannot report file identities refuses
+every file import while an entry is registered. The wrapper completes a call
+that the entry leaves in tail position before it returns. The default runtime
+registers no entry. `runNativeCli` and `runNativeUnits` accept a runtime from a
+trusted composer, and no command-line option selects one.
 
 *tests/private-runtime-native.test.ts* covers the test entry in
 *tests/fixtures/private-runtime/*. A native driver calls the entry through a
@@ -45,13 +46,15 @@ Admission is narrow for now. An entry is a strict Script that declares one
 ordinary function and nothing else. That function may use only its own
 parameters and locals: no global binding, host intrinsic such as an
 unshadowed `console.log`, `arguments` object, nested function, generator, or
-async body. A private unit has neither the user program's function dispatcher
-nor its Script environment, so these are missing prerequisites rather than
-oversights. Each call also allocates a fresh environment and a private function
-object, and source locations in a thrown error name the user program, not the
-entry. Step 3 needs none of the refused forms for the `Math.atan2()` wrapper.
-Its cost measurement must account for that per-call allocation, or remove it
-first.
+async body. Its source must be well-formed UTF-8 without U+FFFD, because the
+host decodes it before hashing, and two malformed byte sequences could
+otherwise share a digest. A private unit has neither the user program's
+function dispatcher nor its Script environment, so these are missing
+prerequisites rather than oversights. Each call also allocates a fresh
+environment and a private function object, and source locations in a thrown
+error name the user program, not the entry. Step 3 needs none of the refused
+forms for the `Math.atan2()` wrapper. Its cost measurement must account for
+that per-call allocation, or remove it first.
 
 
 Motivation

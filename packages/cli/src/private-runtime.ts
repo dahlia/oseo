@@ -154,13 +154,20 @@ export function generatePrivateRuntimeEntry(
   const refuse = (reason: string): never => {
     throw new GeneratedRuntimeInputError(location, reason);
   };
-  if (!/^[A-Za-z0-9_-]+\.c$/u.test(entry.name)) {
+  // A leading hyphen would reach the C compiler as an option.
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_-]*\.c$/u.test(entry.name)) {
     refuse("A private runtime entry needs a portable C file name.");
   }
   if (!privateEntrySymbol.test(entry.symbol)) {
     refuse(
       "A private runtime entry symbol must start with oseo_private_entry_.",
     );
+  }
+  // The host decodes input as UTF-8 and replaces malformed bytes with
+  // U+FFFD, so two different byte sequences could decode to one text and
+  // share a digest. An entry must therefore be well-formed and free of it.
+  if (source.includes("\uFFFD")) {
+    refuse("A private runtime entry must be UTF-8 text without U+FFFD.");
   }
   const compiled = compileSource(frontend, { source, sourceId: location });
   const diagnostic = compiled.diagnostics[0];
