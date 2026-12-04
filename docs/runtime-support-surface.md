@@ -24,7 +24,8 @@ its types and asset notice. The fixed C fragments in
 `packages/backend-c/src/index.ts`, `packages/backend-c/src/bounded-body.ts`,
 and `packages/backend-c/src/regexp-program.ts` that become part of generated
 programs are also covered. These include ordinary, agent, outlined-body,
-fragment, and launcher code and the C layout for compiled matcher data. The
+fragment, private runtime entry, and launcher code and the C layout for
+compiled matcher data. The
 lowering and composition logic in those files stays under GPL. User-derived
 identifiers, values, and instructions follow the input terms, not MIT.
 
@@ -90,6 +91,15 @@ asset provider, not support code. A future Oseo-authored self-hosted built-in
 joins the MIT surface when its source or compiled form is incorporated into
 user programs.
 
+A runtime provider may register private TypeScript entries that the CLI
+compiles into runtime C before it assembles the runtime archive. The
+generator in *packages/cli/src/private-runtime.ts* is compiler logic and stays
+under GPL. Each generated unit carries the full MIT notice, and a registered
+Oseo-authored entry joins the MIT surface under the rule above. The default
+runtime registers no entry, so no distributed package or archive contains one
+yet. The only entry is the test input
+*tests/fixtures/private-runtime/test-entry.ts*, which no package ships.
+
 Compiler executables, including a future self-hosted Oseo, keep the GPL on the
 compiler itself. Examples, tests, fixtures, and arbitrary source compiled by
 Oseo are inputs, not support code. Test262 and fixtures derived from it retain
@@ -100,8 +110,9 @@ archives must not include those test inputs.
 Output and registry notices
 ---------------------------
 
-The ordinary generated C file, agent files, body-unit wrappers, and fragment
-units carry the full MIT notice for the Oseo-authored support. They also carry
+The ordinary generated C file, agent files, body-unit wrappers, fragment
+units, and private runtime entry units carry the full MIT notice for the
+Oseo-authored support. They also carry
 the Unicode notice: ahead-of-time RegExp matcher tables can contain Unicode
 data even without the linked runtime. Program source and other inputs keep
 their own notices and terms. When distributing an executable or archive made

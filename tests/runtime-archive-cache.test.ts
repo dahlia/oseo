@@ -253,3 +253,25 @@ test("configuration isolates restored runtime archives", async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("generated runtime inputs cannot select a restored cache", async () => {
+  const host = createNodeHost();
+  const generated: RuntimeInputProvider = {
+    getRuntimeInput: () => ({
+      ...runtime.getRuntimeInput(),
+      generatedInputs: [
+        {
+          kind: "private-entry",
+          name: "runtime_private_test_entry.c",
+          exportName: "entry",
+          symbol: "oseo_private_test_entry",
+          url: new URL("file:///entry.ts"),
+        },
+      ],
+    }),
+  };
+  await assert.rejects(
+    runtimeArchiveCache(host, nativeToolchain, generated, target, "/cache"),
+    /do not cover generated runtime inputs/u,
+  );
+});

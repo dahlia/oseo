@@ -1,0 +1,67 @@
+{
+  "revision": "49d925e451c453bc4e9c081c56324299b7a11b6e",
+  "kernel": "Linux 7.3.6-300.fc45.x86_64",
+  "node": "v24.22.3",
+  "zig": "0.17.1",
+  "target": "linux-x86_64-gnu",
+  "iterations": 1000001,
+  "protocol_sha256": "8d42dfbd59f67ee5b9296f58525b2c7f8084a5e6661ebbdbd898321a1c7f4236",
+  "runner_sha256": "22435eac1165a099eb5529a44f3137a85c6404f075ac8b14f59b4842cefbe1df",
+  "input_sha256": {
+    "primitive": "f51ba167e7355688c0af675180f9124c2c7ab5dc355f4149ba373603ce9f3a5e",
+    "coercion": "e8472874e9afcbba8b8893d84e01143c87f0a3e402ba385f1bd706884cec1c64"
+  },
+  "archive_sha256": [
+    "fd494bddbcb8c81e9d9125c62f22a04025520abe27e5e70e3d65fa466f7f99e7",
+    "fd494bddbcb8c81e9d9125c62f22a04025520abe27e5e70e3d65fa466f7f99e7",
+    "fd494bddbcb8c81e9d9125c62f22a04025520abe27e5e70e3d65fa466f7f99e7"
+  ],
+  "traced_warm_link": {
+    "zig_cc_invocations": 1,
+    "uses_cached_archive": true
+  },
+  "build_ns": {
+    "cold_build_ns": [
+      12045274648,
+      10098796919,
+      10095289894
+    ],
+    "warm_build_ns": [
+      294926257,
+      287429687,
+      286733410
+    ]
+  },
+  "median_build_ns": {
+    "cold_build_ns": 10098796919,
+    "warm_build_ns": 287429687
+  },
+  "call_ns": {
+    "primitive": [
+      415131108,
+      401988833,
+      434645428,
+      434239449,
+      401347834,
+      410896099,
+      411550217
+    ],
+    "coercion": [
+      1012247156,
+      980848957,
+      1027253427,
+      1022745179,
+      1027590337,
+      999588539,
+      1011835347
+    ]
+  },
+  "median_ns_per_call": {
+    "primitive": 411.5498054501945,
+    "coercion": 1012.2461437538562
+  },
+  "executable_bytes": {
+    "primitive": 4442736,
+    "coercion": 4450592
+  }
+}

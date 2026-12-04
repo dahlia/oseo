@@ -1,0 +1,824 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type {
+  CompilerHost,
+  FileFingerprint,
+  NativeBuildInput,
+  NativeToolchain,
+  PrivateRuntimeEntry,
+  RuntimeArchiveKeyInput,
+  RuntimeInputProvider,
+} from "@oseo/compiler";
+import { describeTarget } from "@oseo/compiler";
+import { babelFrontend } from "@oseo/parser-babel";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import {
+  defaultComponents,
+  prepareNativeRuntime,
+  runNativeCli,
+  runNativeUnits,
+} from "../src/index.ts";
+import {
+  generatePrivateRuntimeEntry,
+  privateRuntimeEntryGenerator,
+} from "../src/private-runtime.ts";
+
+// Fixture files live under a platform-native absolute path, so their file
+// URLs convert to paths on POSIX and Windows alike. Nothing is written there.
+const fixtureRoot = resolve("/oseo-private-runtime-fixture");
+const entryPath = join(fixtureRoot, "runtime", "private", "test-entry.ts");
+const entryUrl = pathToFileURL(entryPath);
+const mainModuleUrl = pathToFileURL(join(fixtureRoot, "work", "main.mjs")).href;
+const otherModulePath = join(fixtureRoot, "work", "other.mjs");
+const entry: PrivateRuntimeEntry = {
+  kind: "private-entry",
+  name: "runtime_private_test_entry.c",
+  exportName: "entry",
+  symbol: "oseo_private_entry_test",
+  url: entryUrl,
+};
+const entrySource =
+  '"use strict";\nfunction entry(left: unknown, right: unknown): unknown ' +
+  "{\n  return +(left as number) + +(right as number);\n}\n";
+
+function generate(
+  source: string,
+  overrides: Partial<PrivateRuntimeEntry> = {},
+) {
+  return generatePrivateRuntimeEntry(
+    babelFrontend,
+    { ...entry, ...overrides },
+    source,
+    "0".repeat(64),
+  );
+}
+
+test("a private entry generates one unit with a single external symbol", () => {
+  const unit = generate(entrySource);
+  assert.ok(
+    unit.includes(
+      `/* ${privateRuntimeEntryGenerator}; entry entry; input sha256 ` +
+        `${"0".repeat(64)} */`,
+    ),
+  );
+  const external = [...unit.matchAll(/^OseoResult (\w+)\(/gmu)].map(
+    (match) => match[1],
+  );
+  // One prototype and one definition, both for the wrapper symbol.
+  assert.deepEqual(external, [
+    "oseo_private_entry_test",
+    "oseo_private_entry_test",
+  ]);
+  assert.doesNotMatch(unit, /\bint main\(/u);
+  assert.match(unit, /^static OseoResult oseo_function_0\(/mu);
+  assert.match(unit, /oseo_function_create\(context, SIZE_MAX,/u);
+  assert.match(unit, /return oseo_call_complete\(context, result\);\n\}\n$/u);
+  assert.equal(generate(entrySource), unit, "generation is deterministic");
+});
+
+test("a call left in tail position is completed by the wrapper", () => {
+  const unit = generate(
+    '"use strict";\nfunction entry(left, right) { return right(left); }\n',
+  );
+  assert.match(unit, /oseo_tail_call\(/u);
+  assert.match(unit, /return oseo_call_complete\(context, result\);/u);
+});
+
+test("private entry admission refuses what a private unit cannot run", () => {
+  const refusals: [string, Partial<PrivateRuntimeEntry>, RegExp][] = [
+    ["function entry(a) { return a; }", {}, /strict code/u],
+    [
+      '"use strict"; function entry(a) { return Math.abs(a); }',
+      {},
+      /own parameters and locals/u,
+    ],
+    [
+      '"use strict"; function entry(a) { return entry; }',
+      {},
+      /own parameters and locals/u,
+    ],
+    [
+      '"use strict"; function entry(a) { return () => a; }',
+      {},
+      /cannot create functions/u,
+    ],
+    [
+      '"use strict"; function* entry(a) { yield a; }',
+      {},
+      /cannot create functions|ordinary function/u,
+    ],
+    [
+      '"use strict"; async function entry(a) { return a; }',
+      {},
+      /cannot create functions|ordinary function/u,
+    ],
+    [
+      '"use strict"; function entry(a) { return a; }\nentry(1);',
+      {},
+      /only the function 'entry'/u,
+    ],
+    ['"use strict"; function other(a) { return a; }', {}, /'entry'/u],
+    [
+      '"use strict"; function entry(a) { console.log(a); }',
+      {},
+      /own parameters and locals/u,
+    ],
+    [
+      '"use strict"; function entry(a) { return setTimeout(a); }',
+      {},
+      /own parameters and locals/u,
+    ],
+    [
+      '"use strict"; function entry(a) { return Object.keys(a); }',
+      {},
+      /own parameters and locals/u,
+    ],
+    [
+      'function entry() { "use strict"; return arguments.length; }',
+      {},
+      /arguments object/u,
+    ],
+    [entrySource, { symbol: "entry_symbol" }, /oseo_private_entry_/u],
+    [entrySource, { symbol: "oseo_private_get" }, /oseo_private_entry_/u],
+    [entrySource, { name: "../escape.c" }, /portable C file name/u],
+    [entrySource, { name: "-private.c" }, /portable C file name/u],
+    [`${entrySource}// \uFFFD\n`, {}, /without U\+FFFD/u],
+    ['"use strict"; function entry(', {}, /./u],
+  ];
+  for (const [source, overrides, reason] of refusals) {
+    assert.throws(
+      () => generate(source, overrides),
+      {
+        location: entryUrl.href,
+        message: reason,
+        name: "GeneratedRuntimeInputError",
+      },
+      source,
+    );
+  }
+});
+
+/** Callbacks a test installs to act while the fixture runs a request. */
+interface FixtureHooks {
+  onBuild?: () => void;
+}
+
+/** A host and toolchain that record staging and keys without native tools. */
+function fixture(initialEntry: string) {
+  const files = new Map<string, string>([[entryUrl.href, initialEntry]]);
+  const writes = new Map<string, string>();
+  const keys: RuntimeArchiveKeyInput[] = [];
+  const plans: NativeBuildInput[] = [];
+  const runs: string[][] = [];
+  const sizes = new Map<string, number>();
+  const hidden = new Set<string>();
+  const hooks: FixtureHooks = {};
+  const fingerprint: FileFingerprint = {
+    changedAtMilliseconds: 1,
+    device: 1,
+    inode: 1,
+    modifiedAtMilliseconds: 1,
+    realPath: "/opt/cc",
+    size: 1,
+  };
+  const host: CompilerHost = {
+    cache: {
+      acquireFileLock: async () => ({ release: async () => {} }),
+      getDirectory: async () => "/cache",
+      hasFile: async () => false,
+      publishFile: async () => {},
+    },
+    captureEnvironment: async () => ({ variables: { PATH: "/opt" } }),
+    // Each path is its own file, so the import guard can tell them apart.
+    describeFile: async (path) =>
+      hidden.has(path)
+        ? undefined
+        : {
+            ...fingerprint,
+            inode: [...path].reduce(
+              (sum, unit) => sum * 31 + unit.charCodeAt(0),
+              7,
+            ),
+            size: sizes.get(path) ?? 1,
+          },
+    executionHost: { architecture: "x86_64", operatingSystem: "linux" },
+    makeTemporaryDirectory: async () => "/work",
+    readTextFile: async (path) =>
+      files.get(String(path)) ?? `/* ${String(path)} */`,
+    remove: async () => {},
+    run: async (request) => {
+      runs.push([request.command, ...request.args]);
+      if (request.args[0] === "build") hooks.onBuild?.();
+      return request.args[0] === "identity"
+        ? { exitStatus: 0, stderr: "", stdout: "cc identity" }
+        : { exitStatus: 0, stderr: "", stdout: "ran\n" };
+    },
+    writeTextFile: async (path, contents) => {
+      writes.set(path, contents);
+    },
+  };
+  const toolchain: NativeToolchain = {
+    environment: { inherit: ["PATH"] },
+    runtimeArchiveReuse: {
+      createIdentityRequest: (cwd, environment, compilerPath) => ({
+        args: ["identity"],
+        command: compilerPath ?? "cc",
+        cwd,
+        environment,
+      }),
+      pinToolchain: () => ({
+        compilerPath: "/opt/cc",
+        watchedPaths: ["/opt/cc"],
+      }),
+      createKey: async (input) => {
+        keys.push(input);
+        return String(keys.length);
+      },
+    },
+    createBuildPlan(input) {
+      plans.push(input);
+      return {
+        executablePath: "/work/program",
+        requests: [
+          { args: ["build"], command: "cc", cwd: "/work" },
+          { args: ["link"], command: "cc", cwd: "/work" },
+        ],
+        target: input.target,
+      };
+    },
+  };
+  return {
+    files,
+    hidden,
+    hooks,
+    host,
+    keys,
+    plans,
+    runs,
+    sizes,
+    toolchain,
+    writes,
+  };
+}
+
+const privateRuntime: RuntimeInputProvider = {
+  getRuntimeInput: () => ({
+    ...defaultComponents.runtime.getRuntimeInput(),
+    generatedInputs: [entry],
+  }),
+};
+const units = {
+  prebuiltObjectPaths: [],
+  sources: [{ source: "int main(void) { return 0; }", sourceName: "main.c" }],
+} as const;
+const target = describeTarget("linux-x86_64-gnu");
+
+test("generated units are keyed and staged after reviewed ones", async () => {
+  const state = fixture(entrySource);
+  const result = await runNativeUnits(
+    units,
+    "main.c",
+    state.host,
+    state.toolchain,
+    "enabled",
+    undefined,
+    "checked",
+    undefined,
+    privateRuntime,
+  );
+  assert.equal(result.stdout, "ran\n");
+  const registered = defaultComponents.runtime.getRuntimeInput().assets;
+  const keyed = state.keys[0]?.runtimeAssets ?? [];
+  assert.equal(keyed.length, registered.length + 1);
+  assert.equal(keyed.at(-1)?.name, entry.name);
+  assert.equal(keyed.at(-1)?.kind, "source");
+  const staged = state.writes.get(`/work/${entry.name}`);
+  assert.equal(staged, keyed.at(-1)?.contents);
+  assert.equal(
+    state.plans[0]?.runtimeSourcePaths.at(-1),
+    `/work/${entry.name}`,
+  );
+});
+
+test("a refused entry stops the build with a diagnostic", async () => {
+  const state = fixture('"use strict"; function entry() { return Math; }');
+  const result = await runNativeUnits(
+    units,
+    "main.c",
+    state.host,
+    state.toolchain,
+    "enabled",
+    undefined,
+    "checked",
+    undefined,
+    privateRuntime,
+  );
+  assert.equal(result.exitStatus, 1);
+  assert.ok(
+    result.stderr.startsWith(
+      `${entryUrl.href}:1:1: error[OSEO3001]: ` +
+        "The private runtime entry was refused:",
+    ),
+    result.stderr,
+  );
+  assert.equal(state.plans.length, 0);
+});
+
+function unitOf(input: RuntimeArchiveKeyInput | undefined): string {
+  return input?.runtimeAssets.at(-1)?.contents ?? "";
+}
+
+function withoutDigest(unit: string): string {
+  return unit.replace(/input sha256 [0-9a-f]{64}/u, "");
+}
+
+test("a comment-only input edit derives another archive key", async () => {
+  const state = fixture(entrySource);
+  const before = await prepareNativeRuntime(
+    state.host,
+    state.toolchain,
+    target,
+    privateRuntime,
+  );
+  state.files.set(entryUrl.href, `${entrySource}// comment\n`);
+  const after = await prepareNativeRuntime(
+    state.host,
+    state.toolchain,
+    target,
+    privateRuntime,
+  );
+  assert.notEqual(after.archiveKey, before.archiveKey);
+  const [first, second] = state.keys;
+  // Only the recorded input digest differs between the two units.
+  assert.notEqual(unitOf(first), unitOf(second));
+  assert.equal(withoutDigest(unitOf(first)), withoutDigest(unitOf(second)));
+  assert.notEqual(
+    before.assets.at(-1)?.generated?.inputDigest,
+    after.assets.at(-1)?.generated?.inputDigest,
+  );
+
+  // The first preparation is refused for the edited input before planning.
+  await assert.rejects(
+    runNativeUnits(
+      units,
+      "main.c",
+      state.host,
+      state.toolchain,
+      "enabled",
+      before,
+      "checked",
+      undefined,
+      privateRuntime,
+    ),
+    {
+      message: /generated runtime input/u,
+      name: "PreparedNativeRuntimeMismatchError",
+    },
+  );
+  assert.equal(state.plans.length, 0);
+
+  // The second one stages its own snapshot without regenerating.
+  const keysBefore = state.keys.length;
+  const reused = await runNativeUnits(
+    units,
+    "main.c",
+    state.host,
+    state.toolchain,
+    "enabled",
+    after,
+    "checked",
+    undefined,
+    privateRuntime,
+  );
+  assert.equal(reused.stdout, "ran\n");
+  assert.equal(state.keys.length, keysBefore);
+  assert.equal(
+    state.writes.get(`/work/${entry.name}`),
+    after.assets.at(-1)?.contents,
+  );
+});
+
+test("a runtime without generated inputs keeps its record", async () => {
+  const state = fixture(entrySource);
+  const prepared = await prepareNativeRuntime(
+    state.host,
+    state.toolchain,
+    target,
+  );
+  assert.equal("generatedInputs" in prepared, false);
+  assert.ok(prepared.assets.every((asset) => asset.generated == null));
+});
+
+test("an input edited during the build stops it before the link", async () => {
+  const state = fixture(entrySource);
+  const prepared = await prepareNativeRuntime(
+    state.host,
+    state.toolchain,
+    target,
+    privateRuntime,
+  );
+  state.hooks.onBuild = () => {
+    state.files.set(entryUrl.href, `${entrySource}// edited mid-build\n`);
+  };
+  await assert.rejects(
+    runNativeUnits(
+      units,
+      "main.c",
+      state.host,
+      state.toolchain,
+      "enabled",
+      prepared,
+      "checked",
+      undefined,
+      privateRuntime,
+    ),
+    {
+      message: /generated runtime input/u,
+      name: "PreparedNativeRuntimeMismatchError",
+    },
+  );
+  const steps = new Set(state.runs.map((run) => run[1]));
+  assert.ok(steps.has("build"));
+  assert.ok(!steps.has("link"), "the link never starts");
+  assert.ok(!state.runs.some((run) => run[0] === "/work/program"));
+});
+
+test("generation refuses repeated symbols and unreadable entries", async () => {
+  const twice: RuntimeInputProvider = {
+    getRuntimeInput: () => ({
+      ...defaultComponents.runtime.getRuntimeInput(),
+      generatedInputs: [entry, { ...entry, name: "runtime_private_other.c" }],
+    }),
+  };
+  const missing: RuntimeInputProvider = {
+    getRuntimeInput: () => ({
+      ...defaultComponents.runtime.getRuntimeInput(),
+      generatedInputs: [{ ...entry, url: new URL("file:///missing.ts") }],
+    }),
+  };
+  for (const [runtime, reason] of [
+    [twice, /registered twice/u],
+    [missing, /could not be read/u],
+  ] as const) {
+    const state = fixture(entrySource);
+    const readTextFile = state.host.readTextFile.bind(state.host);
+    const host: CompilerHost = {
+      ...state.host,
+      readTextFile: async (path) => {
+        if (String(path) === "file:///missing.ts") throw new Error("ENOENT");
+        return await readTextFile(path);
+      },
+    };
+    // eslint-disable-next-line no-await-in-loop -- Independent fixtures.
+    const result = await runNativeUnits(
+      units,
+      "main.c",
+      host,
+      state.toolchain,
+      "enabled",
+      undefined,
+      "checked",
+      undefined,
+      runtime,
+    );
+    assert.equal(result.exitStatus, 1);
+    assert.match(result.stderr, reason);
+    assert.equal(state.plans.length, 0);
+  }
+});
+
+test("one CLI invocation reads its runtime registration once", async () => {
+  const state = fixture(entrySource);
+  let calls = 0;
+  const shifting: RuntimeInputProvider = {
+    getRuntimeInput: () => {
+      calls += 1;
+      return calls === 1
+        ? privateRuntime.getRuntimeInput()
+        : defaultComponents.runtime.getRuntimeInput();
+    },
+  };
+  const result = await runNativeCli(
+    {
+      args: ["run", "/work/main.js"],
+      source: "console.log(1);\n",
+      version: "0.0.0",
+    },
+    state.host,
+    state.toolchain,
+    undefined,
+    { runtime: shifting },
+  );
+  assert.equal(result.stdout, "ran\n");
+  assert.equal(calls, 1);
+  assert.equal(
+    state.plans[0]?.runtimeSourcePaths.at(-1),
+    `/work/${entry.name}`,
+  );
+});
+
+test("a host without file identities refuses imports", async () => {
+  const state = fixture(entrySource);
+  const { describeFile: _unused, ...withoutIdentity } = state.host;
+  const result = await runNativeCli(
+    {
+      args: ["run", "--module", mainModuleUrl],
+      source: 'import "./other.mjs";\n',
+      version: "0.0.0",
+    },
+    withoutIdentity,
+    state.toolchain,
+    undefined,
+    { runtime: privateRuntime },
+  );
+  assert.equal(result.exitStatus, 1);
+  assert.match(result.stderr, /cannot identify files/u);
+  assert.equal(state.plans.length, 0);
+});
+
+test("a registration mutated mid-invocation does not change it", async () => {
+  const state = fixture(entrySource);
+  const otherUrl = pathToFileURL(
+    join(fixtureRoot, "runtime", "private", "other-entry.ts"),
+  ).href;
+  state.files.set(
+    otherUrl,
+    '"use strict";\nfunction entry(left: unknown): unknown { return left; }\n',
+  );
+  const registered = { ...entry, url: new URL(entryUrl.href) };
+  const input = {
+    ...defaultComponents.runtime.getRuntimeInput(),
+    generatedInputs: [registered],
+  };
+  const readTextFile = state.host.readTextFile.bind(state.host);
+  const host: CompilerHost = {
+    ...state.host,
+    // The provider's own URL object is repointed while the module graph
+    // loads the user import.
+    readTextFile: async (path) => {
+      if (String(path) === pathToFileURL(otherModulePath).href) {
+        registered.url.href = otherUrl;
+      }
+      return await readTextFile(path);
+    },
+  };
+  const result = await runNativeCli(
+    {
+      args: ["run", "--module", mainModuleUrl],
+      source: 'import "./other.mjs";\n',
+      version: "0.0.0",
+    },
+    host,
+    state.toolchain,
+    undefined,
+    { runtime: { getRuntimeInput: () => input } },
+  );
+  assert.equal(result.stdout, "ran\n");
+  const staged = state.writes.get(`/work/${entry.name}`) ?? "";
+  assert.match(staged, /return \+\(left as number\)|oseo_add\(/u);
+  assert.doesNotMatch(staged, new RegExp(otherUrl, "u"));
+});
+
+function runModule(
+  state: ReturnType<typeof fixture>,
+  source: string,
+  runtime: RuntimeInputProvider,
+  host: CompilerHost = state.host,
+) {
+  return runNativeCli(
+    {
+      args: ["run", "--module", mainModuleUrl],
+      source,
+      version: "0.0.0",
+    },
+    host,
+    state.toolchain,
+    undefined,
+    { runtime },
+  );
+}
+
+test("an import whose identity is unknown is refused", async () => {
+  const state = fixture(entrySource);
+  state.hidden.add(otherModulePath);
+  const result = await runModule(
+    state,
+    'import "./other.mjs";\n',
+    privateRuntime,
+  );
+  assert.equal(result.exitStatus, 1);
+  assert.match(result.stderr, /could not be identified/u);
+});
+
+test("built-in imports need no file identity", async () => {
+  const state = fixture(entrySource);
+  const { describeFile: _unused, ...withoutIdentity } = state.host;
+  // Generation needs the entry's size, so this run reaches only the graph.
+  const result = await runModule(
+    state,
+    'import process from "node:process";\nconsole.log(process.argv.length);\n',
+    privateRuntime,
+    withoutIdentity,
+  );
+  // The graph loaded node:process; the run stopped later, at generation.
+  assert.doesNotMatch(result.stderr, /identify files/u);
+  assert.match(result.stderr, /cannot describe the private runtime entry/u);
+});
+
+test("one source registered twice still admits other imports", async () => {
+  const state = fixture(entrySource);
+  const twice: RuntimeInputProvider = {
+    getRuntimeInput: () => ({
+      ...defaultComponents.runtime.getRuntimeInput(),
+      generatedInputs: [
+        entry,
+        {
+          ...entry,
+          name: "runtime_private_again.c",
+          symbol: "oseo_private_entry_again",
+        },
+      ],
+    }),
+  };
+  const result = await runModule(state, 'import "./other.mjs";\n', twice);
+  assert.equal(result.stdout, "ran\n");
+});
+
+/** A composition a test edits while the invocation is running. */
+interface MutableComposition {
+  runtime?: RuntimeInputProvider;
+}
+
+test("a composition changed mid-invocation keeps its runtime", async () => {
+  const state = fixture(entrySource);
+  const composition: MutableComposition = {
+    runtime: privateRuntime,
+  };
+  const host: CompilerHost = {
+    ...state.host,
+    makeTemporaryDirectory: async (prefix) => {
+      delete composition.runtime;
+      return await state.host.makeTemporaryDirectory(prefix);
+    },
+  };
+  const result = await runNativeCli(
+    {
+      args: ["run", "/work/main.js"],
+      source: "console.log(1);\n",
+      version: "0.0.0",
+    },
+    host,
+    state.toolchain,
+    undefined,
+    composition,
+  );
+  assert.equal(result.stdout, "ran\n");
+  assert.equal(
+    state.plans[0]?.runtimeSourcePaths.at(-1),
+    `/work/${entry.name}`,
+  );
+});
+
+test("a unit renamed after validation keeps its validated name", async () => {
+  const state = fixture(entrySource);
+  const registered = { ...entry };
+  const input = {
+    ...defaultComponents.runtime.getRuntimeInput(),
+    generatedInputs: [registered],
+  };
+  const host: CompilerHost = {
+    ...state.host,
+    captureEnvironment: async (policy) => {
+      registered.name = "renamed.c";
+      return await state.host.captureEnvironment?.(policy);
+    },
+  };
+  const result = await runNativeUnits(
+    units,
+    "main.c",
+    host,
+    state.toolchain,
+    "enabled",
+    undefined,
+    "checked",
+    undefined,
+    { getRuntimeInput: () => input },
+  );
+  assert.equal(result.stdout, "ran\n");
+  assert.ok(state.writes.has(`/work/${entry.name}`));
+  assert.ok(!state.writes.has("/work/renamed.c"));
+});
+
+test("a size-only edit, such as a stripped BOM, changes the key", async () => {
+  const state = fixture(entrySource);
+  const path = entryPath;
+  state.sizes.set(path, entrySource.length);
+  const before = await prepareNativeRuntime(
+    state.host,
+    state.toolchain,
+    target,
+    privateRuntime,
+  );
+  state.sizes.set(path, entrySource.length + 3);
+  const after = await prepareNativeRuntime(
+    state.host,
+    state.toolchain,
+    target,
+    privateRuntime,
+  );
+  assert.notEqual(after.archiveKey, before.archiveKey);
+  await assert.rejects(
+    runNativeUnits(
+      units,
+      "main.c",
+      state.host,
+      state.toolchain,
+      "enabled",
+      before,
+      "checked",
+      undefined,
+      privateRuntime,
+    ),
+    {
+      message: /generated runtime input/u,
+      name: "PreparedNativeRuntimeMismatchError",
+    },
+  );
+});
+
+test("generated inputs must be local files", async () => {
+  const state = fixture(entrySource);
+  const remote: RuntimeInputProvider = {
+    getRuntimeInput: () => ({
+      ...defaultComponents.runtime.getRuntimeInput(),
+      generatedInputs: [
+        { ...entry, url: new URL("https://example.com/entry.ts") },
+      ],
+    }),
+  };
+  const result = await runNativeUnits(
+    units,
+    "main.c",
+    state.host,
+    state.toolchain,
+    "enabled",
+    undefined,
+    "checked",
+    undefined,
+    remote,
+  );
+  assert.equal(result.exitStatus, 1);
+  assert.match(result.stderr, /must be a local file/u);
+});
+
+test("an entry URL with no local path is reported, not thrown", async () => {
+  const state = fixture(entrySource);
+  const elsewhere: RuntimeInputProvider = {
+    getRuntimeInput: () => ({
+      ...defaultComponents.runtime.getRuntimeInput(),
+      // An encoded slash has no local path on any platform.
+      generatedInputs: [
+        { ...entry, url: new URL("file:///oseo-fixture/a%2Fb.ts") },
+      ],
+    }),
+  };
+  const emitted = await runNativeCli(
+    {
+      args: ["build", "--emit-c", "--module", mainModuleUrl],
+      source: "export const ok = 42;\n",
+      version: "0.0.0",
+    },
+    state.host,
+    state.toolchain,
+    undefined,
+    { runtime: elsewhere },
+  );
+  assert.equal(emitted.exitStatus, 0);
+  const imported = await runModule(state, 'import "./other.mjs";\n', elsewhere);
+  assert.equal(imported.exitStatus, 1);
+  assert.match(imported.stderr, /could not be identified/u);
+  const ran = await runModule(state, "export const ok = 42;\n", elsewhere);
+  assert.equal(ran.exitStatus, 1);
+  assert.match(ran.stderr, /private runtime entry could not be read/u);
+});
