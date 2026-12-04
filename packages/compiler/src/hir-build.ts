@@ -60,6 +60,7 @@ import type {
   HirGlobalReference,
   HirStatement,
   HirSwitchCase,
+  PrivateFfiCalls,
   ResolveState,
 } from "./hir.ts";
 import type { ByteRange, Diagnostic, SourceRange } from "./source.ts";
@@ -106,15 +107,30 @@ export function sourceDiagnostic(
   };
 }
 
+function recordReference(state: ResolveState, binding: Binding): void {
+  state.referencedBindingIds.add(binding.id);
+  const ffi = state.privateFfi;
+  if (ffi?.adapters.has(binding.id)) {
+    state.diagnostics.push(
+      sourceDiagnostic(
+        state.sourceId,
+        ffi.location,
+        "A raw private FFI binding may only be called directly.",
+      ),
+    );
+  }
+}
+
 function findBinding(
   scopes: readonly Map<string, Binding>[],
   state: ResolveState,
   name: string,
+  directPrivateCall = false,
 ): Binding | undefined {
   for (let index = scopes.length - 1; index >= 0; index -= 1) {
     const binding = scopes[index]?.get(name);
     if (binding != null) {
-      state.referencedBindingIds.add(binding.id);
+      if (!directPrivateCall) recordReference(state, binding);
       return binding;
     }
   }
@@ -144,7 +160,7 @@ function resolveName(
     const binding = scope.get(name);
     if (binding != null) {
       if (scope === state.scriptScope) state.globalReferences?.add(name);
-      state.referencedBindingIds.add(binding.id);
+      recordReference(state, binding);
       if (
         !preserveGlobalBinding &&
         state.hostScriptBindings === true &&
@@ -1087,6 +1103,46 @@ function resolveExpression(
   scopes: readonly Map<string, Binding>[],
   state: ResolveState,
 ): HirExpression | undefined {
+  const ffi = state.privateFfi;
+  if (ffi == null) return resolveExpressionBody(expression, scopes, state);
+  const previous = ffi.location;
+  ffi.location = expression;
+  try {
+    return resolveExpressionBody(expression, scopes, state);
+  } finally {
+    ffi.location = previous;
+  }
+}
+
+function resolveExpressionBody(
+  expression: SyntaxExpression,
+  scopes: readonly Map<string, Binding>[],
+  state: ResolveState,
+): HirExpression | undefined {
+  const ffi = state.privateFfi;
+  if (ffi != null) {
+    const span = expression.byteRange;
+    const name =
+      span == null ? undefined : ffi.sites.get(`${span.start}:${span.end}`);
+    if (expression.kind === "call" && name != null) {
+      const binding = findBinding(scopes, state, name, true);
+      const adapter =
+        binding == null ? undefined : ffi.adapters.get(binding.id);
+      if (adapter != null) {
+        const args: HirCallArgument[] = [];
+        for (const argument of expression.arguments) {
+          const value = resolveCallArgument(argument, scopes, state);
+          if (value == null) return undefined;
+          args.push(value);
+        }
+        return {
+          ...expression,
+          arguments: args,
+          target: { kind: "internal-ffi", adapter },
+        };
+      }
+    }
+  }
   if (expression.kind === "invalid-assignment-target") {
     const call = resolveExpression(expression.call, scopes, state);
     if (call == null) return undefined;
@@ -4005,6 +4061,7 @@ function resolveStatement(
   loopDepth = 0,
   breakDepth = 0,
 ): HirStatement | undefined {
+  if (state.privateFfi != null) state.privateFfi.location = statement;
   if (statement.kind === "declaration-list") {
     // ECMAScript admits a lexical declaration only where a StatementList
     // is admitted, so a list that reaches a single-statement position
@@ -4937,6 +4994,7 @@ export interface HirHostOptions {
 }
 
 interface HirSeed extends HirHostOptions {
+  readonly privateFfi?: PrivateFfiCalls;
   readonly fragmentMetadata?: true;
   /** Record actual Script/global lookups without traversing lowered IR. */
   readonly globalReferences?: Set<string>;
@@ -4982,6 +5040,7 @@ export function buildSeededHir(
   const diagnostics: Diagnostic[] = [];
   const scriptScope = new Map(seed.bindings);
   const state: ResolveState = {
+    privateFfi: seed.privateFfi,
     diagnostics,
     hostScriptBindings: seed.hostScriptBindings,
     hostScriptSources: seed.hostScriptBindings === true ? new Set() : undefined,

@@ -1499,7 +1499,15 @@ export interface Binding {
   readonly webLegacyFunction?: true;
 }
 
+/** Linked import identities and the original plain call sites of one entry. */
+export interface PrivateFfiCalls {
+  readonly adapters: ReadonlyMap<number, string>;
+  readonly sites: ReadonlyMap<string, string>;
+  location: LocatedSyntax;
+}
+
 export interface ResolveState {
+  readonly privateFfi?: PrivateFfiCalls | undefined;
   readonly hostScriptSources?: Set<string> | undefined;
   /** Immutable lexical aliases initialized from an evalScript property read. */
   readonly hostScriptAliases?: Set<number> | undefined;

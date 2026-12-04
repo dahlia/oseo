@@ -104,7 +104,28 @@ export interface PrivateRuntimeEntry {
  * the runtime archive after the registered assets, in registration order,
  * with every registered header staged beside it.
  */
-export type GeneratedRuntimeInput = PrivateRuntimeEntry;
+export type GeneratedRuntimeInput =
+  | PrivateRuntimeEntry
+  | PrivateFfiEntry
+  | PrivateFfiAdapter;
+
+/** One registered strict module with a private callable export. */
+export interface PrivateFfiEntry extends Omit<PrivateRuntimeEntry, "kind"> {
+  readonly kind: "private-ffi-entry";
+}
+
+/** A registered declaration, its target inventory and canonical importers. */
+export interface PrivateFfiAdapter {
+  readonly kind: "ffi-adapter";
+  readonly url: URL;
+  readonly name: string;
+  readonly moduleIndex: number;
+  readonly trustedEntries: readonly string[];
+  readonly logicalHeader: string;
+  readonly header: string;
+  /** An absent bundled provider selects the target toolchain's memcmp. */
+  readonly provider?: string;
+}
 
 /** A versioned set of native runtime inputs. */
 export interface RuntimeInput {

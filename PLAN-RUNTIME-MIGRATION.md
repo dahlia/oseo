@@ -46,7 +46,7 @@ for the static profile. It passes under both the Node.js and
 Deno compiler hosts on `linux-x86_64-gnu`. Native execution on
 `macos-aarch64` waits for CI.
 
-Admission is narrow for now. An entry is a strict Script that declares one
+The original private entry form is a strict Script that declares one
 ordinary function and nothing else. That function may use only its own
 parameters and locals: no global binding, host intrinsic such as an
 unshadowed `console.log`, `arguments` object, nested function, generator, or
@@ -59,6 +59,29 @@ environment and a private function object, and source locations in a thrown
 error name the user program, not the entry. Step 3 needs none of the refused
 forms for the `Math.atan2()` wrapper. Its cost measurement must account for
 that per-call allocation, or remove it first.
+
+A composing runtime can also supply a private module that exports one
+ordinary function and imports named bindings from registered FFI declarations.
+At each direct call the compiler follows the import alias to the registered
+binding and emits a call to its synchronous C adapter. A shadowing local
+retains its ordinary behavior. The compiler rejects an imported FFI binding
+used as a value, constructor, tag, optional call, or spread call. User modules
+cannot register FFI declarations or import their bindings.
+
+Archive preparation captures each private entry, declaration, bundled header,
+and provider source. The archive key covers their generated or staged contents
+and the registration mapping. A prepared build checks the active inputs before
+staging and linking. For installed headers and libraries the build relies on
+the toolchain's target, flags, identity, watched paths, and environment.
+Editing a file in an otherwise unchanged SDK tree can escape those checks.
+Native fixtures separately check the target prototype and provider.
+
+The private entry charges its actual frame. A direct synchronous adapter call
+creates no virtual JavaScript activation, so it can succeed at a call-depth
+limit where ordinary wrapper dispatch reports `OSEO2001`. Exhausting the
+private entry's own frame budget stops the call before the provider runs.
+A later comparison with a public built-in must measure call-depth behavior at
+that built-in's boundary.
 
 
 Motivation

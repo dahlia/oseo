@@ -22,6 +22,8 @@
  * assembled, then linked and called from a native driver.
  */
 
+import { execFileSync } from "node:child_process";
+import { elfSymbols } from "./helpers/elf-symbols.ts";
 import assert from "node:assert/strict";
 import {
   copyFile,
@@ -653,3 +655,437 @@ for (const buildConfiguration of ["optimized"] as const) {
     },
   );
 }
+
+const ffiFixture = new URL("fixtures/internal-ffi/", import.meta.url);
+const compareSource = `import { compare as b } from "./bytes.ffi.js";
+export function comparePrefix(l, r, n) { return (b)(l, r, n); }`;
+const probeSource = `import { record } from "./probe.ffi.js";
+export function probe(mode, arg) {
+  if (mode === 1) return record();
+  if (mode === 2) return record(7, arg, 0, arg, 42);
+  return record(arg(0), arg(1), arg(2), arg(3), arg(4), arg(5));
+}`;
+
+/* eslint-disable no-await-in-loop -- Input mutations and builds are ordered. */
+test(
+  "composed private FFI entries use the pinned runtime archive",
+  { skip },
+  async () => {
+    await withWorkspace(
+      async ({ directory, requests, published, host: baseHost }) => {
+        let linuxSymbols: ReadonlyMap<string, bigint> | undefined;
+        let macSymbols = "";
+        let afterStage: (() => Promise<void>) | undefined;
+        const host: CompilerHost = {
+          ...baseHost,
+          async writeTextFile(path, contents) {
+            await baseHost.writeTextFile(path, contents);
+            if (path.endsWith("/probe.h") && afterStage != null) {
+              const mutate = afterStage;
+              afterStage = undefined;
+              await mutate();
+            }
+          },
+          async run(request) {
+            if (
+              !hostCcLane &&
+              request.command.includes("/fixture-") &&
+              request.args.length === 0
+            ) {
+              if (nativeTarget?.operatingSystem === "linux") {
+                linuxSymbols = elfSymbols(await readFile(request.command));
+              } else {
+                macSymbols = execFileSync("nm", ["-m", request.command], {
+                  encoding: "utf8",
+                  maxBuffer: 16 * 1024 * 1024,
+                });
+              }
+            }
+            return baseHost.run(request);
+          },
+        };
+        const url = (name: string) => pathToFileURL(join(directory, name));
+        for (const name of [
+          "probe.ffi.d.ts",
+          "bytes.ffi.d.ts",
+          "probe.h",
+          "probe.c",
+        ]) {
+          await copyFile(new URL(name, ffiFixture), url(name));
+        }
+        await writeFile(url("compare.ts"), compareSource);
+        await writeFile(url("probe.ts"), probeSource);
+        const original = defaultComponents.runtime.getRuntimeInput();
+        const runtime: RuntimeInputProvider = {
+          getRuntimeInput: () => ({
+            ...original,
+            assets: [
+              ...original.assets,
+              { kind: "source", name: "probe.c", url: url("probe.c") },
+              { kind: "header", name: "probe.h", url: url("probe.h") },
+            ],
+            generatedInputs: [
+              {
+                kind: "ffi-adapter",
+                name: "internal_ffi_0.c",
+                moduleIndex: 0,
+                url: url("bytes.ffi.d.ts"),
+                logicalHeader: "string.h",
+                header: "string.h",
+                trustedEntries: [url("compare.ts").href],
+              },
+              {
+                kind: "ffi-adapter",
+                name: "internal_ffi_1.c",
+                moduleIndex: 1,
+                url: url("probe.ffi.d.ts"),
+                logicalHeader: "probe.h",
+                header: "probe.h",
+                provider: "probe.c",
+                trustedEntries: [url("probe.ts").href],
+              },
+              {
+                kind: "private-ffi-entry",
+                name: "compare.c",
+                url: url("compare.ts"),
+                exportName: "comparePrefix",
+                symbol: "oseo_private_entry_compare",
+              },
+              {
+                kind: "private-ffi-entry",
+                name: "probe_entry.c",
+                url: url("probe.ts"),
+                exportName: "probe",
+                symbol: "oseo_private_entry_probe",
+              },
+            ],
+          }),
+        };
+        const target = nativeTarget ?? describeTarget("linux-x86_64-gnu");
+        const prepare = () =>
+          prepareNativeRuntime(
+            host,
+            nativeToolchain,
+            target,
+            runtime,
+            nativeBuildConfiguration,
+          );
+        const prepared = await prepare();
+        for (const { name, contents } of prepared.assets) {
+          if (name.startsWith("internal_ffi_")) {
+            assert.match(contents, /SPDX-License-Identifier: MIT/u);
+          }
+        }
+        const source = await readFile(
+          new URL("private-driver.c", ffiFixture),
+          "utf8",
+        );
+        const run = (reuse: "enabled" | "disabled", pinned = true) =>
+          runNativeUnits(
+            {
+              prebuiltObjectPaths: [],
+              sources: [{ source, sourceName: "d.c" }],
+            },
+            "d.c",
+            host,
+            nativeToolchain,
+            reuse,
+            pinned ? prepared : undefined,
+            nativeBuildConfiguration,
+            {
+              environment: {
+                variables: hostCcLane
+                  ? {}
+                  : target.operatingSystem === "linux"
+                    ? { LD_DEBUG: "bindings" }
+                    : { DYLD_PRINT_LIBRARIES: "1" },
+              },
+            },
+            runtime,
+          );
+        const cold = await run("enabled");
+        assert.equal(cold.exitStatus, 0, cold.stderr);
+        assert.equal(cold.stdout, "private FFI ok\n");
+        assert.ok(published.length);
+        if (!hostCcLane) {
+          const symbols = execFileSync("nm", ["-A", "-g", published[0]!], {
+            encoding: "utf8",
+            maxBuffer: 16 * 1024 * 1024,
+          });
+          assert.match(symbols, /internal_ffi_0-.*\bU _?memcmp$/mu);
+          assert.match(symbols, /probe-.*\bT _?recorded$/mu);
+          if (target.operatingSystem === "linux") {
+            const executable = requests.at(-1)!.command;
+            const binding = cold.stderr
+              .split("\n")
+              .find(
+                (line) =>
+                  line.includes("binding file " + executable + " ") &&
+                  line.includes("symbol `memcmp'"),
+              );
+            if (binding != null) {
+              assert.match(binding, /to .*libc\.so\.6 .*GLIBC_/u);
+            } else {
+              assert.ok(linuxSymbols);
+              assert.ok(
+                linuxSymbols.has("memcmp"),
+                "defined memcmp in executable",
+              );
+              assert.equal(
+                linuxSymbols.get("memcmp"),
+                linuxSymbols.get("compiler_rt.memcmp"),
+              );
+            }
+          } else {
+            assert.match(macSymbols, /_memcmp \(from libSystem\)/u);
+            assert.match(cold.stderr, /libSystem\.B\.dylib/u);
+          }
+        }
+        requests.length = 0;
+        const warm = await run("enabled");
+        assert.equal(warm.exitStatus, 0, warm.stderr);
+        assert.ok(
+          !requests.some((r) =>
+            r.args.some((a) => a.endsWith("internal_ffi_1.c")),
+          ),
+        );
+        const disabledHost: CompilerHost = {
+          ...host,
+          get cache(): never {
+            throw new Error("Disabled FFI build accessed cache.");
+          },
+        };
+        const disabled = await runNativeUnits(
+          {
+            prebuiltObjectPaths: [],
+            sources: [{ source, sourceName: "driver.c" }],
+          },
+          "driver.c",
+          disabledHost,
+          nativeToolchain,
+          "disabled",
+          undefined,
+          nativeBuildConfiguration,
+          undefined,
+          runtime,
+        );
+        assert.equal(disabled.exitStatus, 0, disabled.stderr);
+        const program = join(directory, "main.js");
+        for (const args of [
+          ["run", join(directory, "probe.ts")],
+          ["build", "--emit-c", url("compare.ts").href],
+        ]) {
+          const denied = await runNativeCli(
+            { args, version: "0.0.0", source: "console.log(42);" },
+            host,
+            undefined,
+            undefined,
+            { runtime },
+          );
+          assert.equal(denied.exitStatus, 1);
+          assert.match(denied.stderr, /private runtime entry/u);
+        }
+        for (const specifier of [
+          "./probe.ts",
+          "./bytes.ffi.js",
+          "./probe.ffi.d.ts",
+        ]) {
+          await writeFile(program, `export * from "${specifier}";`);
+          for (const args of [
+            ["run", program],
+            ["build", "--emit-c", program],
+          ]) {
+            const denied = await runNativeCli(
+              { args, version: "0.0.0" },
+              host,
+              undefined,
+              undefined,
+              { runtime },
+            );
+            assert.equal(denied.exitStatus, 1);
+            assert.match(
+              denied.stderr,
+              /private (?:FFI binding|runtime entry)/u,
+            );
+          }
+        }
+        await writeFile(program, "console.log(42);");
+        const emitted = await runNativeCli(
+          { args: ["build", "--emit-c", program], version: "0.0.0" },
+          host,
+          undefined,
+          undefined,
+          { runtime },
+        );
+        assert.equal(emitted.exitStatus, 0, emitted.stderr);
+        assert.doesNotMatch(emitted.stdout, /oseo_ffi_|oseo_private_entry_/u);
+        const linked = await runNativeUnits(
+          {
+            prebuiltObjectPaths: [],
+            sources: [{ source: emitted.stdout, sourceName: "generated.c" }],
+          },
+          program,
+          host,
+          nativeToolchain,
+          "enabled",
+          prepared,
+          nativeBuildConfiguration,
+          undefined,
+          runtime,
+        );
+        assert.equal(linked.stdout, "42\n");
+        if (!hostCcLane && nativeBuildConfiguration === "checked") {
+          const crossTarget = describeTarget("linux-aarch64-musl");
+          const cross = await prepareNativeRuntime(
+            host,
+            nativeToolchain,
+            crossTarget,
+            runtime,
+            "optimized",
+          );
+          const output = join(directory, "cross");
+          const built = await runNativeCli(
+            {
+              version: "0.0.0",
+              args: [
+                "build",
+                program,
+                "--target",
+                crossTarget.name,
+                "--build-config",
+                "optimized",
+                "-o",
+                output,
+              ],
+            },
+            host,
+            undefined,
+            undefined,
+            { runtime },
+          );
+          assert.equal(built.exitStatus, 0, built.stderr);
+          const archive = published.at(-1)!;
+          assert.ok(archive.includes(cross.archiveKey));
+          for (const asset of cross.assets.filter((a) => a.kind === "header")) {
+            await writeFile(join(directory, asset.name), asset.contents);
+          }
+          const driverPath = join(directory, "driver.c");
+          await writeFile(driverPath, source);
+          const plan = nativeToolchain.createBuildPlan({
+            buildConfiguration: "optimized",
+            compilerPath: cross.compilerPath,
+            environment: cross.toolchainEnvironment,
+            generatedSourcePath: driverPath,
+            prebuiltRuntimeArchivePath: archive,
+            runtimeDirectory: directory,
+            runtimeSourcePaths: [],
+            target: crossTarget,
+            workingDirectory: directory,
+          });
+          for (const request of plan.requests) {
+            const response = await host.run(request);
+            assert.equal(response.exitStatus, 0, response.stderr);
+          }
+          const image = await readFile(plan.executablePath);
+          assert.equal(image.readUInt16LE(18), 183);
+          const symbols = elfSymbols(image);
+          assert.ok(symbols.has("recorded") && symbols.has("memcmp"));
+          assert.equal(
+            symbols.get("memcmp"),
+            symbols.get("compiler_rt.memcmp"),
+          );
+          for (let j = 0; j < image.readUInt16LE(56); j++) {
+            const offset =
+              Number(image.readBigUInt64LE(32)) + j * image.readUInt16LE(54);
+            assert.ok(![2, 3].includes(image.readUInt32LE(offset)));
+          }
+        }
+        for (const name of [
+          "probe.h",
+          "probe.c",
+          "probe.ffi.d.ts",
+          "probe.ts",
+        ]) {
+          const old = await readFile(url(name), "utf8");
+          await writeFile(url(name), old + "\n");
+          await assert.rejects(run("enabled"), /generated runtime input/u);
+          assert.notEqual((await prepare()).archiveKey, prepared.archiveKey);
+          await writeFile(url(name), old);
+        }
+        const header = await readFile(url("probe.h"), "utf8");
+        afterStage = () => writeFile(url("probe.h"), header + "\n");
+        await assert.rejects(run("enabled"), /generated runtime input/u);
+        assert.equal(afterStage, undefined);
+        await writeFile(url("probe.h"), header);
+        const input = runtime.getRuntimeInput();
+        const [first, ...rest] = input.generatedInputs!;
+        assert.ok(first?.kind === "ffi-adapter");
+        for (const [asset, expected] of [
+          [input.assets[0]!, /duplicate runtime asset name/iu],
+          [
+            { kind: "header", name: "string.h", url: url("probe.h") },
+            /unregistered FFI target header/iu,
+          ],
+        ] as const) {
+          await assert.rejects(
+            prepareNativeRuntime(
+              host,
+              nativeToolchain,
+              target,
+              {
+                getRuntimeInput: () => ({
+                  ...input,
+                  assets: [...input.assets, asset],
+                }),
+              },
+              nativeBuildConfiguration,
+            ),
+            expected,
+          );
+        }
+        const reindexed: RuntimeInputProvider = {
+          getRuntimeInput: () => ({
+            ...input,
+            generatedInputs: [
+              { ...first, moduleIndex: 2, name: "internal_ffi_2.c" },
+              ...rest,
+            ],
+          }),
+        };
+        const changed = await prepareNativeRuntime(
+          host,
+          nativeToolchain,
+          target,
+          reindexed,
+          nativeBuildConfiguration,
+        );
+        assert.notEqual(changed.archiveKey, prepared.archiveKey);
+        await assert.rejects(
+          runNativeUnits(
+            {
+              prebuiltObjectPaths: [],
+              sources: [{ source, sourceName: "d.c" }],
+            },
+            "d.c",
+            host,
+            nativeToolchain,
+            "enabled",
+            prepared,
+            nativeBuildConfiguration,
+            undefined,
+            reindexed,
+          ),
+          /asset set|generated runtime input/u,
+        );
+        await writeFile(url("bytes.ffi.js"), "export {};");
+        await assert.rejects(prepare(), /virtual FFI identity/u);
+        await assert.rejects(run("enabled"), /virtual FFI identity/u);
+        await rm(url("bytes.ffi.js"));
+        await rm(url("probe.ffi.d.ts"));
+        await assert.rejects(prepare());
+        await assert.rejects(run("enabled"));
+      },
+    );
+  },
+);
+/* eslint-enable no-await-in-loop */

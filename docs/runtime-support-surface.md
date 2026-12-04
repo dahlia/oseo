@@ -22,12 +22,13 @@ boundary changes.
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in
 `packages/backend-c/src/index.ts`, `packages/backend-c/src/bounded-body.ts`,
-and `packages/backend-c/src/regexp-program.ts` that become part of generated
+`packages/backend-c/src/internal-ffi.ts`, and
+`packages/backend-c/src/regexp-program.ts` that become part of generated
 programs are also covered. These include ordinary, agent, outlined-body,
-fragment, private runtime entry, and launcher code and the C layout for
-compiled matcher data. The
-lowering and composition logic in those files stays under GPL. User-derived
-identifiers, values, and instructions follow the input terms, not MIT.
+fragment, private runtime entry, internal FFI adapter, and launcher code,
+as well as the C layout for compiled matcher data. The lowering and composition
+logic in those files stays under GPL. User-derived identifiers, values, and
+instructions follow the input terms, not MIT.
 
 The following files under `packages/runtime-c/native/` are MIT:
 

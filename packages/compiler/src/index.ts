@@ -181,7 +181,10 @@ export { buildMir } from "./mir-build.ts";
 export { printMir } from "./mir-print.ts";
 export type { CompilationResult } from "./module-compile.ts";
 export type { ModuleCompilationResult } from "./module-compile.ts";
-export { compileModuleGraph } from "./module-compile.ts";
+export {
+  compileModuleGraph,
+  compilePrivateFfiEntry,
+} from "./module-compile.ts";
 export type { ScriptModuleRequests } from "./module-compile.ts";
 export { compileSource } from "./compile.ts";
 export type { NativeArchitecture } from "./native.ts";
@@ -195,7 +198,11 @@ export type { NativeSourceFile } from "./native.ts";
 export type { NativeBackend } from "./native.ts";
 export type { RuntimeAsset } from "./native.ts";
 export type { GeneratedRuntimeInput } from "./native.ts";
-export type { PrivateRuntimeEntry } from "./native.ts";
+export type {
+  PrivateFfiAdapter,
+  PrivateFfiEntry,
+  PrivateRuntimeEntry,
+} from "./native.ts";
 export type { RuntimeArchiveAsset } from "./native.ts";
 export type { RuntimeArchiveKeyInput } from "./native.ts";
 export type { FileFingerprint } from "./native.ts";

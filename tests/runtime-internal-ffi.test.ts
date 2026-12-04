@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { elfSymbols } from "./helpers/elf-symbols.ts";
 import assert from "node:assert/strict";
 import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,6 +29,7 @@ import { cBackend, emitFfiAdapter } from "../packages/backend-c/src/index.ts";
 import {
   buildModuleGraph,
   compileModuleGraph,
+  compilePrivateFfiEntry,
   createFfiModuleLoader,
   describeTarget,
   ffiAdapterName,
@@ -45,6 +47,7 @@ import {
 import {
   babelModuleFrontend,
   createBabelFrontend,
+  inspectPrivateFfiEntry,
   parseFfiDeclaration,
 } from "../packages/parser-babel/src/index.ts";
 import { cRuntimeProvider } from "../packages/runtime-c/src/index.ts";
@@ -173,6 +176,54 @@ test("checks FFI trust again on a cached module", async () => {
   assert.match(sharedId.diagnostics[0]!.message, /trusted module/u);
   sources.set(ffi.canonicalId, sourceRecord(ffi.canonicalId, ""));
   assert.throws(() => createFfiModuleLoader(sources, [ffi]), /occupies/u);
+});
+
+test("private imports admit direct calls only", async () => {
+  const ffi = await registration("bytes", 0);
+  const inspect = async (body: string, alias = "b") => {
+    const source =
+      `import {compare as ${alias}} from "./bytes.ffi.js";\n` +
+      `export function f(arg){${body}}`;
+    const inspected = inspectPrivateFfiEntry({ source, sourceId: entry }, "f");
+    if (inspected.diagnostics.length) return inspected;
+    const graph = await buildModuleGraph(
+      babelModuleFrontend,
+      createFfiModuleLoader(new Map([[entry, sourceRecord(entry, source)]]), [
+        ffi,
+      ]),
+      fileModuleResolver,
+      entry,
+    );
+    if (!graph.graph) return { diagnostics: graph.diagnostics };
+    return compilePrivateFfiEntry(graph.graph, [ffi], inspected.calls);
+  };
+  for (const body of [
+    "return b;",
+    "return typeof b;",
+    "return {b};",
+    "b++;",
+    "b = arg;",
+    "({b} = arg);",
+    "return b.call(arg);",
+    "return new b();",
+    "return b`x`;",
+    "return (0,b)();",
+    "return b?.();",
+    "return b(...arg);",
+    "return arg(b);",
+    "return (b as any)();",
+  ]) {
+    // eslint-disable-next-line no-await-in-loop -- Each source is a named case.
+    const result = await inspect(body);
+    assert.ok(result.diagnostics.length, body);
+    assert.equal(result.diagnostics[0]?.sourceId, entry, body);
+    assert.equal(result.diagnostics[0]?.range.start.line, 2, body);
+  }
+  for (const alias of ["b", "setTimeout", "Function", "Infinity"]) {
+    // eslint-disable-next-line no-await-in-loop -- Each source is a named case.
+    const result = await inspect(`return (${alias})(arg,arg,0);`, alias);
+    assert.deepEqual(result.diagnostics, [], alias);
+  }
 });
 
 const program = `
@@ -394,34 +445,6 @@ test(
 );
 
 /** Read defined ELF64 symbols to identify the static memcmp provider. */
-function elfSymbols(image: Buffer): ReadonlyMap<string, bigint> {
-  const sections = Number(image.readBigUInt64LE(40));
-  const stride = image.readUInt16LE(58);
-  const symbols = new Map<string, bigint>();
-  for (let i = 0; i < image.readUInt16LE(60); i++) {
-    const section = sections + i * stride;
-    if (image.readUInt32LE(section + 4) !== 2) continue;
-    const strings = sections + image.readUInt32LE(section + 40) * stride;
-    const names = Number(image.readBigUInt64LE(strings + 24));
-    const offset = Number(image.readBigUInt64LE(section + 24));
-    const size = Number(image.readBigUInt64LE(section + 32));
-    const entrySize = Number(image.readBigUInt64LE(section + 56));
-    assert.ok(entrySize >= 24);
-    for (
-      let symbolOffset = offset;
-      symbolOffset < offset + size;
-      symbolOffset += entrySize
-    ) {
-      if (!image.readUInt16LE(symbolOffset + 6)) continue;
-      const name = names + image.readUInt32LE(symbolOffset);
-      symbols.set(
-        image.toString("utf8", name, image.indexOf(0, name)),
-        image.readBigUInt64LE(symbolOffset + 8),
-      );
-    }
-  }
-  return symbols;
-}
 
 test(
   "compiles the expected prototype and rejects incompatible target headers",

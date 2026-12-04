@@ -180,3 +180,79 @@ export function parseFfiDeclaration(input: SourceInput): FfiParseResult {
   }
   return { diagnostics: [], declaration: { header, bindings } };
 }
+
+/** Private module admission retains call syntax before frontend rewrites. */
+export function inspectPrivateFfiEntry(
+  input: SourceInput,
+  exportName: string,
+): {
+  readonly calls: ReadonlyMap<string, string>;
+  readonly diagnostics: readonly Diagnostic[];
+} {
+  const index = createSourceIndex(input.source);
+  const calls = new Map<string, string>();
+  const refuse = (offset: number) => ({
+    calls,
+    diagnostics: [
+      {
+        ...diagnosticAt(input, index, offset),
+        message: "Expected named FFI imports and one private entry function.",
+      },
+    ],
+  });
+  let file;
+  try {
+    file = parse(input.source, {
+      plugins: ["typescript"],
+      sourceType: "module",
+    });
+  } catch (error) {
+    const offset = node(error)?.pos;
+    return refuse(isNumber(offset) ? offset : 0);
+  }
+  let found = false;
+  for (const item of file.program.body) {
+    if (
+      item.type === "ImportDeclaration" &&
+      item.importKind !== "type" &&
+      item.specifiers.length > 0 &&
+      item.specifiers.every(
+        (s) => s.type === "ImportSpecifier" && s.importKind !== "type",
+      ) &&
+      !item.attributes?.length
+    )
+      continue;
+    if (
+      found ||
+      item.type !== "ExportNamedDeclaration" ||
+      item.declaration?.type !== "FunctionDeclaration" ||
+      item.declaration.id?.name !== exportName ||
+      item.declaration.async ||
+      item.declaration.generator
+    )
+      return refuse(item.start ?? 0);
+    found = true;
+    const pending = [node(item.declaration.body)!];
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      const callee = node(current.callee);
+      if (
+        current.type === "CallExpression" &&
+        callee?.type === "Identifier" &&
+        isString(callee.name) &&
+        !nodes(current.arguments).some((a) => a.type === "SpreadElement")
+      ) {
+        const { start, end } = bytes(index, current);
+        calls.set(`${start}:${end}`, callee.name);
+      }
+      for (const value of Object.values(current)) {
+        if (Array.isArray(value)) pending.push(...nodes(value));
+        else {
+          const child = node(value);
+          if (child?.type != null) pending.push(child);
+        }
+      }
+    }
+  }
+  return found ? { calls, diagnostics: [] } : refuse(0);
+}

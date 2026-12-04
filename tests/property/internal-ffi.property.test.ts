@@ -21,10 +21,21 @@ import test from "node:test";
 import fc from "fast-check";
 
 import { emitFfiAdapter } from "../../packages/backend-c/src/index.ts";
-import { parseFfiDeclaration } from "../../packages/parser-babel/src/index.ts";
-import type { FfiParameter } from "../../packages/compiler/src/index.ts";
+import {
+  babelModuleFrontend,
+  inspectPrivateFfiEntry,
+  parseFfiDeclaration,
+} from "../../packages/parser-babel/src/index.ts";
+import {
+  buildModuleGraph,
+  compilePrivateFfiEntry,
+  createFfiModuleLoader,
+  type FfiParameter,
+} from "../../packages/compiler/src/index.ts";
 
-const { assertProperty, propertySize } = await import(
+import { fileModuleResolver } from "../../packages/host/src/index.ts";
+
+const { assertAsyncProperty, assertProperty, propertySize } = await import(
   ["../../packages/testkit/tests/", "property-support.ts"].join("")
 );
 
@@ -110,6 +121,127 @@ test("FFI declarations retain scalar order and byte bounds", () => {
       seed: 0x6000b100,
       sizeLimit: `${maxLength} + 1 parameters`,
       timeLimitMilliseconds: 10_000,
+    },
+  );
+});
+
+test("private consumers resolve only lexical raw callees", async () => {
+  const entry = "file:///entry.ts";
+  const declaration = parseFfiDeclaration({
+    sourceId: "file:///bytes.ffi.d.ts",
+    source: [
+      "// @oseo-ffi-version 1",
+      '// @oseo-ffi-include "probe.h"',
+      "// @oseo-ffi result",
+      "// @oseo-ffi-abi () -> int",
+      "export function count(): number;",
+    ].join("\n"),
+  }).declaration!;
+  const module = {
+    declaration,
+    canonicalId: "file:///bytes.ffi.js",
+    moduleIndex: 1,
+    abiVersion: "v1",
+    sourceHash: "test",
+    trustedImporters: new Set([entry]),
+  };
+  const forms = [
+    "direct",
+    "shadow",
+    "value",
+    "attributes",
+    "comma",
+    "optional",
+    "tag",
+    "spread",
+    "typeof",
+    "short",
+  ] as const;
+  await assertAsyncProperty(
+    "private FFI consumer binding identity",
+    fc.asyncProperty(
+      fc.integer({ min: 0, max: 7 }),
+      fc.constantFrom(...forms),
+      fc.boolean(),
+      async (suffix, form, normalized) => {
+        const alias = "call" + suffix;
+        const ref = normalized ? "./sub/../bytes.ffi.js" : "./bytes.ffi.js";
+        const attribute = form === "attributes" ? ' with {type:"json"}' : "";
+        const body = {
+          direct: `return (${alias})();`,
+          shadow: `{ const ${alias}=1; return ${alias}; }`,
+          value: `return {${alias}};`,
+          attributes: `return ${alias}();`,
+          comma: `return (0,${alias})();`,
+          optional: `return ${alias}?.();`,
+          tag: `return ${alias}\`test\`;`,
+          spread: `return ${alias}(...x);`,
+          typeof: `return typeof ${alias};`,
+          short: `return ${alias}.call(null);`,
+        }[form];
+        const source =
+          `import {count as ${alias}} from "${ref}"${attribute};\n` +
+          `export function f(x){${body}}`;
+        const inspected = inspectPrivateFfiEntry(
+          { source, sourceId: entry },
+          "f",
+        );
+        if (form === "attributes") {
+          assert.equal(inspected.diagnostics[0]?.sourceId, entry);
+          return;
+        }
+        assert.deepEqual(inspected.diagnostics, []);
+        const graph = await buildModuleGraph(
+          babelModuleFrontend,
+          createFfiModuleLoader(
+            new Map([
+              [
+                entry,
+                {
+                  diagnostics: [],
+                  source: {
+                    sourceId: entry,
+                    source,
+                    sourceHash: "fixture",
+                  },
+                },
+              ],
+            ]),
+            [module],
+          ),
+          fileModuleResolver,
+          entry,
+        );
+        assert.deepEqual(graph.diagnostics, []);
+        const compiled = compilePrivateFfiEntry(
+          graph.graph!,
+          [module],
+          inspected.calls,
+        );
+        if (form !== "direct" && form !== "shadow") {
+          assert.equal(compiled.diagnostics[0]?.sourceId, entry, source);
+          assert.equal(compiled.diagnostics[0]?.range.start.line, 2);
+          return;
+        }
+        assert.deepEqual(compiled.diagnostics, []);
+        const targets = compiled.mir!.functions.flatMap((f) =>
+          f.blocks.flatMap((b) =>
+            b.operations.flatMap((op) =>
+              op.target?.kind === "internal-ffi" ? [op] : [],
+            ),
+          ),
+        );
+        assert.equal(targets.length, form === "direct" ? 1 : 0);
+        assert.ok(targets.every((op) => op.tail !== true));
+      },
+    ),
+    {
+      domain: "private FFI consumer binding identity",
+      numRuns: 40,
+      seed: 0x6000b101,
+      profile: "internal-ffi-v1",
+      sizeLimit: "one private import",
+      timeLimitMilliseconds: 10000,
     },
   );
 });

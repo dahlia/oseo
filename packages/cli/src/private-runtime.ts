@@ -16,16 +16,33 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { emitPrivateRuntimeEntry } from "@oseo/backend-c";
+import { emitFfiAdapter, emitPrivateRuntimeEntry } from "@oseo/backend-c";
 import type {
   CompilerHost,
   GeneratedRuntimeInput,
   PrivateRuntimeEntry,
+  PrivateFfiEntry,
+  MirProgram,
+  Diagnostic,
+  RegisteredFfiModule,
+  PrivateFfiAdapter,
   RuntimeInput,
   SourceFrontend,
   TargetName,
 } from "@oseo/compiler";
-import { compileSource } from "@oseo/compiler";
+import {
+  buildModuleGraph,
+  compilePrivateFfiEntry,
+  compileSource,
+  createFfiModuleLoader,
+  ffiAdapterName,
+} from "@oseo/compiler";
+import { fileModuleResolver } from "@oseo/host";
+import {
+  babelModuleFrontend,
+  inspectPrivateFfiEntry,
+  parseFfiDeclaration,
+} from "@oseo/parser-babel";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -73,8 +90,10 @@ export interface GeneratedRuntimeAsset extends GeneratedAssetDescriptor {
 /** A generator refusal reported against the generator input. */
 export class GeneratedRuntimeInputError extends Error {
   readonly location: string;
-  constructor(location: string, reason: string) {
+  readonly diagnostic?: Diagnostic;
+  constructor(location: string, reason: string, diagnostic?: Diagnostic) {
     super(reason);
+    if (diagnostic) this.diagnostic = diagnostic;
     this.name = "GeneratedRuntimeInputError";
     this.location = location;
   }
@@ -106,12 +125,29 @@ export function sameGeneratedInput(
   left: GeneratedRuntimeInput,
   right: GeneratedRuntimeInput,
 ): boolean {
+  if (
+    left.name !== right.name ||
+    left.url.href !== right.url.href ||
+    left.kind !== right.kind
+  )
+    return false;
+  if (left.kind === "ffi-adapter" && right.kind === "ffi-adapter") {
+    return (
+      left.moduleIndex === right.moduleIndex &&
+      left.header === right.header &&
+      left.logicalHeader === right.logicalHeader &&
+      left.provider === right.provider &&
+      left.trustedEntries.length === right.trustedEntries.length &&
+      left.trustedEntries.every(
+        (id, index) => id === right.trustedEntries[index],
+      )
+    );
+  }
   return (
-    left.kind === right.kind &&
-    left.name === right.name &&
-    left.exportName === right.exportName &&
+    left.kind !== "ffi-adapter" &&
+    right.kind !== "ffi-adapter" &&
     left.symbol === right.symbol &&
-    left.url.href === right.url.href
+    left.exportName === right.exportName
   );
 }
 
@@ -191,6 +227,19 @@ export function generatePrivateRuntimeEntry(
         `'${entry.exportName}'.`,
     );
   }
+  return emitCheckedPrivateEntry(entry, mir, inputDigest);
+}
+
+/** Keep private units independent of user dispatch and global storage. */
+export function emitCheckedPrivateEntry(
+  entry: PrivateRuntimeEntry | PrivateFfiEntry,
+  mir: MirProgram,
+  inputDigest: string,
+  allowedAdapters: ReadonlySet<string> = new Set(),
+): string {
+  const refuse = (reason: string): never => {
+    throw new GeneratedRuntimeInputError(entry.url.href, reason);
+  };
   const [fn, ...nested] = mir.functions;
   if (fn == null || nested.length > 0) {
     refuse("A private runtime entry cannot create functions.");
@@ -220,7 +269,12 @@ export function generatePrivateRuntimeEntry(
     block.operations.some(
       (operation) =>
         (operation.bindingId != null && !owned.has(operation.bindingId)) ||
-        (operation.target != null && operation.target.kind !== "dynamic"),
+        (operation.target != null &&
+          operation.target.kind !== "dynamic" &&
+          !(
+            operation.target.kind === "internal-ffi" &&
+            allowedAdapters.has(operation.target.adapter)
+          )),
     ),
   );
   if (escapes) {
@@ -246,6 +300,7 @@ export function generatePrivateRuntimeEntry(
 export async function readGeneratedInput(
   host: CompilerHost,
   location: string,
+  stable = false,
 ): Promise<{ readonly inputDigest: string; readonly source: string }> {
   const url = new URL(location);
   if (url.protocol !== "file:") {
@@ -263,8 +318,25 @@ export async function readGeneratedInput(
   let source: string;
   let size: number | undefined;
   try {
+    const path = fileURLToPath(url);
+    const before = stable ? await host.describeFile(path) : undefined;
     source = await host.readTextFile(url);
-    size = (await host.describeFile(fileURLToPath(url)))?.size;
+    const after = await host.describeFile(path);
+    if (
+      stable &&
+      (!before ||
+        !after ||
+        before.device !== after.device ||
+        before.inode !== after.inode ||
+        before.size !== after.size ||
+        before.realPath !== after.realPath ||
+        before.modifiedAtMilliseconds !== after.modifiedAtMilliseconds ||
+        before.changedAtMilliseconds !== after.changedAtMilliseconds ||
+        source.includes("\uFFFD"))
+    ) {
+      throw new Error("Unstable or malformed input.");
+    }
+    size = after?.size;
   } catch {
     throw new GeneratedRuntimeInputError(
       location,
@@ -280,55 +352,265 @@ export async function readGeneratedInput(
   return { inputDigest: await sha256Hex(`${size}\n${source}`), source };
 }
 
-/**
- * Read and generate every generated input of a runtime, in registration
- * order. Each input is read once; the generated text, its input digest,
- * and the archive key a caller derives all come from that one read.
- */
+/** Capture nested importer lists along with all generated input URLs. */
+export function snapshotGeneratedInput(
+  input: GeneratedRuntimeInput,
+): GeneratedRuntimeInput {
+  const url = new URL(input.url.href);
+  if (input.kind === "ffi-adapter") {
+    return Object.freeze({
+      ...input,
+      url,
+      trustedEntries: Object.freeze([...input.trustedEntries]),
+    });
+  }
+  return Object.freeze({ ...input, url });
+}
+
+/** Canonical virtual sibling of a registered declaration. */
+export function ffiVirtualId(input: PrivateFfiAdapter): string {
+  if (!input.url.href.endsWith(".ffi.d.ts")) {
+    throw new GeneratedRuntimeInputError(
+      input.url.href,
+      "Invalid FFI declaration URL.",
+    );
+  }
+  return input.url.href.slice(0, -5) + ".js";
+}
+
+function refuseDiagnostic(diagnostic: Diagnostic): never {
+  const { line, column } = diagnostic.range.start;
+  throw new GeneratedRuntimeInputError(
+    diagnostic.sourceId,
+    `${line}:${column}: ${diagnostic.message}`,
+    diagnostic,
+  );
+}
+
+async function generatePrivateModule(
+  entry: PrivateFfiEntry,
+  source: string,
+  digest: string,
+  modules: readonly RegisteredFfiModule[],
+): Promise<string> {
+  const sourceId = entry.url.href;
+  const admission = inspectPrivateFfiEntry(
+    { source, sourceId },
+    entry.exportName,
+  );
+  if (admission.diagnostics[0]) refuseDiagnostic(admission.diagnostics[0]);
+  const record = {
+    diagnostics: [],
+    source: { source, sourceId, sourceHash: digest },
+  };
+  const loader = createFfiModuleLoader(new Map([[sourceId, record]]), modules);
+  const loaded = await buildModuleGraph(
+    babelModuleFrontend,
+    loader,
+    fileModuleResolver,
+    sourceId,
+  );
+  if (!loaded.graph) return refuseDiagnostic(loaded.diagnostics[0]!);
+  const compiled = compilePrivateFfiEntry(
+    loaded.graph,
+    modules,
+    admission.calls,
+  );
+  if (!compiled.mir) return refuseDiagnostic(compiled.diagnostics[0]!);
+  const adapters = new Set(
+    modules
+      .filter((m) => m.trustedImporters.has(sourceId))
+      .flatMap((m) =>
+        m.declaration.bindings.map((_, i) =>
+          ffiAdapterName(m.abiVersion, m.moduleIndex, i),
+        ),
+      ),
+  );
+  return emitCheckedPrivateEntry(entry, compiled.mir, digest, adapters);
+}
+
+/** Compile all generated members against a single closed registration. */
 export async function generateRuntimeAssets(
   host: CompilerHost,
   frontend: SourceFrontend,
-  inputs: readonly GeneratedRuntimeInput[],
+  runtime: RuntimeInput,
   target: TargetName,
+  bundledDigests: ReadonlyMap<string, string>,
 ): Promise<readonly GeneratedRuntimeAsset[]> {
+  const inputs = runtime.generatedInputs ?? [];
   const compiler = compilerHostName();
-  const generated: GeneratedRuntimeAsset[] = [];
+  const modules = new Map<GeneratedRuntimeInput, RegisteredFfiModule>();
+  const names = new Set(runtime.assets.map((a) => a.name.toLowerCase()));
+  if (
+    inputs.some((i) => i.kind !== "private-entry") &&
+    names.size !== runtime.assets.length
+  ) {
+    throw new GeneratedRuntimeInputError(
+      inputs[0]!.url.href,
+      "Duplicate runtime asset name.",
+    );
+  }
   const symbols = new Set<string>();
-  for (const descriptor of describeGeneratedInputs(inputs)) {
-    const { input } = descriptor;
-    // Two archive members exporting one symbol would let the linker pick
-    // either body, so a repeated symbol is refused before any read.
-    if (symbols.has(input.symbol)) {
-      throw new GeneratedRuntimeInputError(
-        descriptor.location,
-        `The private runtime entry symbol ${input.symbol} is registered twice.`,
+  const entries = new Set(
+    inputs
+      .filter((i) => i.kind === "private-ffi-entry")
+      .map((input) => input.url.href),
+  );
+  for (const input of inputs) {
+    const location = input.url.href;
+    const fail = (reason: string): never => {
+      throw new GeneratedRuntimeInputError(location, reason);
+    };
+    if (
+      !/^[A-Za-z0-9_][A-Za-z0-9_-]*\.c$/u.test(input.name) ||
+      names.has(input.name.toLowerCase())
+    )
+      fail("Invalid or duplicate generated asset name.");
+    names.add(input.name.toLowerCase());
+    if (input.kind !== "ffi-adapter") {
+      if (symbols.has(input.symbol))
+        fail(
+          `The private runtime entry symbol ${input.symbol} ` +
+            "is registered twice.",
+        );
+      symbols.add(input.symbol);
+      if (!privateEntrySymbol.test(input.symbol))
+        fail("Invalid private entry symbol.");
+    }
+  }
+  const records = await Promise.all(
+    inputs.map(async (input) => {
+      const { source, inputDigest } = await readGeneratedInput(
+        host,
+        input.url.href,
+        input.kind !== "private-entry",
+      );
+      return { input, source, inputDigest };
+    }),
+  );
+  for (const { input, source, inputDigest } of records) {
+    if (input.kind !== "ffi-adapter") continue;
+    const location = input.url.href;
+    const fail = (reason: string): never => {
+      throw new GeneratedRuntimeInputError(location, reason);
+    };
+    const canonicalId = ffiVirtualId(input);
+    if (
+      !host.describeFile ||
+      // eslint-disable-next-line no-await-in-loop -- Check in order.
+      (await host.describeFile(fileURLToPath(canonicalId)))
+    ) {
+      fail(
+        "A real module occupies the virtual FFI identity or cannot be checked.",
       );
     }
-    symbols.add(input.symbol);
-    // eslint-disable-next-line no-await-in-loop -- Inputs settle in order.
-    const { inputDigest, source } = await readGeneratedInput(
-      host,
-      descriptor.location,
-    );
-    const contents = generatePrivateRuntimeEntry(
-      frontend,
-      input,
-      source,
-      inputDigest,
-    );
-    generated.push({
-      ...descriptor,
-      contents,
-      provenance: {
-        compiler,
-        // eslint-disable-next-line no-await-in-loop -- Inputs settle in order.
-        digest: await sha256Hex(contents),
-        generator: privateRuntimeEntryGenerator,
-        inputDigest,
-        inputLocation: descriptor.location,
-        target,
-      },
+    if (
+      !Number.isSafeInteger(input.moduleIndex) ||
+      input.moduleIndex < 0 ||
+      input.name !== `internal_ffi_${input.moduleIndex}.c` ||
+      !input.trustedEntries.every((id) => entries.has(id))
+    ) {
+      fail("Invalid private FFI registration.");
+    }
+    const parsed = parseFfiDeclaration({ sourceId: location, source });
+    if (!parsed.declaration) return refuseDiagnostic(parsed.diagnostics[0]!);
+    const system = input.provider == null;
+    if (
+      parsed.declaration.header !== input.logicalHeader ||
+      !/^[A-Za-z0-9_]+\.h$/u.test(input.header) ||
+      (system &&
+        (input.header !== "string.h" ||
+          parsed.declaration.bindings.some((b) => b.symbol !== "memcmp"))) ||
+      (system &&
+        runtime.assets.some((a) => a.name.toLowerCase() === "string.h")) ||
+      (!system &&
+        (input.header === "string.h" ||
+          !runtime.assets.some(
+            (a) => a.kind === "header" && a.name === input.header,
+          ) ||
+          !runtime.assets.some(
+            (a) => a.kind === "source" && a.name === input.provider,
+          )))
+    ) {
+      fail("Unregistered FFI target header or provider.");
+    }
+    modules.set(input, {
+      declaration: parsed.declaration,
+      canonicalId,
+      moduleIndex: input.moduleIndex,
+      abiVersion: runtime.abiVersion,
+      trustedImporters: new Set(input.trustedEntries),
+      sourceHash: inputDigest,
     });
   }
-  return generated;
+  const registered = [...modules.values()];
+  if (registered.length) {
+    try {
+      createFfiModuleLoader(new Map(), registered);
+    } catch (error) {
+      throw new GeneratedRuntimeInputError(
+        registered[0]!.canonicalId,
+        error instanceof Error ? error.message : "Invalid FFI registration.",
+      );
+    }
+  }
+  return await Promise.all(
+    records.map(async ({ input, inputDigest, source }) => {
+      let contents: string;
+      const generator =
+        input.kind === "private-entry"
+          ? privateRuntimeEntryGenerator
+          : "oseo-private-ffi/1";
+      if (input.kind === "ffi-adapter") {
+        const mapping = [
+          input.moduleIndex,
+          input.logicalHeader,
+          input.header,
+          input.provider,
+          input.trustedEntries,
+          bundledDigests.get(input.header),
+          input.provider == null ? null : bundledDigests.get(input.provider),
+        ];
+        const digest = await sha256Hex(JSON.stringify([mapping, inputDigest]));
+        const emitted = emitFfiAdapter(
+          modules.get(input)!,
+          new Map([[input.logicalHeader, input.header]]),
+        );
+        contents = [
+          `/* ${generator}; input sha256 ${digest} */`,
+          emitted.source,
+        ].join("\n");
+      } else if (input.kind === "private-ffi-entry") {
+        contents = await generatePrivateModule(
+          input,
+          source,
+          inputDigest,
+          registered,
+        );
+        contents = `/* ${generator} */\n${contents}`;
+      } else {
+        contents = generatePrivateRuntimeEntry(
+          frontend,
+          input,
+          source,
+          inputDigest,
+        );
+      }
+      return {
+        input,
+        kind: "source",
+        location: input.url.href,
+        name: input.name,
+        contents,
+        provenance: {
+          compiler,
+          digest: await sha256Hex(contents),
+          generator,
+          inputDigest,
+          inputLocation: input.url.href,
+          target,
+        },
+      } satisfies GeneratedRuntimeAsset;
+    }),
+  );
 }

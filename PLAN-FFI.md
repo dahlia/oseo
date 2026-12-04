@@ -6,8 +6,12 @@ Status
 
 The internal FFI pilot reads registered declarations and generates C adapters.
 Its archive fixture exercises the target header, the selected provider, and
-calls from a trusted module. CLI snapshot integration is planned after the
-[private runtime build work](./PLAN-RUNTIME-MIGRATION.md).
+calls from a trusted module. A composing runtime can register a private
+consumer and its declaration files before CLI archive preparation. The
+private compiler resolves each named import to its registered binding.
+It emits a direct call for an ordinary identifier callee and rejects other
+uses of the binding. The [private runtime archive](./PLAN-RUNTIME-MIGRATION.md)
+holds both the entry module and its adapters.
 
 The goal is to move as much runtime behavior as
 practical into Oseo's compiled TypeScript subset. Generated adapters let

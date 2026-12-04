@@ -118,6 +118,8 @@ import {
   generateRuntimeAssets,
   readGeneratedInput,
   sameGeneratedInput,
+  snapshotGeneratedInput,
+  ffiVirtualId,
   sha256Hex,
 } from "./private-runtime.ts";
 import type {
@@ -447,6 +449,11 @@ function guardPrivateRuntimeEntries(
   // An entry whose URL names no local path, such as a file URL with a
   // remote host, cannot be identified; it stays undefined here, which makes
   // every file import refused, and generation reports the entry itself.
+  const virtualIds = new Set(
+    registered.flatMap((input) =>
+      input.kind === "ffi-adapter" ? [ffiVirtualId(input)] : [],
+    ),
+  );
   const privatePaths = registered.map((input) => {
     try {
       return input.url.protocol === "file:"
@@ -475,6 +482,13 @@ function guardPrivateRuntimeEntries(
   );
   return {
     async load(canonicalId, referrer) {
+      if (virtualIds.has(canonicalId)) {
+        return privateEntryRefusal(
+          canonicalId,
+          referrer,
+          "A private FFI binding cannot be imported by a user module.",
+        );
+      }
       let path: string | undefined;
       try {
         const url = new URL(canonicalId);
@@ -534,9 +548,7 @@ function snapshotRuntimeInput(runtime: RuntimeInput): RuntimeInput {
         ? undefined
         : {
             generatedInputs: Object.freeze(
-              generatedInputs.map((input) =>
-                Object.freeze({ ...input, url: new URL(input.url.href) }),
-              ),
+              generatedInputs.map(snapshotGeneratedInput),
             ),
           },
     ),
@@ -963,6 +975,8 @@ export interface PreparedRuntimeAsset {
   readonly contents: string;
   /** Present on a unit generated from a registered generated input. */
   readonly generated?: GeneratedRuntimeProvenance;
+  /** Original digest of a bundled FFI provider or header. */
+  readonly ffiInputDigest?: string;
   readonly kind: RuntimeAsset["kind"];
   readonly location: string;
   readonly name: string;
@@ -1189,23 +1203,59 @@ async function requirePreparedGeneratedInputs(
   prepared: PreparedNativeRuntime,
   host: CompilerHost,
 ): Promise<void> {
+  for (const input of prepared.generatedInputs ?? []) {
+    if (
+      input.kind === "ffi-adapter" &&
+      (!host.describeFile ||
+        // eslint-disable-next-line no-await-in-loop -- Check in order.
+        (await host.describeFile(fileURLToPath(ffiVirtualId(input)))))
+    ) {
+      throw new PreparedNativeRuntimeMismatchError("virtual FFI identity");
+    }
+  }
   for (const asset of prepared.assets) {
-    const provenance = asset.generated;
-    if (provenance == null) continue;
-    let inputDigest: string;
+    const expected = asset.generated?.inputDigest ?? asset.ffiInputDigest;
+    if (expected == null) continue;
+    let observed: string;
     try {
       // eslint-disable-next-line no-await-in-loop -- Checks settle in order.
-      ({ inputDigest } = await readGeneratedInput(
+      ({ inputDigest: observed } = await readGeneratedInput(
         host,
-        provenance.inputLocation,
+        asset.location,
+        asset.ffiInputDigest != null ||
+          asset.generated?.generator === "oseo-private-ffi/1",
       ));
     } catch {
       throw new PreparedNativeRuntimeMismatchError("generated runtime input");
     }
-    if (inputDigest !== provenance.inputDigest) {
+    if (observed !== expected) {
       throw new PreparedNativeRuntimeMismatchError("generated runtime input");
     }
   }
+}
+
+/** Capture bundled FFI files once for both archive identity and staging. */
+async function captureFfiFiles(host: CompilerHost, runtime: RuntimeInput) {
+  const names = new Set(
+    runtime.generatedInputs?.flatMap((input) =>
+      input.kind === "ffi-adapter" && input.provider != null
+        ? [input.header, input.provider]
+        : [],
+    ),
+  );
+  return new Map(
+    await Promise.all(
+      runtime.assets
+        .filter((a) => names.has(a.name))
+        .map(
+          async (asset) =>
+            [
+              asset.name,
+              await readGeneratedInput(host, asset.url.href, true),
+            ] as const,
+        ),
+    ),
+  );
 }
 
 /**
@@ -1272,7 +1322,7 @@ export async function prepareNativeRuntime(
   }
   const toolchainEnvironment = snapshotEnvironment(captured);
   const preparedTarget = snapshotTarget(target);
-  const runtime = runtimeProvider.getRuntimeInput();
+  const runtime = snapshotRuntimeInput(runtimeProvider.getRuntimeInput());
   // The ABI version and each asset's location, name, and kind are taken
   // before any read starts, so the key and the record this returns describe
   // the same runtime even if the provider changes while a read is pending.
@@ -1287,18 +1337,27 @@ export async function prepareNativeRuntime(
     name: asset.name,
   }));
   // Generated inputs are copied at the same point, URLs included.
-  const generatedInputs = Object.freeze(
-    (runtime.generatedInputs ?? []).map((input) =>
-      Object.freeze({ ...input, url: new URL(input.url.href) }),
-    ),
-  );
+  const generatedInputs = runtime.generatedInputs ?? [];
+  const bundled = await captureFfiFiles(host, runtime);
   const registeredAssets: readonly PreparedRuntimeAsset[] = await Promise.all(
-    descriptors.map(async (descriptor) => ({
-      contents: await host.readTextFile(new URL(descriptor.location)),
-      kind: descriptor.kind,
-      location: descriptor.location,
-      name: descriptor.name,
-    })),
+    descriptors.map(async (descriptor) => {
+      const file = bundled.get(descriptor.name);
+      if (file != null) {
+        return {
+          kind: descriptor.kind,
+          location: descriptor.location,
+          name: descriptor.name,
+          contents: file.source,
+          ffiInputDigest: file.inputDigest,
+        };
+      }
+      return {
+        kind: descriptor.kind,
+        location: descriptor.location,
+        name: descriptor.name,
+        contents: await host.readTextFile(new URL(descriptor.location)),
+      };
+    }),
   );
   // Generation needs no archive: it reads only the generated inputs and
   // runs the compiler in this process. The units it returns are the same
@@ -1307,8 +1366,9 @@ export async function prepareNativeRuntime(
   const generatedAssets = await generateRuntimeAssets(
     host,
     defaultComponents.frontend,
-    generatedInputs,
+    runtime,
     preparedTarget.name,
+    new Map([...bundled].map(([name, f]) => [name, f.inputDigest])),
   );
   const assets: readonly PreparedRuntimeAsset[] = [
     ...registeredAssets,
@@ -1659,6 +1719,7 @@ async function executeNativeWorkflow(
   // one; otherwise they are generated here, from one read of each input,
   // before any key is derived or any runtime source is staged.
   let generatedAssets: readonly StagedRuntimeAsset[] = [];
+  let bundled: Awaited<ReturnType<typeof captureFfiFiles>> | undefined;
   if (prepared != null) {
     generatedAssets = prepared.assets
       .slice(runtime.assets.length)
@@ -1668,12 +1729,14 @@ async function executeNativeWorkflow(
       }));
   } else if (generatedDescriptors.length > 0) {
     try {
+      bundled = await captureFfiFiles(host, runtime);
       generatedAssets = (
         await generateRuntimeAssets(
           host,
           defaultComponents.frontend,
-          generatedDescriptors.map((descriptor) => descriptor.input),
+          runtime,
           target.name,
+          new Map([...bundled].map(([name, f]) => [name, f.inputDigest])),
         )
       ).map((asset) => ({
         asset: { kind: asset.kind, name: asset.name },
@@ -1681,6 +1744,7 @@ async function executeNativeWorkflow(
       }));
     } catch (error) {
       if (!(error instanceof GeneratedRuntimeInputError)) throw error;
+      if (error.diagnostic) return diagnosticResult(error.diagnostic);
       return diagnosticResult(
         hostDiagnostic(
           error.location,
@@ -1706,8 +1770,10 @@ async function executeNativeWorkflow(
     if (preparedAssets == null) {
       loadedAssets = [];
       for (const asset of runtime.assets) {
-        // eslint-disable-next-line no-await-in-loop -- Reads settle in order.
-        const contents = await host.readTextFile(asset.url);
+        const contents =
+          bundled?.get(asset.name)?.source ??
+          // eslint-disable-next-line no-await-in-loop -- Reads settle in order.
+          (await host.readTextFile(asset.url));
         loadedAssets.push({ asset, contents });
       }
     } else {
@@ -1782,7 +1848,8 @@ async function executeNativeWorkflow(
     } else {
       for (const [index, asset] of runtime.assets.entries()) {
         const destination = join(directory, asset.name);
-        const held = prepared?.assets[index]?.contents;
+        const held =
+          prepared?.assets[index]?.contents ?? bundled?.get(asset.name)?.source;
         const contents =
           held ??
           // eslint-disable-next-line no-await-in-loop -- Reads are ordered.
@@ -2057,6 +2124,34 @@ export async function executeCliInvocation(
       : undefined;
   if (selected != null && "diagnostic" in selected) {
     return diagnosticResult(selected.diagnostic);
+  }
+  if (runtimeInput.generatedInputs?.some((i) => i.kind !== "private-entry")) {
+    const guard = guardPrivateRuntimeEntries(
+      host,
+      {
+        async load() {
+          return { diagnostics: [] };
+        },
+      },
+      runtimeInput,
+    );
+    const checkInput = async (path: string) => {
+      try {
+        const id =
+          host.canonicalizeFile == null
+            ? new URL(path).href
+            : await host.canonicalizeFile(path);
+        return (await guard.load(id)).diagnostics[0];
+      } catch {
+        return hostDiagnostic(path, "The input could not be identified.");
+      }
+    };
+    const entryError = await checkInput(invocation.sourceId);
+    if (entryError) return diagnosticResult(entryError);
+    if (invocation.script != null) {
+      const scriptError = await checkInput(invocation.script);
+      if (scriptError) return diagnosticResult(scriptError);
+    }
   }
   let publication: NativeWorkflowOptions["publication"];
   if (parsed.value.command === "build" && parsed.value.mode === "execute") {

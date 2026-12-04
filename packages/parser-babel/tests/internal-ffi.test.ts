@@ -18,7 +18,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseFfiDeclaration } from "../src/index.ts";
+import { inspectPrivateFfiEntry, parseFfiDeclaration } from "../src/index.ts";
 
 const signature = "(bytes[n], size_t) -> int";
 const prototype = "export function check(a: ArrayBuffer, n: number): number;";
@@ -71,5 +71,23 @@ test("rejects incomplete directives and unsupported declaration shapes", () => {
     const parsed = parse(source.replace(original, invalid));
     assert.equal(parsed.declaration, undefined, invalid);
     assert.ok(parsed.diagnostics[0]!.range.start.line >= 1, invalid);
+  }
+});
+
+test("private FFI admission preserves original call and export forms", () => {
+  const sourceId = "file:///entry.ts";
+  const inspect = (text: string) =>
+    inspectPrivateFfiEntry({ source: text, sourceId }, "f");
+  const prefix = 'import {compare as b} from "./bytes.ffi.js"; ';
+  const accepted = inspect(prefix + "export function f(a) { return (b)(a); }");
+  assert.deepEqual(accepted.diagnostics, []);
+  assert.deepEqual([...accepted.calls.values()], ["b"]);
+  for (const text of [
+    'import type {X} from "./bytes.ffi.js"; export function f() {}',
+    'import * as b from "./bytes.ffi.js"; export function f() {}',
+    prefix + "function f() {} export { f };",
+    prefix + "export function f() {} export {};",
+  ]) {
+    assert.equal(inspect(text).diagnostics[0]?.sourceId, "file:///entry.ts");
   }
 });

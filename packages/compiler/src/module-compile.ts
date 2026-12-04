@@ -33,6 +33,7 @@ import {
   sourceDiagnostic,
   type SyntaxStatementItem,
 } from "./hir-build.ts";
+import { ffiAdapterName, type RegisteredFfiModule } from "./internal-ffi.ts";
 import type { CompilerOptions, MirProgram } from "./mir.ts";
 import { buildMir } from "./mir-build.ts";
 import {
@@ -1226,4 +1227,75 @@ export function buildScriptGraphHir(
       ],
     },
   };
+}
+
+/** Lower the single entry of an authorized, closed private module graph. */
+export function compilePrivateFfiEntry(
+  graph: ModuleGraph,
+  modules: readonly RegisteredFfiModule[],
+  sites: ReadonlyMap<string, string>,
+): CompilationResult {
+  const result = linkModuleGraph(graph);
+  if (result.graph == null) return { diagnostics: result.diagnostics };
+  const linked = result.graph;
+  const node = graph.modules.find((m) => m.canonicalId === graph.entryId);
+  if (node == null || node.moduleKind === "builtin") {
+    throw new Error("Missing private FFI entry module.");
+  }
+  const entry = linked.modules.find((m) => m.canonicalId === graph.entryId)!;
+  const bindings = new Map<string, Binding>();
+  const adapters = new Map<number, string>();
+  for (const imported of entry.imports) {
+    const cell = linked.cells.find((c) => c.id === imported.cellId);
+    const origin = modules.find((m) => m.canonicalId === cell?.moduleId);
+    const index = origin?.declaration.bindings.findIndex(
+      (b) => b.name === cell?.localName,
+    );
+    if (
+      cell == null ||
+      origin == null ||
+      index == null ||
+      index < 0 ||
+      !origin.trustedImporters.has(graph.entryId)
+    ) {
+      return {
+        diagnostics: [
+          sourceDiagnostic(
+            graph.entryId,
+            node.syntax,
+            "Unregistered private FFI import.",
+          ),
+        ],
+      };
+    }
+    bindings.set(imported.localName, {
+      id: cell.id,
+      name: imported.localName,
+      importedBinding: true,
+      mutable: false,
+    });
+    adapters.set(
+      cell.id,
+      ffiAdapterName(origin.abiVersion, origin.moduleIndex, index),
+    );
+  }
+  const resolved = buildSeededHir(
+    {
+      kind: "program",
+      body: node.syntax.body,
+      range: node.syntax.range,
+      sourceId: graph.entryId,
+      strict: true,
+    },
+    {
+      bindings,
+      nextBindingId: linked.cells.length,
+      moduleBody: true,
+      privateFfi: { adapters, sites, location: node.syntax },
+    },
+  );
+  if (!resolved.program || resolved.diagnostics.length) {
+    return { diagnostics: resolved.diagnostics };
+  }
+  return { diagnostics: [], mir: buildMir(resolved.program) };
 }

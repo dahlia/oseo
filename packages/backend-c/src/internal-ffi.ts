@@ -2,6 +2,10 @@
  * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
  * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
  *
+ * The fixed C templates incorporated into compiled programs are under
+ * the MIT license. The GPL notice covers the surrounding code. See
+ * docs/runtime-support-surface.md for the licensing boundary.
+ *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 3 of the License, or
@@ -16,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { emittedCNotice } from "./emitted-c.ts";
 import {
   ffiAdapterName,
   type FfiBinding,
@@ -153,6 +158,7 @@ export function emitFfiAdapter(
   return {
     name: `internal_ffi_${module.moduleIndex}.c`,
     source: [
+      emittedCNotice,
       '#include "runtime_internal.h"',
       "#include <limits.h>",
       "#include <math.h>",

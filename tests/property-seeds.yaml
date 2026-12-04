@@ -694,6 +694,7 @@ families:
     owner: tests/property/preview-process.property.test.ts
     start: 0x6000b000
     end: 0x6000b0ff
+  # 0x6000b100: descriptors; 0x6000b101: private consumer resolution.
   - family: internal-ffi
     owner: tests/property/internal-ffi.property.test.ts
     start: 0x6000b100
