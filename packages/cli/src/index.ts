@@ -443,7 +443,7 @@ function guardPrivateRuntimeEntries(
   host: CompilerHost,
   loader: ModuleLoader,
   runtime: RuntimeInput,
-  suppliedSource = false,
+  primary?: { readonly path: string; readonly supplied: boolean },
 ): ModuleLoader {
   const registered = runtime.generatedInputs ?? [];
   if (registered.length === 0) return loader;
@@ -500,8 +500,12 @@ function guardPrivateRuntimeEntries(
         // file and cannot be a private entry.
       }
       // Built-in modules and other non-file IDs read no file.
-      if (path == null) return await loader.load(canonicalId, referrer);
-      if (virtualPaths.has(path)) {
+      const readPath = primary?.path ?? path;
+      if (readPath == null) return await loader.load(canonicalId, referrer);
+      if (
+        virtualPaths.has(readPath) ||
+        (path != null && virtualPaths.has(path))
+      ) {
         return privateEntryRefusal(
           canonicalId,
           referrer,
@@ -509,9 +513,10 @@ function guardPrivateRuntimeEntries(
         );
       }
       const entries = await privateIdentities;
-      const known = await identity(path);
+      const known = await identity(readPath);
       if (
-        privatePaths.includes(path) ||
+        privatePaths.includes(readPath) ||
+        (path != null && privatePaths.includes(path)) ||
         (known != null && entries.includes(known))
       ) {
         return privateEntryRefusal(
@@ -522,9 +527,9 @@ function guardPrivateRuntimeEntries(
       }
       // A supplied entry or prelude can name a file that does not exist.
       // Only an explicit missing-file error rules out an unreadable alias.
-      if (suppliedSource && known == null && !entries.includes(undefined)) {
+      if (primary?.supplied && known == null && !entries.includes(undefined)) {
         try {
-          await host.readTextFile(path);
+          await host.readTextFile(readPath);
         } catch (error) {
           if (
             error instanceof Error &&
@@ -2152,6 +2157,7 @@ export async function executeCliInvocation(
   if (runtimeInput.generatedInputs?.some((i) => i.kind !== "private-entry")) {
     const checkInput = async (path: string, supplied: boolean) => {
       try {
+        const location = sourceReadLocation(path);
         const guard = guardPrivateRuntimeEntries(
           host,
           {
@@ -2160,9 +2166,11 @@ export async function executeCliInvocation(
             },
           },
           runtimeInput,
-          supplied,
+          {
+            path: location instanceof URL ? fileUrlPath(location) : location,
+            supplied,
+          },
         );
-        const location = sourceReadLocation(path);
         const id =
           host.canonicalizeFile != null
             ? await host.canonicalizeFile(path)

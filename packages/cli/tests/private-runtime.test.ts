@@ -654,10 +654,11 @@ test("supplied FFI user inputs can have an unused file identity", async () => {
     path: string,
     runtime = ffiRuntimeForUrl(declaration),
     activeHost = host,
+    prelude = scriptId,
   ) =>
     runNativeCli(
       {
-        args: ["build", "--emit-c", "--module", "--script", scriptId, path],
+        args: ["build", "--emit-c", "--module", "--script", prelude, path],
         source: "export {};",
         scriptSource: "0;",
         version: "0.0.0",
@@ -688,6 +689,21 @@ test("supplied FFI user inputs can have an unused file identity", async () => {
   });
   assert.equal(alias.exitStatus, 1);
   assert.match(alias.stderr, /private runtime entry/u);
+  const spelling = "user-dir/../entry.js";
+  const rawPathHost: CompilerHost = {
+    ...host,
+    canonicalizeFile: async (path) =>
+      path === spelling ? mainModuleUrl : path,
+    describeFile: (path) =>
+      host.describeFile!(path === spelling ? fileURLToPath(declaration) : path),
+  };
+  const runtime = ffiRuntimeForUrl(declaration);
+  const primary = await invoke(spelling, runtime, rawPathHost);
+  const prelude = await invoke(mainModuleUrl, runtime, rawPathHost, spelling);
+  for (const result of [primary, prelude]) {
+    assert.equal(result.exitStatus, 1);
+    assert.match(result.stderr, /private runtime entry/u);
+  }
   const supplied = await invoke(mainModuleUrl);
   assert.equal(supplied.exitStatus, 0, supplied.stderr);
   const denied = await invoke(declaration.href);
