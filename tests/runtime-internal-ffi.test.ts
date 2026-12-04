@@ -180,10 +180,10 @@ test("checks FFI trust again on a cached module", async () => {
 
 test("private imports admit direct calls only", async () => {
   const ffi = await registration("bytes", 0);
-  const inspect = async (body: string, alias = "b") => {
+  const inspect = async (body: string, alias = "b", parameter = "arg") => {
     const source =
       `import {compare as ${alias}} from "./bytes.ffi.js";\n` +
-      `export function f(arg){${body}}`;
+      `export function f(${parameter}){${body}}`;
     const inspected = inspectPrivateFfiEntry({ source, sourceId: entry }, "f");
     if (inspected.diagnostics.length) return inspected;
     const graph = await buildModuleGraph(
@@ -219,6 +219,8 @@ test("private imports admit direct calls only", async () => {
     assert.equal(result.diagnostics[0]?.sourceId, entry, body);
     assert.equal(result.diagnostics[0]?.range.start.line, 2, body);
   }
+  const defaultCall = await inspect("return arg;", "b", "arg=b()");
+  assert.deepEqual(defaultCall.diagnostics, []);
   for (const alias of ["b", "setTimeout", "Function", "Infinity"]) {
     // eslint-disable-next-line no-await-in-loop -- Each source is a named case.
     const result = await inspect(`return (${alias})(arg,arg,0);`, alias);

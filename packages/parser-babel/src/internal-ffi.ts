@@ -232,7 +232,7 @@ export function inspectPrivateFfiEntry(
     )
       return refuse(item.start ?? 0);
     found = true;
-    const pending = [node(item.declaration.body)!];
+    const pending = [node(item.declaration)!];
     while (pending.length > 0) {
       const current = pending.pop()!;
       const callee = node(current.callee);

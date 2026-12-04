@@ -443,17 +443,26 @@ function guardPrivateRuntimeEntries(
   host: CompilerHost,
   loader: ModuleLoader,
   runtime: RuntimeInput,
+  suppliedSource = false,
 ): ModuleLoader {
   const registered = runtime.generatedInputs ?? [];
   if (registered.length === 0) return loader;
   // An entry whose URL names no local path, such as a file URL with a
   // remote host, cannot be identified; it stays undefined here, which makes
   // every file import refused, and generation reports the entry itself.
-  const virtualIds = new Set(
-    registered.flatMap((input) =>
-      input.kind === "ffi-adapter" ? [ffiVirtualId(input)] : [],
-    ),
-  );
+  const virtualPaths = new Set<string>();
+  for (const input of registered) {
+    if (input.kind !== "ffi-adapter") continue;
+    const id = ffiVirtualId(input);
+    try {
+      virtualPaths.add(fileUrlPath(new URL(id)));
+    } catch {
+      throw new GeneratedRuntimeInputError(
+        input.url.href,
+        "A private FFI declaration must be a local file.",
+      );
+    }
+  }
   const privatePaths = registered.map((input) => {
     try {
       return input.url.protocol === "file:"
@@ -482,13 +491,6 @@ function guardPrivateRuntimeEntries(
   );
   return {
     async load(canonicalId, referrer) {
-      if (virtualIds.has(canonicalId)) {
-        return privateEntryRefusal(
-          canonicalId,
-          referrer,
-          "A private FFI binding cannot be imported by a user module.",
-        );
-      }
       let path: string | undefined;
       try {
         const url = new URL(canonicalId);
@@ -499,6 +501,13 @@ function guardPrivateRuntimeEntries(
       }
       // Built-in modules and other non-file IDs read no file.
       if (path == null) return await loader.load(canonicalId, referrer);
+      if (virtualPaths.has(path)) {
+        return privateEntryRefusal(
+          canonicalId,
+          referrer,
+          "A private FFI binding cannot be imported by a user module.",
+        );
+      }
       const entries = await privateIdentities;
       const known = await identity(path);
       if (
@@ -510,6 +519,21 @@ function guardPrivateRuntimeEntries(
           referrer,
           "A private runtime entry cannot be imported by a user module.",
         );
+      }
+      // A supplied entry or prelude can name a file that does not exist.
+      // Only an explicit missing-file error rules out an unreadable alias.
+      if (suppliedSource && known == null && !entries.includes(undefined)) {
+        try {
+          await host.readTextFile(path);
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            (error.name === "NotFound" ||
+              ("code" in error && error.code === "ENOENT"))
+          ) {
+            return await loader.load(canonicalId, referrer);
+          }
+        }
       }
       // Either side without an identity could be the same file under
       // another name, so the import is refused rather than guessed at.
@@ -2126,30 +2150,40 @@ export async function executeCliInvocation(
     return diagnosticResult(selected.diagnostic);
   }
   if (runtimeInput.generatedInputs?.some((i) => i.kind !== "private-entry")) {
-    const guard = guardPrivateRuntimeEntries(
-      host,
-      {
-        async load() {
-          return { diagnostics: [] };
-        },
-      },
-      runtimeInput,
-    );
-    const checkInput = async (path: string) => {
+    const checkInput = async (path: string, supplied: boolean) => {
       try {
+        const guard = guardPrivateRuntimeEntries(
+          host,
+          {
+            async load() {
+              return { diagnostics: [] };
+            },
+          },
+          runtimeInput,
+          supplied,
+        );
         const id =
           host.canonicalizeFile == null
             ? new URL(path).href
             : await host.canonicalizeFile(path);
         return (await guard.load(id)).diagnostics[0];
-      } catch {
+      } catch (error) {
+        if (error instanceof GeneratedRuntimeInputError) {
+          return hostDiagnostic(error.location, error.message);
+        }
         return hostDiagnostic(path, "The input could not be identified.");
       }
     };
-    const entryError = await checkInput(invocation.sourceId);
+    const entryError = await checkInput(
+      invocation.sourceId,
+      request.source != null,
+    );
     if (entryError) return diagnosticResult(entryError);
     if (invocation.script != null) {
-      const scriptError = await checkInput(invocation.script);
+      const scriptError = await checkInput(
+        invocation.script,
+        request.scriptSource != null,
+      );
       if (scriptError) return diagnosticResult(scriptError);
     }
   }

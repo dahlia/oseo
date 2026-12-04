@@ -619,6 +619,76 @@ function runModule(
   );
 }
 
+const ffiRuntimeForUrl = (url: URL): RuntimeInputProvider => ({
+  getRuntimeInput: () => ({
+    ...defaultComponents.runtime.getRuntimeInput(),
+    generatedInputs: [
+      {
+        kind: "ffi-adapter",
+        url,
+        moduleIndex: 0,
+        name: "internal_ffi_0.c",
+        header: "string.h",
+        logicalHeader: "string.h",
+        trustedEntries: [],
+      },
+    ],
+  }),
+});
+
+test("supplied FFI user inputs can have an unused file identity", async () => {
+  const state = fixture(entrySource);
+  const declaration = new URL("bytes.ffi.d.ts", entryUrl);
+  const scriptId = new URL("prelude.js", mainModuleUrl).href;
+  const host: CompilerHost = {
+    ...state.host,
+    describeFile: (path) =>
+      path.endsWith("bytes.ffi.d.ts")
+        ? state.host.describeFile!(path)
+        : Promise.resolve(undefined),
+    async readTextFile() {
+      throw Object.assign(new Error("missing file"), { code: "ENOENT" });
+    },
+  };
+  const invoke = (
+    path: string,
+    runtime = ffiRuntimeForUrl(declaration),
+    activeHost = host,
+  ) =>
+    runNativeCli(
+      {
+        args: ["build", "--emit-c", "--module", "--script", scriptId, path],
+        source: "export {};",
+        scriptSource: "0;",
+        version: "0.0.0",
+      },
+      activeHost,
+      state.toolchain,
+      undefined,
+      { runtime },
+    );
+  const supplied = await invoke(mainModuleUrl);
+  assert.equal(supplied.exitStatus, 0, supplied.stderr);
+  const denied = await invoke(declaration.href);
+  assert.equal(denied.exitStatus, 1);
+  assert.match(denied.stderr, /private runtime entry/u);
+  const virtual = await invoke(new URL("bytes.ffi.js?v=2", entryUrl).href);
+  assert.equal(virtual.exitStatus, 1);
+  assert.match(virtual.stderr, /private FFI binding/u);
+  const unknown = await invoke(mainModuleUrl, ffiRuntimeForUrl(declaration), {
+    ...host,
+    async readTextFile() {
+      throw new Error("permission denied");
+    },
+  });
+  assert.equal(unknown.exitStatus, 1);
+  assert.match(unknown.stderr, /could not be identified/u);
+  const invalid = await invoke(mainModuleUrl, ffiRuntimeForUrl(entryUrl));
+  assert.equal(invalid.exitStatus, 1);
+  assert.match(invalid.stderr, /Invalid FFI declaration URL/u);
+  assert.ok(invalid.stderr.includes(entryUrl.href));
+});
+
 test("an import whose identity is unknown is refused", async () => {
   const state = fixture(entrySource);
   state.hidden.add(otherModulePath);
