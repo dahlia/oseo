@@ -786,14 +786,29 @@ test("disk entry and prelude consume only identity-checked text", async () => {
   });
   assert.equal(noIdentity.exitStatus, 1);
   assert.match(noIdentity.stderr, /identify/u);
+  const invalidRegistration = await invoke({
+    ...checkedHost(),
+    describeFile: async (path) => ({
+      device: 1,
+      inode: 0,
+      realPath: path,
+      size: 1,
+      modifiedAtMilliseconds: 0,
+    }),
+  });
+  assert.equal(invalidRegistration.exitStatus, 1);
+  assert.match(invalidRegistration.stderr, /identify the private inputs/u);
+  let accepted: boolean | undefined;
   const badIdentity = await invoke({
     ...checkedHost(),
     async readIdentifiedTextFile(_path, accept) {
-      assert.equal(accept({ device: 0, inode: 0 }), false);
-      return undefined;
+      accepted = accept({ device: 0, inode: 0 });
+      return accepted ? "export {};" : undefined;
     },
   });
+  assert.equal(accepted, false);
   assert.equal(badIdentity.exitStatus, 1);
+  assert.match(badIdentity.stderr, /private runtime entry/u);
   const { readIdentifiedTextFile: _unused, ...unverified } = checkedHost();
   const missing = await invoke(unverified);
   assert.equal(missing.exitStatus, 1);
