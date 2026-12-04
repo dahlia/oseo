@@ -962,6 +962,40 @@ function isPortableAssetName(name: string): boolean {
   return name !== "." && name !== ".." && /^[A-Za-z0-9._-]+$/u.test(name);
 }
 
+async function checkPrivateCliInput(
+  host: CompilerHost,
+  runtimeInput: RuntimeInput,
+  path: string,
+  capture?: (source: string) => void,
+) {
+  try {
+    const location = sourceReadLocation(path);
+    const guard = guardPrivateRuntimeEntries(
+      host,
+      {
+        async load() {
+          return { diagnostics: [] };
+        },
+      },
+      runtimeInput,
+      {
+        path: location instanceof URL ? fileUrlPath(location) : location,
+        capture,
+      },
+    );
+    const id =
+      host.canonicalizeFile != null
+        ? await host.canonicalizeFile(path)
+        : (location instanceof URL ? location : pathToFileURL(location)).href;
+    return (await guard.load(id)).diagnostics[0];
+  } catch (error) {
+    if (error instanceof GeneratedRuntimeInputError) {
+      return hostDiagnostic(error.location, error.message);
+    }
+    return hostDiagnostic(path, "The input could not be identified.");
+  }
+}
+
 function sourceReadLocation(sourceId: string): string | URL {
   try {
     const url = new URL(sourceId);
@@ -2185,41 +2219,13 @@ export async function executeCliInvocation(
     return diagnosticResult(selected.diagnostic);
   }
   let entrySource = request.source;
-  let preludeSource = request.scriptSource;
-  if (runtimeInput.generatedInputs?.some((i) => i.kind !== "private-entry")) {
-    const checkInput = async (
-      path: string,
-      capture?: (source: string) => void,
-    ) => {
-      try {
-        const location = sourceReadLocation(path);
-        const guard = guardPrivateRuntimeEntries(
-          host,
-          {
-            async load() {
-              return { diagnostics: [] };
-            },
-          },
-          runtimeInput,
-          {
-            path: location instanceof URL ? fileUrlPath(location) : location,
-            capture,
-          },
-        );
-        const id =
-          host.canonicalizeFile != null
-            ? await host.canonicalizeFile(path)
-            : (location instanceof URL ? location : pathToFileURL(location))
-                .href;
-        return (await guard.load(id)).diagnostics[0];
-      } catch (error) {
-        if (error instanceof GeneratedRuntimeInputError) {
-          return hostDiagnostic(error.location, error.message);
-        }
-        return hostDiagnostic(path, "The input could not be identified.");
-      }
-    };
-    const entryError = await checkInput(
+  const guardInputs = runtimeInput.generatedInputs?.some(
+    (input) => input.kind !== "private-entry",
+  );
+  if (guardInputs) {
+    const entryError = await checkPrivateCliInput(
+      host,
+      runtimeInput,
       invocation.sourceId,
       entrySource == null
         ? (text) => {
@@ -2228,17 +2234,6 @@ export async function executeCliInvocation(
         : undefined,
     );
     if (entryError) return diagnosticResult(entryError);
-    if (invocation.script != null) {
-      const scriptError = await checkInput(
-        invocation.script,
-        preludeSource == null
-          ? (text) => {
-              preludeSource = text;
-            }
-          : undefined,
-      );
-      if (scriptError) return diagnosticResult(scriptError);
-    }
   }
   let publication: NativeWorkflowOptions["publication"];
   if (parsed.value.command === "build" && parsed.value.mode === "execute") {
@@ -2303,6 +2298,20 @@ export async function executeCliInvocation(
   let script: CliPreludeScript | undefined;
   if (parsed.value.script != null) {
     const scriptId = parsed.value.script;
+    let preludeSource = request.scriptSource;
+    if (guardInputs) {
+      const error = await checkPrivateCliInput(
+        host,
+        runtimeInput,
+        scriptId,
+        preludeSource == null
+          ? (text) => {
+              preludeSource = text;
+            }
+          : undefined,
+      );
+      if (error) return diagnosticResult(error);
+    }
     try {
       script = {
         source:

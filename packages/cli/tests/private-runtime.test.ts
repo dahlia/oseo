@@ -774,6 +774,20 @@ test("disk entry and prelude consume only identity-checked text", async () => {
   const result = await invoke(checkedHost());
   assert.equal(result.exitStatus, 0, result.stderr);
   assert.deepEqual(checked, ["entry", "prelude"]);
+  checked.length = 0;
+  const invalidInvocation = await runNativeCli(
+    {
+      args: ["build", "--emit-c", "--script", prelude, "plain.js"],
+      version: "0.0.0",
+      source: "0;",
+    },
+    checkedHost("prelude"),
+    state.toolchain,
+    undefined,
+    { runtime },
+  );
+  assert.match(invalidInvocation.stderr, /only to a module entry/u);
+  assert.deepEqual(checked, []);
   for (const role of ["entry", "prelude"]) {
     // eslint-disable-next-line no-await-in-loop -- Check each guarded input.
     const denied = await invoke(checkedHost(role));
