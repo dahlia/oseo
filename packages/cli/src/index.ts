@@ -106,7 +106,7 @@ function createCliProgram() {
 }
 
 import type { ExecutableDestination, ExecutablePublisher } from "@oseo/host";
-import { basename, extname, isAbsolute } from "node:path";
+import { basename, extname } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -2162,13 +2162,12 @@ export async function executeCliInvocation(
           runtimeInput,
           supplied,
         );
+        const location = sourceReadLocation(path);
         const id =
-          host.canonicalizeFile == null
-            ? (isAbsolute(path)
-                ? pathToFileURL(path)
-                : (URL.parse(path) ?? pathToFileURL(path))
-              ).href
-            : await host.canonicalizeFile(path);
+          host.canonicalizeFile != null
+            ? await host.canonicalizeFile(path)
+            : (location instanceof URL ? location : pathToFileURL(location))
+                .href;
         return (await guard.load(id)).diagnostics[0];
       } catch (error) {
         if (error instanceof GeneratedRuntimeInputError) {

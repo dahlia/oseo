@@ -31,7 +31,7 @@ import type {
 import { describeTarget } from "@oseo/compiler";
 import { babelFrontend } from "@oseo/parser-babel";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   defaultComponents,
@@ -679,6 +679,15 @@ test("supplied FFI user inputs can have an unused file identity", async () => {
     { runtime: ffiRuntimeForUrl(declaration) },
   );
   assert.equal(relative.exitStatus, 0, relative.stderr);
+  const alias = await invoke("probe:entry.js", ffiRuntimeForUrl(declaration), {
+    ...host,
+    describeFile: (path) =>
+      host.describeFile!(
+        path.endsWith("probe:entry.js") ? fileURLToPath(declaration) : path,
+      ),
+  });
+  assert.equal(alias.exitStatus, 1);
+  assert.match(alias.stderr, /private runtime entry/u);
   const supplied = await invoke(mainModuleUrl);
   assert.equal(supplied.exitStatus, 0, supplied.stderr);
   const denied = await invoke(declaration.href);
