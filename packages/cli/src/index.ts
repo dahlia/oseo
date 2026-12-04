@@ -428,6 +428,17 @@ function compileCliSource(
 
 const scriptModuleOnly = "The --script option applies only to a module entry.";
 
+const fileKey = ({
+  device,
+  inode,
+}: Pick<FileFingerprint, "device" | "inode">) =>
+  Number.isSafeInteger(device) &&
+  device >= 0 &&
+  Number.isSafeInteger(inode) &&
+  inode > 0
+    ? `${device}:${inode}`
+    : undefined;
+
 /**
  * Refuse to load a registered private runtime entry as a user module. The
  * entry is runtime source compiled before the archive is assembled; a user
@@ -443,7 +454,10 @@ function guardPrivateRuntimeEntries(
   host: CompilerHost,
   loader: ModuleLoader,
   runtime: RuntimeInput,
-  primary?: { readonly path: string; readonly supplied: boolean },
+  primary?: {
+    readonly path: string;
+    readonly capture: ((source: string) => void) | undefined;
+  },
 ): ModuleLoader {
   const registered = runtime.generatedInputs ?? [];
   if (registered.length === 0) return loader;
@@ -477,9 +491,7 @@ function guardPrivateRuntimeEntries(
     if (describeFile == null) return undefined;
     try {
       const fingerprint = await describeFile(path);
-      return fingerprint == null
-        ? undefined
-        : `${fingerprint.device}:${fingerprint.inode}`;
+      return fingerprint == null ? undefined : fileKey(fingerprint);
     } catch {
       return undefined;
     }
@@ -513,21 +525,39 @@ function guardPrivateRuntimeEntries(
         );
       }
       const entries = await privateIdentities;
-      const known = await identity(readPath);
-      if (
-        privatePaths.includes(readPath) ||
-        (path != null && privatePaths.includes(path)) ||
-        (known != null && entries.includes(known))
-      ) {
-        return privateEntryRefusal(
+      const denied = () =>
+        privateEntryRefusal(
           canonicalId,
           referrer,
           "A private runtime entry cannot be imported by a user module.",
         );
+      if (
+        privatePaths.includes(readPath) ||
+        (path != null && privatePaths.includes(path))
+      ) {
+        return denied();
       }
+      if (primary?.capture != null) {
+        if (!host.readIdentifiedTextFile || entries.includes(undefined)) {
+          return privateEntryRefusal(
+            canonicalId,
+            referrer,
+            "The compiler host cannot identify the private inputs.",
+          );
+        }
+        const text = await host.readIdentifiedTextFile(readPath, (opened) => {
+          const key = fileKey(opened);
+          return key != null && !entries.includes(key);
+        });
+        if (text == null) return denied();
+        primary.capture(text);
+        return await loader.load(canonicalId, referrer);
+      }
+      const known = await identity(readPath);
+      if (known != null && entries.includes(known)) return denied();
       // A supplied entry or prelude can name a file that does not exist.
       // Only an explicit missing-file error rules out an unreadable alias.
-      if (primary?.supplied && known == null && !entries.includes(undefined)) {
+      if (primary != null && known == null && !entries.includes(undefined)) {
         try {
           await host.readTextFile(readPath);
         } catch (error) {
@@ -2154,8 +2184,13 @@ export async function executeCliInvocation(
   if (selected != null && "diagnostic" in selected) {
     return diagnosticResult(selected.diagnostic);
   }
+  let entrySource = request.source;
+  let preludeSource = request.scriptSource;
   if (runtimeInput.generatedInputs?.some((i) => i.kind !== "private-entry")) {
-    const checkInput = async (path: string, supplied: boolean) => {
+    const checkInput = async (
+      path: string,
+      capture?: (source: string) => void,
+    ) => {
       try {
         const location = sourceReadLocation(path);
         const guard = guardPrivateRuntimeEntries(
@@ -2168,7 +2203,7 @@ export async function executeCliInvocation(
           runtimeInput,
           {
             path: location instanceof URL ? fileUrlPath(location) : location,
-            supplied,
+            capture,
           },
         );
         const id =
@@ -2186,13 +2221,21 @@ export async function executeCliInvocation(
     };
     const entryError = await checkInput(
       invocation.sourceId,
-      request.source != null,
+      entrySource == null
+        ? (text) => {
+            entrySource = text;
+          }
+        : undefined,
     );
     if (entryError) return diagnosticResult(entryError);
     if (invocation.script != null) {
       const scriptError = await checkInput(
         invocation.script,
-        request.scriptSource != null,
+        preludeSource == null
+          ? (text) => {
+              preludeSource = text;
+            }
+          : undefined,
       );
       if (scriptError) return diagnosticResult(scriptError);
     }
@@ -2226,7 +2269,7 @@ export async function executeCliInvocation(
   let source: string;
   try {
     source =
-      request.source ??
+      entrySource ??
       (await host.readTextFile(sourceReadLocation(parsed.value.sourceId)));
   } catch {
     return diagnosticResult(
@@ -2263,7 +2306,7 @@ export async function executeCliInvocation(
     try {
       script = {
         source:
-          request.scriptSource ??
+          preludeSource ??
           (await host.readTextFile(sourceReadLocation(scriptId))),
         sourceId: scriptId,
       };

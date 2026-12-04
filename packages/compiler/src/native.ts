@@ -339,6 +339,15 @@ export interface CompilerHost {
   ): Promise<ProcessEnvironment | undefined>;
   readonly executionHost?: ExecutionHostDescription;
   makeTemporaryDirectory(prefix: string): Promise<string>;
+  /**
+   * Consult accept with the opened local file's identity, then decode UTF-8
+   * from that handle only if accepted. Return undefined for a refused
+   * identity. Open and read failures reject the promise.
+   */
+  readIdentifiedTextFile?(
+    path: string,
+    accept: (identity: Pick<FileFingerprint, "device" | "inode">) => boolean,
+  ): Promise<string | undefined>;
   readTextFile(path: string | URL): Promise<string>;
   remove(path: string): Promise<void>;
   run(request: ProcessRequest): Promise<ProcessObservation>;

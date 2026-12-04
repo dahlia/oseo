@@ -1105,6 +1105,21 @@ export interface NodeHost extends CompilerHost {
   close(): Promise<void>;
 }
 
+/** Node and Deno both implement the local FileHandle API. */
+const readIdentifiedTextFile: NonNullable<
+  CompilerHost["readIdentifiedTextFile"]
+> = async (path, accept) => {
+  const { open } = await import("node:fs/promises");
+  const file = await open(path, "r");
+  try {
+    const status = await file.stat();
+    if (!accept({ device: status.dev, inode: status.ino })) return undefined;
+    return await file.readFile("utf8");
+  } finally {
+    await file.close();
+  }
+};
+
 /** Create the Node.js implementation of compiler host operations. */
 export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const delegate =
@@ -1117,6 +1132,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     async close() {
       await (await delegate)?.close();
     },
+    readIdentifiedTextFile,
     cache: createNodeCache(),
     captureEnvironment(policy) {
       return Promise.resolve({
@@ -1240,6 +1256,7 @@ export function createDenoHost(): CompilerHost {
   const runtime = denoRuntime();
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   return {
+    readIdentifiedTextFile,
     cache: createDenoCache(runtime),
     captureEnvironment(policy) {
       try {

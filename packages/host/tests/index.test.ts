@@ -208,6 +208,46 @@ test("runs a Deno process with only its requested environment", async () => {
   }
 });
 
+test("accepted text and identity belong to the same open file", async () => {
+  const { mkdtemp, rm, stat, writeFile } = await import("node:fs/promises");
+  const { renameSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const hosts = [
+    createNodeHost(),
+    ...("Deno" in globalThis ? [createDenoHost()] : []),
+  ];
+  await Promise.all(
+    hosts.map(async (host) => {
+      const dir = await mkdtemp(join(tmpdir(), "oseo-open-input-"));
+      try {
+        const path = join(dir, "active");
+        const next = join(dir, "next");
+        await writeFile(path, "\uFEFFfirst");
+        await writeFile(next, "second");
+        const original = await stat(path);
+        assert.ok(host.readIdentifiedTextFile);
+        const text = await host.readIdentifiedTextFile(path, (id) => {
+          assert.deepEqual(id, { device: original.dev, inode: original.ino });
+          renameSync(next, path);
+          return true;
+        });
+        assert.equal(text, "\uFEFFfirst");
+        assert.equal(
+          await host.readIdentifiedTextFile(path, () => false),
+          undefined,
+        );
+        assert.equal(
+          await host.readIdentifiedTextFile(path, () => true),
+          "second",
+        );
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }),
+  );
+});
+
 test("rejects parent-directory compiler cache names", async () => {
   const [{ mkdtemp, rm }, { tmpdir }, { join }] = await Promise.all([
     import("node:fs/promises"),

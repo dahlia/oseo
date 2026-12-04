@@ -217,7 +217,7 @@ function fixture(initialEntry: string) {
         : {
             ...fingerprint,
             inode: [...path].reduce(
-              (sum, unit) => sum * 31 + unit.charCodeAt(0),
+              (sum, unit) => (sum * 31 + unit.charCodeAt(0)) >>> 0,
               7,
             ),
             size: sizes.get(path) ?? 1,
@@ -724,6 +724,80 @@ test("supplied FFI user inputs can have an unused file identity", async () => {
   assert.equal(invalid.exitStatus, 1);
   assert.match(invalid.stderr, /Invalid FFI declaration URL/u);
   assert.ok(invalid.stderr.includes(entryUrl.href));
+});
+
+test("disk entry and prelude consume only identity-checked text", async () => {
+  const state = fixture(entrySource);
+  const declaration = new URL("bytes.ffi.d.ts", entryUrl);
+  const registered = { device: 1, inode: 1 };
+  const allowed = { device: 1, inode: 2 };
+  const prelude = new URL("prelude.js", mainModuleUrl).href;
+  const runtime = ffiRuntimeForUrl(declaration);
+  const checked: string[] = [];
+  const checkedHost = (denied?: string): CompilerHost => ({
+    ...state.host,
+    describeFile: async (path) => ({
+      device: 1,
+      inode: path.endsWith("bytes.ffi.d.ts") ? 1 : 2,
+      realPath: path,
+      size: 1,
+      modifiedAtMilliseconds: 0,
+    }),
+    async readTextFile() {
+      throw new Error("unexpected pathname read");
+    },
+    async readIdentifiedTextFile(path, accept) {
+      const name = path.endsWith("prelude.js") ? "prelude" : "entry";
+      checked.push(name);
+      if (!accept(denied === name ? registered : allowed)) return undefined;
+      return name === "prelude" ? "0;" : "export {};";
+    },
+  });
+  const invoke = (host: CompilerHost) =>
+    runNativeCli(
+      {
+        args: [
+          "build",
+          "--emit-c",
+          "--module",
+          "--script",
+          prelude,
+          mainModuleUrl,
+        ],
+        version: "0.0.0",
+      },
+      host,
+      state.toolchain,
+      undefined,
+      { runtime },
+    );
+  const result = await invoke(checkedHost());
+  assert.equal(result.exitStatus, 0, result.stderr);
+  assert.deepEqual(checked, ["entry", "prelude"]);
+  for (const role of ["entry", "prelude"]) {
+    // eslint-disable-next-line no-await-in-loop -- Check each guarded input.
+    const denied = await invoke(checkedHost(role));
+    assert.equal(denied.exitStatus, 1);
+    assert.match(denied.stderr, /private runtime entry/u);
+  }
+  const noIdentity = await invoke({
+    ...checkedHost(),
+    describeFile: async () => undefined,
+  });
+  assert.equal(noIdentity.exitStatus, 1);
+  assert.match(noIdentity.stderr, /identify/u);
+  const badIdentity = await invoke({
+    ...checkedHost(),
+    async readIdentifiedTextFile(_path, accept) {
+      assert.equal(accept({ device: 0, inode: 0 }), false);
+      return undefined;
+    },
+  });
+  assert.equal(badIdentity.exitStatus, 1);
+  const { readIdentifiedTextFile: _unused, ...unverified } = checkedHost();
+  const missing = await invoke(unverified);
+  assert.equal(missing.exitStatus, 1);
+  assert.match(missing.stderr, /identify/u);
 });
 
 test("duplicate FFI declarations identify the repeated source", async () => {
