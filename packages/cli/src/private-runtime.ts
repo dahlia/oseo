@@ -451,6 +451,7 @@ export async function generateRuntimeAssets(
     );
   }
   const symbols = new Set<string>();
+  const declarationUrls = new Set<string>();
   const entries = new Set(
     inputs
       .filter((i) => i.kind === "private-ffi-entry")
@@ -467,7 +468,11 @@ export async function generateRuntimeAssets(
     )
       fail("Invalid or duplicate generated asset name.");
     names.add(input.name.toLowerCase());
-    if (input.kind !== "ffi-adapter") {
+    if (input.kind === "ffi-adapter") {
+      if (declarationUrls.has(location))
+        fail("FFI declaration registered twice.");
+      declarationUrls.add(location);
+    } else {
       if (symbols.has(input.symbol))
         fail(
           `The private runtime entry symbol ${input.symbol} ` +

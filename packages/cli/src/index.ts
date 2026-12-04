@@ -106,9 +106,9 @@ function createCliProgram() {
 }
 
 import type { ExecutableDestination, ExecutablePublisher } from "@oseo/host";
-import { basename, extname } from "node:path";
+import { basename, extname, isAbsolute } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { cRuntimeProvider, createNodeHost } from "./cli-assets.ts";
 import { unicodeMatcherData } from "./regexp-unicode.ts";
@@ -2164,7 +2164,10 @@ export async function executeCliInvocation(
         );
         const id =
           host.canonicalizeFile == null
-            ? new URL(path).href
+            ? (isAbsolute(path)
+                ? pathToFileURL(path)
+                : (URL.parse(path) ?? pathToFileURL(path))
+              ).href
             : await host.canonicalizeFile(path);
         return (await guard.load(id)).diagnostics[0];
       } catch (error) {

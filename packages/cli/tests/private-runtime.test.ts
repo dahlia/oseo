@@ -667,6 +667,18 @@ test("supplied FFI user inputs can have an unused file identity", async () => {
       undefined,
       { runtime },
     );
+  const relative = await runNativeCli(
+    {
+      args: ["build", "--emit-c", "missing-user-input.js"],
+      source: "1;",
+      version: "0.0.0",
+    },
+    host,
+    state.toolchain,
+    undefined,
+    { runtime: ffiRuntimeForUrl(declaration) },
+  );
+  assert.equal(relative.exitStatus, 0, relative.stderr);
   const supplied = await invoke(mainModuleUrl);
   assert.equal(supplied.exitStatus, 0, supplied.stderr);
   const denied = await invoke(declaration.href);
@@ -687,6 +699,29 @@ test("supplied FFI user inputs can have an unused file identity", async () => {
   assert.equal(invalid.exitStatus, 1);
   assert.match(invalid.stderr, /Invalid FFI declaration URL/u);
   assert.ok(invalid.stderr.includes(entryUrl.href));
+});
+
+test("duplicate FFI declarations identify the repeated source", async () => {
+  const state = fixture(entrySource);
+  const repeated = new URL("repeated.ffi.d.ts", entryUrl);
+  const first = new URL("first.ffi.d.ts", entryUrl);
+  const api = ffiRuntimeForUrl(first).getRuntimeInput();
+  const adapter = api.generatedInputs![0]!;
+  assert.ok(adapter.kind === "ffi-adapter");
+  const runtime = {
+    getRuntimeInput: () => ({
+      ...api,
+      generatedInputs: [
+        adapter,
+        { ...adapter, url: repeated, name: "internal_ffi_1.c", moduleIndex: 1 },
+        { ...adapter, url: repeated, name: "internal_ffi_2.c", moduleIndex: 2 },
+      ],
+    }),
+  };
+  await assert.rejects(
+    prepareNativeRuntime(state.host, state.toolchain, target, runtime),
+    { location: repeated.href, message: /registered twice/u },
+  );
 });
 
 test("an import whose identity is unknown is refused", async () => {
