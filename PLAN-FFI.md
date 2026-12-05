@@ -13,6 +13,14 @@ It emits a direct call for an ordinary identifier callee and rejects other
 uses of the binding. The [private runtime archive](./PLAN-RUNTIME-MIGRATION.md)
 holds both the entry module and its adapters.
 
+With Zig 0.17.1 targeting arm64 macOS, the adapter's archive member
+references `_memcmp` in both Oseo build configurations. In a `checked`
+executable, `_memcmp` resolves to Zig's compiler-rt implementation and
+shares its address in `__TEXT,__text` with `_compiler_rt.memcmp`. An
+`optimized` executable imports `_memcmp` from libSystem. The standalone
+fixture checks the optimized build. The composed fixture verifies which
+library supplies `_memcmp` in the selected configuration.
+
 The goal is to move as much runtime behavior as
 practical into Oseo's compiled TypeScript subset. Generated adapters let
 built-ins use native libraries while keeping JavaScript-facing behavior such

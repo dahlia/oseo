@@ -837,7 +837,25 @@ test(
               );
             }
           } else {
-            assert.match(macSymbols, /_memcmp \(from libSystem\)/u);
+            if (nativeBuildConfiguration === "checked") {
+              const alias = /^([0-9a-f]+) \(__TEXT,__text\) non-external /mu;
+              const definitions = macSymbols.split("\n");
+              const implementation = definitions.find((line) =>
+                line.endsWith(" _compiler_rt.memcmp"),
+              );
+              const address = alias.exec(implementation ?? "")?.[1];
+              assert.ok(address, "expected compiler_rt.memcmp in Mach-O text");
+              assert.ok(
+                definitions.includes(
+                  address +
+                    " (__TEXT,__text) non-external " +
+                    "(was a private external) _memcmp",
+                ),
+                "expected _memcmp at the compiler-rt address",
+              );
+            } else {
+              assert.match(macSymbols, /_memcmp \(from libSystem\)/u);
+            }
             assert.match(cold.stderr, /libSystem\.B\.dylib/u);
           }
         }
