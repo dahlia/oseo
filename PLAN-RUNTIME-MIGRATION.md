@@ -5,7 +5,10 @@ Status
 ------
 
 This plan moves existing built-in behavior from handwritten C into the
-TypeScript subset that Oseo compiles. The first migration is planned. See
+TypeScript subset that Oseo compiles. The first `Math.atan2()` candidate
+failed at the active native frame limit. The C implementation remains the
+default. The [candidate decision](./docs/evidence/atan2-ts-candidate/README.md)
+records the public-call replay and the condition for another attempt. See
 [*PLAN-M6.md*](./PLAN-M6.md) for the implementation guidance for new web APIs.
 
 The private build path from step 2 exists. A runtime provider lists each
@@ -80,8 +83,8 @@ The private entry charges its actual frame. A direct synchronous adapter call
 creates no virtual JavaScript activation, so it can succeed at a call-depth
 limit where ordinary wrapper dispatch reports `OSEO2001`. Exhausting the
 private entry's own frame budget stops the call before the provider runs.
-A later comparison with a public built-in must measure call-depth behavior at
-that built-in's boundary.
+The first candidate comparison reached the active-frame limit at the public
+built-in boundary. A future candidate must also preserve call-depth behavior.
 
 
 Motivation
