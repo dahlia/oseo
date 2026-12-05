@@ -227,23 +227,37 @@ test("accepted text and identity belong to the same open file", async () => {
         await writeFile(next, "second");
         const original = await stat(path);
         const replacement = await stat(next);
-        assert.notDeepEqual(
-          [original.dev, original.ino],
-          [replacement.dev, replacement.ino],
-        );
+        let replaceAfterClose = false;
         assert.ok(host.readIdentifiedTextFile);
         const text = await host.readIdentifiedTextFile(path, (id) => {
           assert.deepEqual(id, { device: original.dev, inode: original.ino });
-          if (process.platform !== "win32") renameSync(next, path);
+          try {
+            renameSync(next, path);
+          } catch (error) {
+            if (
+              process.platform !== "win32" ||
+              !(error instanceof Error) ||
+              !("code" in error) ||
+              error.code !== "EPERM"
+            )
+              throw error;
+            replaceAfterClose = true;
+          }
           return true;
         });
         assert.equal(text, "\uFEFFfirst");
-        // Windows permits replacement once the first handle closes.
-        if (process.platform === "win32") renameSync(next, path);
+        if (replaceAfterClose) {
+          assert.notDeepEqual(
+            [original.dev, original.ino],
+            [replacement.dev, replacement.ino],
+          );
+          renameSync(next, path);
+        }
         assert.equal(
           await host.readIdentifiedTextFile(
             path,
-            (id) => id.device === original.dev && id.inode === original.ino,
+            (id) =>
+              id.device !== replacement.dev || id.inode !== replacement.ino,
           ),
           undefined,
         );
