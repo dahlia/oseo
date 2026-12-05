@@ -854,7 +854,10 @@ test(
                 "expected _memcmp at the compiler-rt address",
               );
             } else {
-              assert.match(macSymbols, /_memcmp \(from libSystem\)/u);
+              assert.match(
+                macSymbols,
+                /^[ \t]*\(undefined\) external _memcmp \(from libSystem\)$/mu,
+              );
             }
             assert.match(cold.stderr, /libSystem\.B\.dylib/u);
           }

@@ -405,7 +405,10 @@ test(
               ["-m", observed.executablePath],
               { encoding: "utf8" },
             );
-            assert.match(symbols, /_memcmp \(from libSystem\)/u);
+            assert.match(
+              symbols,
+              /^[ \t]*\(undefined\) external _memcmp \(from libSystem\)$/mu,
+            );
             assert.match(observed.stderr, /libSystem\.B\.dylib/u);
           }
           assert.match(observed.emittedC, /extern OseoResult oseo_ffi_/u);
