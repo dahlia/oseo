@@ -26,6 +26,7 @@ export function scan(text: string, reserved: boolean): void {
   let unit = 0;
   let next = 0;
   let point = 0;
+  const keepReserved = reserved !== true;
   while (i < length) {
     unit = read(text, i);
     i = i + 1;
@@ -44,7 +45,7 @@ export function scan(text: string, reserved: boolean): void {
       unit === 95 || unit === 45 || unit === 46 || unit === 33 ||
       unit === 126 || unit === 42 || unit === 39 || unit === 40 ||
       unit === 41 ||
-      (!reserved && (
+      (keepReserved && (
         unit === 59 || unit === 47 || unit === 63 || unit === 58 ||
         unit === 64 || unit === 38 || unit === 61 || unit === 43 ||
         unit === 36 || unit === 44 || unit === 35

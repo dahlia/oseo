@@ -131,14 +131,18 @@ export function emitPrivateUriScan(scan: PrivateUriScan): string {
         line("}");
         return;
       case "while":
-      case "if":
-        line(`${value.kind} (${expression(value.test)})`);
+      case "if": {
+        const test = expression(value.test);
+        // Composite Boolean expressions already have their controlling
+        // parentheses. Clang warns about an extra pair around equality.
+        line(`${value.kind} ${test.startsWith("(") ? test : `(${test})`}`);
         body(value.kind === "while" ? value.body : value.consequent, indent);
         if (value.kind === "if" && value.alternate != null) {
           line("else");
           body(value.alternate, indent);
         }
         return;
+      }
       case "return":
         if (value.expression == null) {
           line("return normal(oseo_undefined());");

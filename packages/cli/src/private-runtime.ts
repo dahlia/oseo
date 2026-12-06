@@ -90,6 +90,7 @@ export function registerPrivateUriScanInput(
   url: URL,
   sourceDigest: string,
   consumerDigest: string,
+  headerDigest: string,
 ): PrivateUriScanInput {
   const input: PrivateUriScanInput = Object.freeze({
     kind: "private-uri-scan",
@@ -97,6 +98,7 @@ export function registerPrivateUriScanInput(
     url: new URL(url.href),
     sourceDigest,
     consumerDigest,
+    headerDigest,
   });
   uriScanInputs.set(input, input.url.href);
   return input;
@@ -187,7 +189,8 @@ export function sameGeneratedInput(
       isRegisteredUriScan(left) &&
       isRegisteredUriScan(right) &&
       left.sourceDigest === right.sourceDigest &&
-      left.consumerDigest === right.consumerDigest
+      left.consumerDigest === right.consumerDigest &&
+      left.headerDigest === right.headerDigest
     );
   }
   if (left.kind === "ffi-adapter" && right.kind === "ffi-adapter") {
@@ -444,6 +447,7 @@ export function snapshotGeneratedInput(
       url,
       input.sourceDigest,
       input.consumerDigest,
+      input.headerDigest,
     );
   }
   if (input.kind === "ffi-adapter") {
@@ -473,7 +477,8 @@ async function generateUriScan(
     header == null ||
     !consumer.source.startsWith(privateUriScanSelection) ||
     !consumer.source.includes(`#include "${privateUriScanHeaderName}"\n`) ||
-    (await sha256Hex(consumer.source)) !== input.consumerDigest
+    (await sha256Hex(consumer.source)) !== input.consumerDigest ||
+    (await sha256Hex(header.source)) !== input.headerDigest
   ) {
     throw new GeneratedRuntimeInputError(
       input.url.href,

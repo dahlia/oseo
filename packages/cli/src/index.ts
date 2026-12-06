@@ -1172,6 +1172,10 @@ export class PreparedNativeRuntimeMismatchError extends Error {
   }
 }
 
+// A selected URI archive uses the exact key and bytes issued together by
+// preparation. Other runtime preparations keep their existing contract.
+const preparedUriScans = new WeakSet<PreparedNativeRuntime>();
+
 /**
  * Copy and freeze the inputs a prepared runtime keeps, so that mutating the
  * object a caller handed in can change neither the derived key nor the record
@@ -1300,6 +1304,12 @@ function requirePreparedNativeRuntime(
   ) {
     throw new PreparedNativeRuntimeMismatchError("generated runtime input");
   }
+  if (
+    generated.some((asset) => asset.name === privateUriScanHeaderName) &&
+    !preparedUriScans.has(prepared)
+  ) {
+    throw new PreparedNativeRuntimeMismatchError("private URI scan snapshot");
+  }
   const heldIntrinsic = prepared.privateIntrinsicModule;
   const activeIntrinsic = observed.runtime.privateIntrinsicModule;
   if (
@@ -1419,6 +1429,20 @@ function isPrivateUriScanCInput(
     ) === true
   );
 }
+
+function isSelectedUriConsumer(
+  asset: Pick<RuntimeAsset, "kind" | "name">,
+  contents: string,
+): boolean {
+  return (
+    asset.kind === "source" &&
+    asset.name === privateUriScanConsumer &&
+    contents.startsWith(privateUriScanSelection)
+  );
+}
+
+const missingUriScan =
+  "The selected URI consumer needs a registered private scan.";
 
 /** Capture registered private headers and providers once for archive builds. */
 async function captureBundledRuntimeInputs(
@@ -1579,19 +1603,16 @@ export async function prepareNativeRuntime(
     preparedTarget.name,
     bundled,
   );
-  const selectedUri = registeredAssets.find(
-    (asset) =>
-      asset.kind === "source" &&
-      asset.name === privateUriScanConsumer &&
-      asset.contents.startsWith(privateUriScanSelection),
+  const selectedUri = generatedAssets.some(
+    (asset) => asset.name === privateUriScanHeaderName,
   );
-  if (
-    selectedUri != null &&
-    !generatedAssets.some((asset) => asset.name === privateUriScanHeaderName)
-  ) {
+  const markedConsumer = registeredAssets.find((asset) =>
+    isSelectedUriConsumer(asset, asset.contents),
+  );
+  if (!selectedUri && markedConsumer != null) {
     throw new GeneratedRuntimeInputError(
-      selectedUri.location,
-      "The selected URI consumer needs a registered private scan.",
+      markedConsumer.location,
+      missingUriScan,
     );
   }
   const assets: readonly PreparedRuntimeAsset[] = [
@@ -1706,7 +1727,7 @@ export async function prepareNativeRuntime(
     toolchainEnvironment,
     toolchainIdentity,
   });
-  return {
+  const prepared: PreparedNativeRuntime = {
     buildConfiguration,
     archiveKey,
     assetDigest: await sha256Hex(
@@ -1736,6 +1757,12 @@ export async function prepareNativeRuntime(
     toolchainEnvironment,
     toolchainIdentity,
   };
+  if (selectedUri) {
+    for (const asset of assets) Object.freeze(asset);
+    Object.freeze(assets);
+    preparedUriScans.add(Object.freeze(prepared));
+  }
+  return prepared;
 }
 
 function preparedGeneratedAsset(
@@ -1863,15 +1890,23 @@ async function executeNativeWorkflow(
   if (emitted == null) throw new Error("No native source units supplied.");
   const extra = units?.sources.slice(1) ?? [];
   const emittedUnits = [emitted, ...extra];
-  const buildUnits = emittedUnits.flatMap(
-    (unit) => unit.compilationUnits ?? [unit],
-  );
-  const stagedUnits = emittedUnits.flatMap((unit) =>
-    [unit].concat(unit.compilationUnits ?? []),
-  );
+  const buildNames = emittedUnits
+    .flatMap((unit) => unit.compilationUnits ?? [unit])
+    .map((unit) => unit.sourceName);
+  const stagedUnits = emittedUnits
+    .flatMap((unit) => [unit].concat(unit.compilationUnits ?? []))
+    .map(({ source, sourceName }) => ({ source, sourceName }));
   const sourceNames = new Set<string>();
   for (const unit of stagedUnits) {
     const name = unit.sourceName.toLowerCase();
+    if (name === privateUriScanHeaderName) {
+      return diagnosticResult(
+        hostDiagnostic(
+          sourceId,
+          "The generated URI scan header name is reserved.",
+        ),
+      );
+    }
     if (!isPortableAssetName(unit.sourceName) || sourceNames.has(name)) {
       throw new Error("Invalid or duplicate native source unit name.");
     }
@@ -1881,7 +1916,7 @@ async function executeNativeWorkflow(
     // eslint-disable-next-line no-await-in-loop -- Ordered unit staging.
     await host.writeTextFile(join(directory, unit.sourceName), unit.source);
   }
-  const generatedSourcePath = join(directory, buildUnits[0]!.sourceName);
+  const generatedSourcePath = join(directory, buildNames[0]!);
   // Names are validated, keyed, and staged from one copy of the
   // registration, so a provider cannot rename a unit in between.
   const runtime = snapshotRuntimeInput(runtimeProvider.getRuntimeInput());
@@ -2003,6 +2038,9 @@ async function executeNativeWorkflow(
     archiveReuse === "enabled" && reuse != null && toolchainEnvironment != null
       ? host.cache
       : undefined;
+  const selectedUri = generatedAssets.some(
+    ({ asset }) => asset.name === privateUriScanHeaderName,
+  );
   let cachedArchivePath: string | undefined;
   let publishArchivePath: string | undefined;
   let cacheLock: CompilerCacheLock | undefined;
@@ -2020,6 +2058,11 @@ async function executeNativeWorkflow(
           bundled?.get(asset.name)?.source ??
           // eslint-disable-next-line no-await-in-loop -- Reads settle in order.
           (await host.readTextFile(asset.url));
+        if (!selectedUri && isSelectedUriConsumer(asset, contents)) {
+          return diagnosticResult(
+            hostDiagnostic(asset.url.href, missingUriScan),
+          );
+        }
         loadedAssets.push({ asset, contents });
       }
     } else {
@@ -2100,6 +2143,11 @@ async function executeNativeWorkflow(
           held ??
           // eslint-disable-next-line no-await-in-loop -- Reads are ordered.
           (await host.readTextFile(asset.url));
+        if (!selectedUri && isSelectedUriConsumer(asset, contents)) {
+          return diagnosticResult(
+            hostDiagnostic(asset.url.href, missingUriScan),
+          );
+        }
         // eslint-disable-next-line no-await-in-loop -- Copies settle in order.
         await host.writeTextFile(destination, contents);
         copiedAssets.push({ asset, destination });
@@ -2142,11 +2190,11 @@ async function executeNativeWorkflow(
       }),
       generatedSourcePath,
       ...includePropertiesWhen(() => {
-        if (units == null && buildUnits.length === 1) return undefined;
+        if (units == null && buildNames.length === 1) return undefined;
         return {
-          additionalGeneratedSourcePaths: buildUnits
+          additionalGeneratedSourcePaths: buildNames
             .slice(1)
-            .map((unit) => join(directory, unit.sourceName)),
+            .map((name) => join(directory, name)),
           prebuiltObjectPaths: units?.prebuiltObjectPaths ?? [],
         };
       }),
