@@ -170,6 +170,7 @@ interface EmitState {
   readonly scalarKinds: Map<number, "boolean" | "smi">;
   readonly strict: boolean;
   readonly observeSpecialization: boolean;
+  readonly hasStringBuilder: boolean;
   /**
    * True while emitting a generator body. Its root slots belong to the
    * generator record rather than a native frame, so leaving the function
@@ -193,6 +194,12 @@ function emitNormalReturn(state: EmitState, value: string, indent = ""): void {
       value,
     ),
   );
+  if (state.hasStringBuilder) {
+    // A return can leave host scratch if the entry never finishes the builder.
+    state.usesAbrupt = true;
+    line(state, `${indent}goto abrupt;`);
+    return;
+  }
   if (!state.generator) {
     line(state, renderC(emittedC.normalReturn.releaseRoots, indent));
   }
@@ -4824,6 +4831,7 @@ function emitFunction(
         .filter((binding) => binding.declaration === "function")
         .map((binding) => binding.id),
     ),
+    hasStringBuilder,
     nextRecursiveTarget: 0,
     observeSpecialization,
     scalarKinds: new Map(),

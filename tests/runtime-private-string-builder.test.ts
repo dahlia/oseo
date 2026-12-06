@@ -57,6 +57,10 @@ const smallSource = `
 import { appendUnit, finishString } from "oseo:private/string";
 export function build(unit) {
   appendUnit(unit);
+  if (unit === 66) return;
+  if (unit === 67) {
+    try { return unit; } finally { unit = 0; }
+  }
   return finishString();
 }
 `;
@@ -160,8 +164,12 @@ function checkCleanup(source: string, outlined: boolean): void {
       /while \(continuation != SIZE_MAX\) \{[^}]+\}\s*$/u,
     );
   } else {
-    assert.match(source, /OseoPrivateStringBuilder string_builder = \{0\};/u);
-    assert.match(source.slice(0, release), /abrupt:;?\s*$/u);
+    const declaration = "OseoPrivateStringBuilder string_builder = {0};";
+    const start = source.indexOf(declaration);
+    assert.ok(start >= 0);
+    const body = source.slice(start, release);
+    assert.match(body, /abrupt:;?\s*$/u);
+    assert.doesNotMatch(body, /oseo_roots_release\(|return result;/u);
   }
 }
 
@@ -186,8 +194,6 @@ test("private string builder lifecycle and failures", { skip }, async () => {
     const small = prepared.assets.find(({ name }) => name === "small.c");
     const outlined = prepared.assets.find(({ name }) => name === "outlined.c");
     assert.ok(small && outlined);
-    checkCleanup(small.contents, false);
-    checkCleanup(outlined.contents, true);
     const result = await runNativeUnits(
       {
         sources: [
@@ -209,6 +215,8 @@ test("private string builder lifecycle and failures", { skip }, async () => {
     );
     assert.equal(result.exitStatus, 0, result.stderr);
     assert.equal(result.stdout, "private string builders ok\n");
+    checkCleanup(small.contents, false);
+    checkCleanup(outlined.contents, true);
   });
 });
 

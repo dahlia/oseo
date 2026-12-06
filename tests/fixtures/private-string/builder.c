@@ -268,10 +268,16 @@ int main(void) {
     live[2] = require_normal(oseo_object_create(&context, oseo_null()));
     check_entry(&context, oseo_private_entry_builder_outlined, live);
     context.collect_every_safepoint = true;
-    const OseoValue unit = oseo_number(65);
+    OseoValue unit = oseo_number(65);
     OseoValue small = require_normal(oseo_private_entry_builder_small(
         &context, oseo_undefined(), 1u, &unit));
     assert(oseo_internal_string_is_ascii(small, "A"));
+    unit = oseo_number(66);
+    assert(require_normal(oseo_private_entry_builder_small(
+        &context, oseo_undefined(), 1u, &unit)) == oseo_undefined());
+    unit = oseo_number(67);
+    assert(require_normal(oseo_private_entry_builder_small(
+        &context, oseo_undefined(), 1u, &unit)) == unit);
     check_entry(&context, oseo_private_entry_builder_outlined, live);
     check_growth(&context);
     check_finish(&context);
