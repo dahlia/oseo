@@ -171,7 +171,7 @@ export function createPrivateUriScanRegistry(
                   sourceDiagnostic(
                     canonicalId,
                     issue,
-                    "Expected imports and one directly exported scan function.",
+                    "Statement is outside the closed private URI scan grammar.",
                   ),
                 ],
                 parsed: false,

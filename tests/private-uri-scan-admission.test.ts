@@ -300,15 +300,36 @@ for (const [label, registration] of [
 const mutations = [
   ["module directive", "import {", '"unexpected"; import {'],
   ["function directive", "const length", '"unexpected"; const length'],
+  [
+    "directive introduced by erasure",
+    "const length",
+    '"unexpected" as string; const length',
+  ],
+  ["erased statement", "const length", "type Hidden = number; const length"],
   ["empty export", "  return;\n}", "  return;\n}\nexport {};"],
   ["extra module effect", "\nexport function", "\nconsume(); export function"],
   ["missing import", "codeUnitAt as read,", ""],
   ["extra import", "codeUnitAt as read,", "codeUnitAt as read, finishString,"],
   ["foreign import", "oseo:private/string", "./other.js"],
   [
+    "type-only import",
+    "import {",
+    'import type { Hidden } from "./other.js"; import {',
+  ],
+  [
+    "type-only specifier",
+    "codeUnitAt as read,",
+    "codeUnitAt as read, type Hidden,",
+  ],
+  [
     "empty import attributes",
     'oseo:private/string";',
     'oseo:private/string" with {};',
+  ],
+  [
+    "comment before empty attributes",
+    'oseo:private/string";',
+    'oseo:private/string" with // comment\u2028{};',
   ],
   ["non-simple formal", "reserved: boolean", "reserved = false"],
   ["generator entry", "export function", "export function*"],

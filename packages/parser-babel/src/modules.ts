@@ -151,7 +151,7 @@ function attributedSpecifier(
   const source = node(value.source);
   const suffix = context.input.source
     .slice(source?.end ?? 0, value.end ?? 0)
-    .replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/gu, "");
+    .replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*/gu, "");
   if (nodes(value.attributes).length === 0 && !/\bwith\s*\{/u.test(suffix))
     return specifier;
   const attributes: SyntaxImportAttribute[] = [];
@@ -492,6 +492,38 @@ export function moduleProgram(
   };
 }
 
+/** Refuse statement forms that could disappear before HIR validation. */
+function privateEntryStatementIssue(
+  item: BabelNode | undefined,
+): BabelNode | undefined {
+  switch (item?.type) {
+    case undefined:
+    case "ExpressionStatement":
+    case "ReturnStatement":
+      return undefined;
+    case "BlockStatement":
+      for (const child of nodes(item.body)) {
+        const issue = privateEntryStatementIssue(child);
+        if (issue != null) return issue;
+      }
+      return undefined;
+    case "IfStatement":
+      return (
+        privateEntryStatementIssue(node(item.consequent)) ??
+        privateEntryStatementIssue(node(item.alternate))
+      );
+    case "WhileStatement":
+      return privateEntryStatementIssue(node(item.body));
+    case "VariableDeclaration":
+      return item.declare !== true &&
+        (item.kind === "const" || item.kind === "let")
+        ? undefined
+        : item;
+    default:
+      return item;
+  }
+}
+
 /** Find module items that must survive the private entry's source check. */
 function privateEntryIssue(file: BabelNode): BabelNode | undefined {
   const program = node(file.program) ?? file;
@@ -499,15 +531,24 @@ function privateEntryIssue(file: BabelNode): BabelNode | undefined {
   if (directive != null) return directive;
   let found = false;
   for (const item of nodes(program.body)) {
-    if (item.type === "ImportDeclaration") continue;
+    if (item.type === "ImportDeclaration") {
+      if (item.importKind === "type") return item;
+      const erasedSpecifier = nodes(item.specifiers).find(
+        (specifier) => specifier.importKind === "type",
+      );
+      if (erasedSpecifier != null) return erasedSpecifier;
+      continue;
+    }
     const fn =
       item.type === "ExportNamedDeclaration"
         ? node(item.declaration)
         : undefined;
     if (found || fn?.type !== "FunctionDeclaration") return item;
     found = true;
-    const first = nodes(node(fn.body)?.directives)[0];
-    if (first != null) return first;
+    const body = node(fn.body);
+    const issue =
+      nodes(body?.directives)[0] ?? privateEntryStatementIssue(body);
+    if (issue != null) return issue;
   }
   return undefined;
 }
@@ -519,7 +560,8 @@ export function convertModule(
   observeSource?: ModuleSourceObserver,
 ): ModuleFrontendResult {
   const locations = createSourceIndex(input.source);
-  const issue = observeSource == null ? undefined : privateEntryIssue(file);
+  const originalIssue =
+    observeSource == null ? undefined : privateEntryIssue(file);
   const erased = eraseTypeSyntax(input, locations, file);
   let parserErrors: readonly ParserError[] = [];
   if (Array.isArray(file.errors)) {
@@ -608,11 +650,14 @@ export function convertModule(
     };
   }
   const module = withImportCalls(context, converted);
-  observeSource?.({
-    source: input.source,
-    module,
-    privateEntryIssue: issue == null ? undefined : location(context, issue),
-  });
+  if (observeSource != null) {
+    const issue = originalIssue ?? privateEntryIssue(file);
+    observeSource({
+      source: input.source,
+      module,
+      privateEntryIssue: issue == null ? undefined : location(context, issue),
+    });
+  }
   return { diagnostics: [], module, parsed: true, sourceId: input.sourceId };
 }
 
