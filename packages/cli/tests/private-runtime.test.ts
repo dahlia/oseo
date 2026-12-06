@@ -375,7 +375,8 @@ test("editing the string header invalidates a prepared archive", async () => {
     );
   const prepared = await prepare();
   state.hooks.onBuild = () => {
-    state.files.set(header.url.href, "/* edited header */");
+    // Model a decoder that hides a leading BOM from the staging text.
+    state.sizes.set(fileURLToPath(header.url), 4);
   };
   await assert.rejects(
     runNativeUnits(
@@ -401,6 +402,63 @@ test("editing the string header invalidates a prepared archive", async () => {
     state.keys[0]?.runtimeAssets,
     state.keys[1]?.runtimeAssets,
   );
+  assert.equal(
+    state.keys[0]?.runtimeAssets.find((asset) => asset.name === header.name)
+      ?.contents,
+    state.keys[1]?.runtimeAssets.find((asset) => asset.name === header.name)
+      ?.contents,
+  );
+});
+
+test("the private module trust mapping reaches the archive key", async () => {
+  const state = fixture(stringReadSource);
+  const otherUrl = new URL("other-entry.ts", entryUrl);
+  state.files.set(otherUrl.href, "export function entry() { return 0; }");
+  const input = stringReadRuntime.getRuntimeInput();
+  const prepare = (trustedImporters: readonly string[]) =>
+    prepareNativeRuntime(state.host, state.toolchain, target, {
+      getRuntimeInput: () => ({
+        ...input,
+        generatedInputs: [
+          stringReadEntry,
+          {
+            ...stringReadEntry,
+            url: otherUrl,
+            name: "other-entry.c",
+            symbol: "oseo_private_entry_other",
+          },
+        ],
+        privateIntrinsicModule: {
+          canonicalId: privateStringModuleId,
+          trustedImporters,
+        },
+      }),
+    });
+  await prepare([entryUrl.href]);
+  await prepare([entryUrl.href, otherUrl.href]);
+  assert.notDeepEqual(
+    state.keys[0]?.runtimeAssets,
+    state.keys[1]?.runtimeAssets,
+  );
+});
+
+test("an unprepared build checks the private module registration", async () => {
+  const state = fixture(stringReadSource);
+  const input = stringReadRuntime.getRuntimeInput();
+  const result = await runNativeUnits(
+    units,
+    "main.c",
+    state.host,
+    state.toolchain,
+    "enabled",
+    undefined,
+    "checked",
+    undefined,
+    { getRuntimeInput: () => ({ ...input, generatedInputs: [] }) },
+  );
+  assert.equal(result.exitStatus, 1);
+  assert.match(result.stderr, /Invalid private intrinsic registration/u);
+  assert.deepEqual(state.plans, []);
 });
 
 test("private intrinsics require plain calls of the right arity", async () => {

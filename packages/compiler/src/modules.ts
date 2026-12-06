@@ -348,7 +348,7 @@ async function discoverModules(
     }
     if (loaded.diagnostics.length > 0) return;
     const intrinsic = loaded.privateIntrinsicModule;
-    if (intrinsic != null) {
+    if (intrinsic != null || canonicalId === privateStringModuleId) {
       const site = request?.site.location ?? {
         range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
       };
@@ -357,7 +357,7 @@ async function discoverModules(
           ...linkDiagnostic(referrer?.importerId ?? canonicalId, site, message),
           code: "OSEO1001",
         });
-      if (request?.site.edgeKind === "discovery") {
+      if (intrinsic == null || request?.site.edgeKind === "discovery") {
         fail("Module absent from the closed source snapshot.");
         return;
       }

@@ -374,6 +374,18 @@ export async function readGeneratedInput(
   return { inputDigest: await sha256Hex(`${size}\n${source}`), source };
 }
 
+/** Capture the private header as staged text and a size-aware local digest. */
+export async function readPrivateStringHeader(
+  host: CompilerHost,
+  url: URL,
+): ReturnType<typeof readGeneratedInput> {
+  if (url.protocol === "file:") {
+    return await readGeneratedInput(host, url.href, true);
+  }
+  const source = await host.readTextFile(url);
+  return { source, inputDigest: await sha256Hex(source) };
+}
+
 /** Capture nested importer lists along with all generated input URLs. */
 export function snapshotGeneratedInput(
   input: GeneratedRuntimeInput,
@@ -517,6 +529,16 @@ export async function generateRuntimeAssets(
       );
     }
   }
+  const intrinsicDigest =
+    privateIntrinsicModule == null
+      ? undefined
+      : await sha256Hex(
+          JSON.stringify([
+            privateIntrinsicModule.canonicalId,
+            privateIntrinsicModule.trustedImporters,
+            bundledDigests.get(privateStringHeaderName),
+          ]),
+        );
   for (const input of inputs) {
     const location = input.url.href;
     const fail = (reason: string): never => {
@@ -655,7 +677,11 @@ export async function generateRuntimeAssets(
           registered,
           privateIntrinsicModule,
         );
-        contents = `/* ${generator} */\n${contents}`;
+        const registration =
+          intrinsicDigest == null
+            ? ""
+            : `; private string registration sha256 ${intrinsicDigest}`;
+        contents = `/* ${generator}${registration} */\n${contents}`;
       } else {
         contents = generatePrivateRuntimeEntry(
           frontend,

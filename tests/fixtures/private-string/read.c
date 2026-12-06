@@ -87,6 +87,14 @@ static void check_entry(Entry entry, bool force_collection) {
     assert(context.allocation_attempts == attempts);
     assert(context.collections == collections);
 
+    const uint16_t reversed_ends[] = {0xdc00, 0x61, 0xd800};
+    slots[0] = string(&context, reversed_ends, 3u);
+    slots[1] = oseo_number(0);
+    expect_unit(entry(&context, oseo_undefined(), 2u, slots), 0xdc00);
+    slots[1] = oseo_number(2);
+    expect_unit(entry(&context, oseo_undefined(), 2u, slots), 0xd800);
+    slots[0] = string(&context, units, 6u);
+
     const OseoValue bad_indices[] = {
         oseo_boolean(false), oseo_number(0.5), oseo_number(NAN),
         oseo_number(INFINITY),

@@ -215,6 +215,52 @@ function testModule(sourceId: string, source: string): SyntaxModule {
   };
 }
 
+test("ordinary sources cannot occupy the private string ID", async () => {
+  const sourceId = "file:///app/entry.mjs";
+  const specifier = {
+    value: privateStringModuleId,
+    range,
+    byteRange: { start: 0, end: privateStringModuleId.length },
+  };
+  const compile = (dynamic: boolean) =>
+    buildModuleGraph(
+      {
+        parseModule: (input) => ({
+          diagnostics: [],
+          parsed: true,
+          sourceId: input.sourceId,
+          module:
+            input.sourceId !== sourceId
+              ? testModule(input.sourceId, "")
+              : dynamic
+                ? {
+                    ...testModule(sourceId, ""),
+                    importCalls: [{ kind: "import-call", range, specifier }],
+                  }
+                : testModule(sourceId, privateStringModuleId),
+        }),
+      },
+      {
+        load: (id) =>
+          Promise.resolve({
+            diagnostics: [],
+            source: { sourceId: id, source: "", sourceHash: id },
+          }),
+      },
+      { resolve: (_, site) => ({ canonicalId: site.value, diagnostics: [] }) },
+      sourceId,
+    );
+  for (const result of await Promise.all([compile(false), compile(true)])) {
+    assert.equal(result.graph, undefined);
+    assert.equal(result.diagnostics[0]?.sourceId, sourceId);
+    assert.equal(result.diagnostics[0]?.code, "OSEO1001");
+    assert.match(
+      result.diagnostics[0]?.message ?? "",
+      /Module absent from the closed source snapshot/u,
+    );
+  }
+});
+
 test("rejects a JSON entry with its own source diagnostic", async () => {
   const entryId = "file:///app/data.json";
   const result = await buildModuleGraph(

@@ -120,6 +120,7 @@ import {
   privateFfiAdapterGenerator,
   privateFfiEntryGenerator,
   privateStringHeaderName,
+  readPrivateStringHeader,
   readGeneratedInput,
   sameGeneratedInput,
   snapshotGeneratedInput,
@@ -1085,6 +1086,8 @@ export interface PreparedRuntimeAsset {
   readonly generated?: GeneratedRuntimeProvenance;
   /** Original digest of a bundled FFI provider or header. */
   readonly ffiInputDigest?: string;
+  /** Original digest of the header used by a private string registration. */
+  readonly privateStringHeaderDigest?: string;
   readonly kind: RuntimeAsset["kind"];
   readonly location: string;
   readonly name: string;
@@ -1331,13 +1334,16 @@ async function requirePreparedGeneratedInputs(
       (asset) =>
         asset.kind === "header" && asset.name === privateStringHeaderName,
     );
-    const observed =
+    const captured =
       header == null
         ? undefined
-        : await host
-            .readTextFile(new URL(header.location))
-            .catch(() => undefined);
-    if (header == null || observed !== header.contents) {
+        : await readPrivateStringHeader(host, new URL(header.location)).catch(
+            () => undefined,
+          );
+    if (
+      captured == null ||
+      captured.inputDigest !== header?.privateStringHeaderDigest
+    ) {
       throw new PreparedNativeRuntimeMismatchError("private string header");
     }
   }
@@ -1373,8 +1379,11 @@ async function requirePreparedGeneratedInputs(
   }
 }
 
-/** Capture bundled FFI files once for both archive identity and staging. */
-async function captureFfiFiles(host: CompilerHost, runtime: RuntimeInput) {
+/** Capture registered private headers and providers once for archive builds. */
+async function captureBundledRuntimeInputs(
+  host: CompilerHost,
+  runtime: RuntimeInput,
+) {
   const names = new Set(
     runtime.generatedInputs?.flatMap((input) =>
       input.kind === "ffi-adapter" && input.provider != null
@@ -1382,15 +1391,21 @@ async function captureFfiFiles(host: CompilerHost, runtime: RuntimeInput) {
         : [],
     ),
   );
+  const privateHeader = (asset: RuntimeAsset) =>
+    runtime.privateIntrinsicModule != null &&
+    asset.kind === "header" &&
+    asset.name === privateStringHeaderName;
   return new Map(
     await Promise.all(
       runtime.assets
-        .filter((a) => names.has(a.name))
+        .filter((asset) => privateHeader(asset) || names.has(asset.name))
         .map(
           async (asset) =>
             [
               asset.name,
-              await readGeneratedInput(host, asset.url.href, true),
+              privateHeader(asset)
+                ? await readPrivateStringHeader(host, asset.url)
+                : await readGeneratedInput(host, asset.url.href, true),
             ] as const,
         ),
     ),
@@ -1477,18 +1492,25 @@ export async function prepareNativeRuntime(
   }));
   // Generated inputs are copied at the same point, URLs included.
   const generatedInputs = runtime.generatedInputs ?? [];
-  const bundled = await captureFfiFiles(host, runtime);
+  const bundled = await captureBundledRuntimeInputs(host, runtime);
   const registeredAssets: readonly PreparedRuntimeAsset[] = await Promise.all(
     descriptors.map(async (descriptor) => {
       const file = bundled.get(descriptor.name);
       if (file != null) {
-        return {
+        const asset = {
           kind: descriptor.kind,
           location: descriptor.location,
           name: descriptor.name,
           contents: file.source,
-          ffiInputDigest: file.inputDigest,
         };
+        return Object.assign(
+          asset,
+          runtime.privateIntrinsicModule != null &&
+            descriptor.kind === "header" &&
+            descriptor.name === privateStringHeaderName
+            ? { privateStringHeaderDigest: file.inputDigest }
+            : { ffiInputDigest: file.inputDigest },
+        );
       }
       return {
         kind: descriptor.kind,
@@ -1864,7 +1886,9 @@ async function executeNativeWorkflow(
   // one; otherwise they are generated here, from one read of each input,
   // before any key is derived or any runtime source is staged.
   let generatedAssets: readonly StagedRuntimeAsset[] = [];
-  let bundled: Awaited<ReturnType<typeof captureFfiFiles>> | undefined;
+  let bundled:
+    | Awaited<ReturnType<typeof captureBundledRuntimeInputs>>
+    | undefined;
   if (prepared != null) {
     generatedAssets = prepared.assets
       .slice(runtime.assets.length)
@@ -1872,9 +1896,12 @@ async function executeNativeWorkflow(
         asset: { kind: asset.kind, name: asset.name },
         contents: asset.contents,
       }));
-  } else if (generatedDescriptors.length > 0) {
+  } else if (
+    generatedDescriptors.length > 0 ||
+    runtime.privateIntrinsicModule != null
+  ) {
     try {
-      bundled = await captureFfiFiles(host, runtime);
+      bundled = await captureBundledRuntimeInputs(host, runtime);
       generatedAssets = (
         await generateRuntimeAssets(
           host,

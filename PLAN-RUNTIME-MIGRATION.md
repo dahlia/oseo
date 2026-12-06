@@ -76,8 +76,9 @@ module entry URLs. Its `codeUnitAt()` binding is available only as a direct
 call with two arguments. It reads one UTF-16 unit from a String using an
 in-range integral Number and returns an immediate Number. The helper
 performs no coercion, allocation, or collection. The archive key includes
-*runtime\_private\_string.h*, and a prepared runtime rechecks the header
-alongside the generated entries before build steps.
+*runtime\_private\_string.h* and the registered importer URLs. A runtime
+prepared with the registration rechecks the header alongside the generated
+entries before build steps.
 
 The emitted-C probe used a module entry that reads one code unit, then adds
 zero twenty times in each of two loop iterations. Node.js 24.22.3 and Deno
