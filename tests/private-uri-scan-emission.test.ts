@@ -1,0 +1,452 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import process from "node:process";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import {
+  prepareNativeRuntime,
+  runNativeUnits,
+  type PreparedNativeRuntime,
+} from "../packages/cli/src/index.ts";
+import {
+  privateUriScanConsumer,
+  privateUriScanGenerator,
+  privateUriScanHeaderName,
+  privateUriScanInternalHeader,
+  privateUriScanSelection,
+  registerPrivateUriScanInput,
+  sha256Hex,
+} from "../packages/cli/src/private-runtime.ts";
+import { targetForExecutionHost } from "../packages/compiler/src/index.ts";
+import type {
+  CompilerHost,
+  ProcessRequest,
+  RuntimeInputProvider,
+} from "../packages/compiler/src/index.ts";
+import {
+  createDenoHost,
+  createNodeHost,
+  normalizeExecutionHost,
+} from "../packages/host/src/index.ts";
+import { cRuntimeProvider } from "../packages/runtime-c/src/index.ts";
+import { runNativeCli } from "./native-cli.ts";
+import {
+  nativeBuildConfiguration,
+  nativeToolchain,
+} from "./native-toolchain.ts";
+
+const nativeTarget = targetForExecutionHost(
+  normalizeExecutionHost(process.platform, process.arch),
+);
+const skip = nativeTarget == null ? "requires a supported native host" : false;
+const concrete = process.versions.deno ? createDenoHost() : createNodeHost();
+const fixture = new URL(
+  "fixtures/private-uri-scan/encode.ts.txt",
+  import.meta.url,
+);
+
+async function compose(directory: URL, source: string, small = false) {
+  const original = cRuntimeProvider.getRuntimeInput();
+  const url = new URL("encode.ts", directory);
+  const consumer = original.assets.find(
+    (a) => a.name === privateUriScanConsumer,
+  );
+  const internal = original.assets.find(
+    (a) => a.name === privateUriScanInternalHeader,
+  );
+  assert.equal(consumer?.kind, "source");
+  assert.equal(internal?.kind, "header");
+  const selected =
+    privateUriScanSelection + (await readFile(consumer.url, "utf8"));
+  const selectedUrl = new URL(consumer.name, directory);
+  const internalUrl = new URL(internal.name, directory);
+  const header = await readFile(internal.url, "utf8");
+  const cap = "#define OSEO_MAX_STRING_LENGTH ((size_t)536870888u)\n";
+  assert.equal(header.split(cap).length, 2);
+  const limited = small
+    ? header.replace(cap, "#define OSEO_MAX_STRING_LENGTH ((size_t)256u)\n")
+    : header;
+  await Promise.all([
+    writeFile(url, source),
+    writeFile(selectedUrl, selected),
+    writeFile(internalUrl, limited),
+  ]);
+  const [sourceDigest, consumerDigest] = await Promise.all([
+    sha256Hex(source),
+    sha256Hex(selected),
+  ]);
+  const input = registerPrivateUriScanInput(url, sourceDigest, consumerDigest);
+  const c = original.assets.map((asset) =>
+    asset === internal ? { ...asset, url: internalUrl } : asset,
+  );
+  const candidate = c.map((asset) =>
+    asset === consumer ? { ...asset, url: selectedUrl } : asset,
+  );
+  return {
+    control: { getRuntimeInput: () => ({ ...original, assets: c }) },
+    runtime: {
+      getRuntimeInput: () => ({
+        ...original,
+        assets: candidate,
+        generatedInputs: [input],
+      }),
+    },
+    input,
+    internalUrl,
+    selectedUrl,
+  };
+}
+
+async function withWorkspace(
+  action: (
+    directory: URL,
+    host: CompilerHost,
+    requests: ProcessRequest[],
+  ) => Promise<void>,
+): Promise<void> {
+  const path = await concrete.makeTemporaryDirectory("oseo-uri-scan-");
+  const directory = pathToFileURL(`${path}/`);
+  const cache = concrete.cache;
+  assert.ok(cache);
+  const requests: ProcessRequest[] = [];
+  const host: CompilerHost = {
+    ...concrete,
+    cache: {
+      ...cache,
+      async getDirectory(name) {
+        const local = join(path, name);
+        await mkdir(local, { recursive: true });
+        return local;
+      },
+    },
+    run(request) {
+      requests.push(request);
+      return concrete.run(request);
+    },
+  };
+  try {
+    await action(directory, host, requests);
+  } finally {
+    await concrete.remove(path);
+  }
+}
+
+function include(prepared: PreparedNativeRuntime) {
+  const [header, ...others] = prepared.assets.filter(
+    (asset) => asset.generated,
+  );
+  assert.equal(others.length, 0);
+  assert.equal(header?.name, privateUriScanHeaderName);
+  assert.equal(header.kind, "header");
+  assert.equal(header.generated?.generator, privateUriScanGenerator);
+  assert.equal(header.generated.target, prepared.target.name);
+  return header;
+}
+
+test(
+  "the URI include follows source operations and pins its inputs",
+  { skip },
+  async () => {
+    assert.ok(nativeTarget);
+    const target = nativeTarget;
+    await withWorkspace(async (directory, host) => {
+      const source = await readFile(fixture, "utf8");
+      const first = await compose(directory, source);
+      const prepare = (runtime: RuntimeInputProvider) =>
+        prepareNativeRuntime(host, nativeToolchain, target, runtime);
+      const original = await prepare(first.runtime);
+      const header = include(original);
+      assert.equal(header.location, first.input.url.href);
+      assert.equal(header.generated?.digest, await sha256Hex(header.contents));
+      assert.match(
+        header.contents,
+        /OSEO_MAX_STRING_LENGTH <= UINT32_C\(536870888\)/u,
+      );
+      assert.match(
+        header.contents,
+        /\(uint32_t\)string_object\(string_value\)->length/u,
+      );
+      assert.equal(
+        header.contents.match(/string_object\(string_value\)->units\[/gu)
+          ?.length,
+        2,
+      );
+      assert.equal(header.contents.match(/span\[1\] =/gu)?.length, 1);
+      assert.equal(header.contents.match(/span\[3\] =/gu)?.length, 10);
+      assert.equal(header.contents.match(/return appended;/gu)?.length, 11);
+      assert.equal(header.contents.match(/return uri_error\(/gu)?.length, 3);
+      assert.match(header.contents, /return normal\(oseo_undefined\(\)\);\n$/u);
+      assert.doesNotMatch(
+        header.contents,
+        /oseo_roots|oseo_private_|finishString/u,
+      );
+
+      const active = first.runtime.getRuntimeInput();
+      await assert.rejects(
+        prepare({
+          getRuntimeInput: () => ({ ...active, generatedInputs: [] }),
+        }),
+        /needs a registered private scan/u,
+      );
+      const forged = { ...first.input };
+      await assert.rejects(
+        prepare({
+          getRuntimeInput: () => ({ ...active, generatedInputs: [forged] }),
+        }),
+        /Invalid private URI scan registration/u,
+      );
+      await assert.rejects(
+        prepare({
+          getRuntimeInput: () => ({
+            ...active,
+            assets: [
+              ...active.assets,
+              {
+                name: privateUriScanHeaderName.toUpperCase(),
+                kind: "header",
+                url: first.internalUrl,
+              },
+            ],
+          }),
+        }),
+        /header name is reserved/u,
+      );
+
+      const alteredSource = source.replace("unit >= 65", "unit >= (60 + 6)");
+      assert.notEqual(alteredSource, source);
+      await writeFile(first.input.url, alteredSource);
+      await assert.rejects(
+        prepare(first.runtime),
+        /Stale private URI scan source/u,
+      );
+      const altered = await compose(directory, alteredSource);
+      const after = await prepare(altered.runtime);
+      assert.match(include(after).contents, /UINT32_C\(60\) \+ UINT32_C\(6\)/u);
+      assert.notEqual(after.archiveKey, original.archiveKey);
+
+      const typed = await compose(
+        directory,
+        source.replace("text: string", "text: number"),
+      );
+      const annotated = await prepare(typed.runtime);
+      const body = (asset: typeof header) =>
+        asset.contents.slice(asset.contents.indexOf("*/\n") + 3);
+      assert.equal(body(include(annotated)), body(header));
+      assert.notEqual(annotated.archiveKey, original.archiveKey);
+      await writeFile(typed.selectedUrl, "/* stale consumer */\n");
+      await assert.rejects(
+        prepare(typed.runtime),
+        /Missing or stale C inputs/u,
+      );
+    });
+  },
+);
+
+const program = `
+const text = "Aaz09-_.!~*'();/?:@&=+$,# %\\0é中😀";
+console.log(encodeURI(text));
+console.log(encodeURIComponent(text));
+console.log(encodeURI({
+  toString() { return " /" + encodeURIComponent("/"); },
+}));
+for (const encode of [encodeURI, encodeURIComponent]) {
+  for (const bad of ["\\ud800", "\\udfff", "\\ud800 "]) {
+    try { encode(bad); }
+    catch (error) { console.log(error.name, error.message); }
+  }
+}
+`;
+
+const smallCases = `
+for (const encode of [encodeURI, encodeURIComponent]) {
+  console.log(encode("A".repeat(253) + " ").length);
+  for (const last of [" \\udfff", "\\ud800 "]) {
+    try { encode("A".repeat(254) + last); }
+    catch (error) { console.log(error.name, error.message); }
+  }
+}
+`;
+
+async function emitUser(
+  host: CompilerHost,
+  url: URL,
+  runtime: RuntimeInputProvider,
+) {
+  const emitted = await runNativeCli(
+    { args: ["build", "--emit-c", url.href], version: "0.0.0" },
+    host,
+    undefined,
+    undefined,
+    { runtime },
+  );
+  assert.equal(emitted.exitStatus, 0, emitted.stderr);
+  return emitted.stdout;
+}
+
+test(
+  "private URI archives isolate the selected scan and String cap",
+  { skip },
+  async (t) => {
+    assert.ok(nativeTarget);
+    const target = nativeTarget;
+    await withWorkspace(async (directory, host, requests) => {
+      t.diagnostic(`${target.name} / ${nativeBuildConfiguration}`);
+      const source = await readFile(fixture, "utf8");
+      const cappedDir = new URL("capped/", directory);
+      await mkdir(cappedDir);
+      const ordinary = await compose(directory, source);
+      const capped = await compose(cappedDir, source, true);
+      const prepare = (runtime: RuntimeInputProvider) =>
+        prepareNativeRuntime(host, nativeToolchain, target, runtime);
+      const [base, cap, chosen, chosenCap] = await Promise.all([
+        prepare(ordinary.control),
+        prepare(capped.control),
+        prepare(ordinary.runtime),
+        prepare(capped.runtime),
+      ]);
+      assert.equal(
+        new Set(
+          [base, cap, chosen, chosenCap].map((runtime) => runtime.archiveKey),
+        ).size,
+        4,
+      );
+      assert.notEqual(include(chosen).contents, include(chosenCap).contents);
+
+      const url = new URL("program.js", directory);
+      await writeFile(url, program + smallCases);
+      const c = await emitUser(host, url, ordinary.control);
+      assert.equal(await emitUser(host, url, ordinary.runtime), c);
+      assert.equal(c.match(/\nint main\(/gu)?.length, 1);
+      assert.doesNotMatch(c, /runtime_uri_scan/u);
+      const direct = await runNativeCli(
+        {
+          args: ["build", "--emit-c", ordinary.input.url.href],
+          version: "0.0.0",
+        },
+        host,
+        undefined,
+        undefined,
+        { runtime: ordinary.runtime },
+      );
+      assert.equal(direct.exitStatus, 1);
+      assert.match(direct.stderr, /private runtime entry/iu);
+      const execute = (
+        runtime: RuntimeInputProvider,
+        prepared?: PreparedNativeRuntime,
+        forced = true,
+        reuse: "enabled" | "disabled" = "enabled",
+      ) =>
+        runNativeUnits(
+          {
+            prebuiltObjectPaths: [],
+            sources: [{ source: c, sourceName: "program.c" }],
+          },
+          url.href,
+          host,
+          nativeToolchain,
+          reuse,
+          prepared,
+          nativeBuildConfiguration,
+          {
+            environment: {
+              variables: forced ? { OSEO_GC_EVERY_SAFEPOINT: "1" } : {},
+            },
+          },
+          runtime,
+        );
+      await assert.rejects(
+        execute(ordinary.runtime, base),
+        /different runtime asset set/u,
+      );
+      await assert.rejects(
+        execute(capped.runtime, chosen),
+        /different runtime asset set/u,
+      );
+
+      const compiledUri = () =>
+        requests.some((request) =>
+          request.args.some(
+            (arg) =>
+              arg === privateUriScanConsumer ||
+              arg.endsWith(`/${privateUriScanConsumer}`),
+          ),
+        );
+      const result = await execute(ordinary.control, base);
+      assert.equal(result.exitStatus, 0, result.stderr);
+      assert.match(result.stdout, /%F0%9F%98%80/u);
+      requests.length = 0;
+      const selected = await execute(ordinary.runtime, chosen);
+      assert.equal(selected.exitStatus, 0, selected.stderr);
+      assert.equal(selected.stdout, result.stdout);
+      assert.ok(compiledUri(), "selected archive has its own cold build");
+      assert.ok(
+        !requests.some((request) =>
+          request.args.some((arg) => arg.endsWith(privateUriScanHeaderName)),
+        ),
+        "the header is never compiled as a translation unit",
+      );
+      requests.length = 0;
+      const warm = await execute(ordinary.runtime, chosen, false);
+      assert.equal(warm.exitStatus, 0, warm.stderr);
+      assert.equal(warm.stdout, result.stdout);
+      assert.equal(compiledUri(), false, "the selected archive is reused");
+
+      const small = await execute(capped.control, cap);
+      assert.equal(small.exitStatus, 0, small.stderr);
+      assert.match(
+        small.stdout,
+        /256\nRangeError Invalid string length\.\nURIError/u,
+      );
+      const candidate = await execute(capped.runtime, chosenCap);
+      assert.equal(candidate.exitStatus, 0, candidate.stderr);
+      assert.equal(candidate.stdout, small.stdout);
+
+      const altered = await compose(
+        directory,
+        source.replace("unit >= 65", "unit >= 66"),
+      );
+      await assert.rejects(
+        execute(ordinary.runtime, chosen),
+        /generated runtime input/u,
+      );
+      const uncached = await execute(
+        altered.runtime,
+        undefined,
+        true,
+        "disabled",
+      );
+      assert.equal(uncached.exitStatus, 0, uncached.stderr);
+      assert.match(uncached.stdout, /^%41az/u);
+      await writeFile(
+        capped.internalUrl,
+        (await readFile(capped.internalUrl, "utf8")) + "\n",
+      );
+      await assert.rejects(
+        execute(capped.runtime, chosenCap),
+        /private URI scan C input/u,
+      );
+      const refreshed = await prepare(capped.runtime);
+      assert.notEqual(refreshed.archiveKey, chosenCap.archiveKey);
+      assert.notEqual(include(refreshed).contents, include(chosenCap).contents);
+    });
+  },
+);

@@ -106,6 +106,52 @@ the toolchain's target, flags, identity, watched paths, and environment.
 Editing a file in an otherwise unchanged SDK tree can escape those checks.
 Native fixtures separately check the target prototype and provider.
 
+The private URI scan trial emits an include for `uri_encode()`. The test
+composer selects the include for `encodeURI()` and `encodeURIComponent()`
+in a staged copy of *runtime\_uri.c*. The default runtime uses the C scan.
+The generated header has a reserved name and carries the source digest,
+generator version and C mapping version through the archive's keyed contents.
+Preparation pins the selected consumer and *runtime\_internal.h* as well as the
+TypeScript source. The runtime archive key also covers the target and compiler
+flags.
+
+The integrated C control at `c98a8200` has 20 operations.
+
+| Operation                                     | Owner in the trial                |
+| --------------------------------------------- | --------------------------------- |
+| 1. Validate the argument vector               | C caller                          |
+| 2. Select the operand or undefined            | C caller                          |
+| 3. Install and maintain the operand root      | C caller                          |
+| 4. Run `ToString`                             | C caller                          |
+| 5. Propagate a conversion failure             | C caller                          |
+| 6. Select reserved-unit treatment             | C caller                          |
+| 7. Initialize and release the builder         | C caller                          |
+| 8. Read String length and bounded units       | Generated from the proved reads   |
+| 9. Select always-unescaped units              | TypeScript                        |
+| 10. Select reserved units                     | TypeScript                        |
+| 11. Append one kept unit                      | Generated from the kept-unit site |
+| 12. Combine a valid surrogate pair            | TypeScript                        |
+| 13. Detect malformed surrogates in scan order | TypeScript                        |
+| 14. Construct the `URIError`                  | Existing C factory                |
+| 15. Select UTF-8 octets                       | TypeScript                        |
+| 16. Select uppercase hexadecimal digits       | TypeScript                        |
+| 17. Append one complete triplet               | Generated from the triplet sites  |
+| 18. Propagate an abrupt append result         | Generated at each append site     |
+| 19. Allocate the final String                 | C caller                          |
+| 20. Return the public completion              | C caller                          |
+
+Ten operations move, four of them to generated code. The ten retained
+operations include the `URIError` factory. Charge two new handwritten
+operations for inclusion routing and the native site mapping. Charge two
+more for scan registration and archive identity checks. This gives
+14 handwritten operations outside the TypeScript scan.
+The shared builder still owns reserve, growth and copying for both span
+widths. The String root stays in the caller, and no indexed load retains
+an interior pointer across an append. The scan's unsigned 32-bit
+arithmetic uses the proved nonnegative signed 32-bit domain. The
+generated assertion checks the C String cap against the proof bound, and
+the fixed spans hold one or three unsigned 16-bit code units.
+
 The private entry charges its actual frame. A direct synchronous adapter call
 creates no virtual JavaScript activation, so it can succeed at a call-depth
 limit where ordinary wrapper dispatch reports `OSEO2001`. Exhausting the

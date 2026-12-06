@@ -81,11 +81,13 @@ _Static_assert(
  */
 static const char uri_reserved_units[] = ";/?:@&=+$,#";
 
+#ifndef OSEO_PRIVATE_URI_SCAN
 /*
  * The eight marks 19.2.6.5 leaves unescaped beside the ASCII word
  * characters, which are the letters, the digits, and the underscore.
  */
 static const char uri_unreserved_marks[] = "-.!~*'()";
+#endif
 
 /*
  * True when `unit` is one of the ASCII units `set` lists. A unit outside
@@ -100,6 +102,7 @@ static bool uri_member(const char *set, uint16_t unit) {
     return false;
 }
 
+#ifndef OSEO_PRIVATE_URI_SCAN
 /*
  * The unreserved set every Encode leaves alone: the ASCII word
  * characters and the eight marks 19.2.6.5 names. `encodeURIComponent`
@@ -112,6 +115,7 @@ static bool uri_always_unescaped(uint16_t unit) {
     if (unit == (uint16_t)'_') return true;
     return uri_member(uri_unreserved_marks, unit);
 }
+#endif
 
 /* True when `unit` is one of the reserved units listed above. */
 static bool uri_reserved(uint16_t unit) {
@@ -123,6 +127,7 @@ static OseoResult uri_error(OseoContext *context, const char *message) {
     return oseo_internal_throw_error(context, OSEO_ERROR_URI, message);
 }
 
+#ifndef OSEO_PRIVATE_URI_SCAN
 /*
  * The UTF-8 octets of one Unicode code point, written into `octets` and
  * counted by the return value. The code point is already known to be a
@@ -150,6 +155,7 @@ static size_t uri_utf8_octets(uint32_t code_point, uint8_t octets[4]) {
     octets[3] = (uint8_t)(0x80u | (code_point & 0x3fu));
     return 4u;
 }
+#endif
 
 /*
  * Decode one well-formed UTF-8 sequence of `count` octets into
@@ -227,6 +233,9 @@ static OseoResult uri_encode(
     bool escape_reserved,
     OseoStringBuilder *builder
 ) {
+#ifdef OSEO_PRIVATE_URI_SCAN
+#include "runtime_uri_scan.generated.h"
+#else
     static const char hex_digits[] = "0123456789ABCDEF";
     const OseoString *string = string_object(string_value);
     size_t length = string->length;
@@ -281,6 +290,7 @@ static OseoResult uri_encode(
         }
     }
     return result;
+#endif
 }
 
 /* Decode(string, preserveEscapeSet), 19.2.6.6, appended into `builder`. */

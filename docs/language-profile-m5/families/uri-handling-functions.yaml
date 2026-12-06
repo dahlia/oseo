@@ -64,3 +64,5 @@ evidence:
       - packages/parser-babel/tests/basics.test.ts
       - packages/runtime-c/tests/builtin-code-registry.test.ts
       - packages/runtime-c/tests/intrinsic-graph.test.ts
+      - tests/private-uri-scan-admission.test.ts
+      - tests/private-uri-scan-emission.test.ts

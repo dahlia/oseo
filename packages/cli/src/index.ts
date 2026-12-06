@@ -120,6 +120,11 @@ import {
   privateFfiAdapterGenerator,
   privateFfiEntryGenerator,
   privateStringHeaderName,
+  privateUriScanConsumer,
+  privateUriScanGenerator,
+  privateUriScanHeaderName,
+  privateUriScanInternalHeader,
+  privateUriScanSelection,
   readPrivateStringHeader,
   readGeneratedInput,
   sameGeneratedInput,
@@ -1088,6 +1093,8 @@ export interface PreparedRuntimeAsset {
   readonly ffiInputDigest?: string;
   /** Original digest of the header used by a private string registration. */
   readonly privateStringHeaderDigest?: string;
+  /** Original digest of a staged URI scan consumer or private C header. */
+  readonly privateUriScanInputDigest?: string;
   readonly kind: RuntimeAsset["kind"];
   readonly location: string;
   readonly name: string;
@@ -1358,6 +1365,25 @@ async function requirePreparedGeneratedInputs(
     }
   }
   for (const asset of prepared.assets) {
+    if (asset.privateUriScanInputDigest != null) {
+      // eslint-disable-next-line no-await-in-loop -- Checks settle in order.
+      const captured = await readPrivateStringHeader(
+        host,
+        new URL(asset.location),
+      ).catch(() => undefined);
+      if (captured?.inputDigest !== asset.privateUriScanInputDigest) {
+        throw new PreparedNativeRuntimeMismatchError(
+          "private URI scan C input",
+        );
+      }
+    }
+    if (
+      asset.generated?.generator === privateUriScanGenerator &&
+      // eslint-disable-next-line no-await-in-loop -- Checks settle in order.
+      (await sha256Hex(asset.contents)) !== asset.generated.digest
+    ) {
+      throw new PreparedNativeRuntimeMismatchError("generated URI scan header");
+    }
     const expected = asset.generated?.inputDigest ?? asset.ffiInputDigest;
     if (expected == null) continue;
     let observed: string;
@@ -1368,7 +1394,8 @@ async function requirePreparedGeneratedInputs(
         asset.location,
         asset.ffiInputDigest != null ||
           asset.generated?.generator === privateFfiAdapterGenerator ||
-          asset.generated?.generator === privateFfiEntryGenerator,
+          asset.generated?.generator === privateFfiEntryGenerator ||
+          asset.generated?.generator === privateUriScanGenerator,
       ));
     } catch {
       throw new PreparedNativeRuntimeMismatchError("generated runtime input");
@@ -1377,6 +1404,20 @@ async function requirePreparedGeneratedInputs(
       throw new PreparedNativeRuntimeMismatchError("generated runtime input");
     }
   }
+}
+
+function isPrivateUriScanCInput(
+  runtime: RuntimeInput,
+  asset: Pick<RuntimeAsset, "kind" | "name">,
+): boolean {
+  return (
+    ((asset.kind === "source" && asset.name === privateUriScanConsumer) ||
+      (asset.kind === "header" &&
+        asset.name === privateUriScanInternalHeader)) &&
+    runtime.generatedInputs?.some(
+      (input) => input.kind === "private-uri-scan",
+    ) === true
+  );
 }
 
 /** Capture registered private headers and providers once for archive builds. */
@@ -1398,12 +1439,17 @@ async function captureBundledRuntimeInputs(
   return new Map(
     await Promise.all(
       runtime.assets
-        .filter((asset) => privateHeader(asset) || names.has(asset.name))
+        .filter(
+          (asset) =>
+            privateHeader(asset) ||
+            names.has(asset.name) ||
+            isPrivateUriScanCInput(runtime, asset),
+        )
         .map(
           async (asset) =>
             [
               asset.name,
-              privateHeader(asset)
+              privateHeader(asset) || isPrivateUriScanCInput(runtime, asset)
                 ? await readPrivateStringHeader(host, asset.url)
                 : await readGeneratedInput(host, asset.url.href, true),
             ] as const,
@@ -1509,7 +1555,9 @@ export async function prepareNativeRuntime(
             descriptor.kind === "header" &&
             descriptor.name === privateStringHeaderName
             ? { privateStringHeaderDigest: file.inputDigest }
-            : { ffiInputDigest: file.inputDigest },
+            : isPrivateUriScanCInput(runtime, descriptor)
+              ? { privateUriScanInputDigest: file.inputDigest }
+              : { ffiInputDigest: file.inputDigest },
         );
       }
       return {
@@ -1529,8 +1577,23 @@ export async function prepareNativeRuntime(
     defaultComponents.frontend,
     runtime,
     preparedTarget.name,
-    new Map([...bundled].map(([name, f]) => [name, f.inputDigest])),
+    bundled,
   );
+  const selectedUri = registeredAssets.find(
+    (asset) =>
+      asset.kind === "source" &&
+      asset.name === privateUriScanConsumer &&
+      asset.contents.startsWith(privateUriScanSelection),
+  );
+  if (
+    selectedUri != null &&
+    !generatedAssets.some((asset) => asset.name === privateUriScanHeaderName)
+  ) {
+    throw new GeneratedRuntimeInputError(
+      selectedUri.location,
+      "The selected URI consumer needs a registered private scan.",
+    );
+  }
   const assets: readonly PreparedRuntimeAsset[] = [
     ...registeredAssets,
     ...generatedAssets.map(preparedGeneratedAsset),
@@ -1823,6 +1886,17 @@ async function executeNativeWorkflow(
   // registration, so a provider cannot rename a unit in between.
   const runtime = snapshotRuntimeInput(runtimeProvider.getRuntimeInput());
   const generatedDescriptors = describeGeneratedAssets(runtime);
+  const reserved = runtime.assets.find(
+    (asset) => asset.name.toLowerCase() === privateUriScanHeaderName,
+  );
+  if (reserved != null) {
+    return diagnosticResult(
+      hostDiagnostic(
+        reserved.url.href,
+        "The generated URI scan header name is reserved.",
+      ),
+    );
+  }
   const assetNames = new Set<string>();
   for (const asset of [...runtime.assets, ...generatedDescriptors]) {
     if (!isPortableAssetName(asset.name)) {
@@ -1908,7 +1982,7 @@ async function executeNativeWorkflow(
           defaultComponents.frontend,
           runtime,
           target.name,
-          new Map([...bundled].map(([name, f]) => [name, f.inputDigest])),
+          bundled,
         )
       ).map((asset) => ({
         asset: { kind: asset.kind, name: asset.name },

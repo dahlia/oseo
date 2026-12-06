@@ -208,6 +208,10 @@ export type { NativeSourceFile } from "./native.ts";
 export type { NativeBackend } from "./native.ts";
 export type { RuntimeAsset } from "./native.ts";
 export type { GeneratedRuntimeInput } from "./native.ts";
+export type { PrivateUriScanInput } from "./native.ts";
+export type { PrivateUriScan } from "./private-uri-scan.ts";
+export { isProvedPrivateUriScan } from "./private-uri-scan.ts";
+export { createPrivateUriScanRegistry } from "./private-uri-scan-registry.ts";
 export type {
   PrivateFfiAdapter,
   PrivateFfiEntry,

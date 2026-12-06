@@ -16,7 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { emitFfiAdapter, emitPrivateRuntimeEntry } from "@oseo/backend-c";
+import {
+  emitFfiAdapter,
+  emitPrivateRuntimeEntry,
+  emitPrivateUriScan,
+  privateUriScanMapping,
+} from "@oseo/backend-c";
 import type {
   CompilerHost,
   GeneratedRuntimeInput,
@@ -28,6 +33,7 @@ import type {
   RegisteredPrivateIntrinsicModule,
   PrivateFfiAdapter,
   RuntimeInput,
+  PrivateUriScanInput,
   SourceFrontend,
   TargetName,
 } from "@oseo/compiler";
@@ -36,6 +42,7 @@ import {
   compilePrivateFfiEntry,
   compileSource,
   createFfiModuleLoader,
+  createPrivateUriScanRegistry,
   ffiAdapterName,
   isPrivateStringIntrinsic,
   privateStringModuleId,
@@ -65,6 +72,36 @@ export const privateFfiAdapterGenerator = "oseo-private-ffi/1";
 /** Header staged and rechecked with the entries that consume it. */
 export const privateStringHeaderName = "runtime_private_string.h";
 
+/** The single URI scan include and its private C dependencies. */
+export const privateUriScanHeaderName = "runtime_uri_scan.generated.h";
+export const privateUriScanConsumer = "runtime_uri.c";
+export const privateUriScanInternalHeader = "runtime_internal.h";
+export const privateUriScanGenerator = "oseo-private-uri-scan/1";
+export const privateUriScanSelection = "#define OSEO_PRIVATE_URI_SCAN 1\n";
+
+const uriScanInputs = new WeakMap<PrivateUriScanInput, string>();
+
+function isRegisteredUriScan(input: PrivateUriScanInput): boolean {
+  return uriScanInputs.get(input) === input.url.href;
+}
+
+/** Authorize the private include from a trusted composition site. */
+export function registerPrivateUriScanInput(
+  url: URL,
+  sourceDigest: string,
+  consumerDigest: string,
+): PrivateUriScanInput {
+  const input: PrivateUriScanInput = Object.freeze({
+    kind: "private-uri-scan",
+    name: privateUriScanHeaderName,
+    url: new URL(url.href),
+    sourceDigest,
+    consumerDigest,
+  });
+  uriScanInputs.set(input, input.url.href);
+  return input;
+}
+
 /**
  * Where one generated runtime unit came from. `inputDigest` is the SHA-256
  * hex digest of the input's byte size and text, as `readGeneratedInput`
@@ -88,7 +125,7 @@ export interface GeneratedRuntimeProvenance {
  */
 export interface GeneratedAssetDescriptor {
   readonly input: GeneratedRuntimeInput;
-  readonly kind: "source";
+  readonly kind: "header" | "source";
   readonly location: string;
   readonly name: string;
 }
@@ -123,7 +160,7 @@ function describeGeneratedInputs(
 ): readonly GeneratedAssetDescriptor[] {
   return inputs.map((input) => ({
     input,
-    kind: "source",
+    kind: input.kind === "private-uri-scan" ? "header" : "source",
     location: input.url.href,
     name: input.name,
   }));
@@ -143,6 +180,16 @@ export function sameGeneratedInput(
     left.kind !== right.kind
   )
     return false;
+  if (left.kind === "private-uri-scan" || right.kind === "private-uri-scan") {
+    return (
+      left.kind === "private-uri-scan" &&
+      right.kind === "private-uri-scan" &&
+      isRegisteredUriScan(left) &&
+      isRegisteredUriScan(right) &&
+      left.sourceDigest === right.sourceDigest &&
+      left.consumerDigest === right.consumerDigest
+    );
+  }
   if (left.kind === "ffi-adapter" && right.kind === "ffi-adapter") {
     return (
       left.moduleIndex === right.moduleIndex &&
@@ -392,6 +439,13 @@ export function snapshotGeneratedInput(
   input: GeneratedRuntimeInput,
 ): GeneratedRuntimeInput {
   const url = new URL(input.url.href);
+  if (input.kind === "private-uri-scan" && isRegisteredUriScan(input)) {
+    return registerPrivateUriScanInput(
+      url,
+      input.sourceDigest,
+      input.consumerDigest,
+    );
+  }
   if (input.kind === "ffi-adapter") {
     return Object.freeze({
       ...input,
@@ -400,6 +454,54 @@ export function snapshotGeneratedInput(
     });
   }
   return Object.freeze({ ...input, url });
+}
+
+interface GeneratedInputText {
+  readonly source: string;
+  readonly inputDigest: string;
+}
+
+async function generateUriScan(
+  input: PrivateUriScanInput,
+  { source, inputDigest }: GeneratedInputText,
+  bundled: ReadonlyMap<string, GeneratedInputText>,
+): Promise<string> {
+  const consumer = bundled.get(privateUriScanConsumer);
+  const header = bundled.get(privateUriScanInternalHeader);
+  if (
+    consumer == null ||
+    header == null ||
+    !consumer.source.startsWith(privateUriScanSelection) ||
+    !consumer.source.includes(`#include "${privateUriScanHeaderName}"\n`) ||
+    (await sha256Hex(consumer.source)) !== input.consumerDigest
+  ) {
+    throw new GeneratedRuntimeInputError(
+      input.url.href,
+      "Missing or stale C inputs for the private URI scan.",
+    );
+  }
+  const sourceId = input.url.href;
+  const registry = createPrivateUriScanRegistry(babelModuleFrontend, {
+    canonicalId: sourceId,
+    sourceDigest: input.sourceDigest,
+  });
+  const loaded = await registry.buildGraph({ source, sourceId });
+  if (!loaded.graph) return refuseDiagnostic(loaded.diagnostics[0]!);
+  const checked = compilePrivateFfiEntry(loaded.graph, [], new Map());
+  if (!checked.uriScan) return refuseDiagnostic(checked.diagnostics[0]!);
+  const registrationDigest = await sha256Hex(
+    JSON.stringify([
+      privateUriScanMapping,
+      checked.uriScan.registration,
+      inputDigest,
+      consumer.inputDigest,
+      header.inputDigest,
+    ]),
+  );
+  return (
+    `/* ${privateUriScanGenerator}; registration sha256\n` +
+    `   ${registrationDigest} */\n${emitPrivateUriScan(checked.uriScan)}`
+  );
 }
 
 /** Canonical virtual sibling of a registered declaration. */
@@ -485,12 +587,20 @@ export async function generateRuntimeAssets(
   frontend: SourceFrontend,
   runtime: RuntimeInput,
   target: TargetName,
-  bundledDigests: ReadonlyMap<string, string>,
+  bundled: ReadonlyMap<string, GeneratedInputText>,
 ): Promise<readonly GeneratedRuntimeAsset[]> {
   const inputs = runtime.generatedInputs ?? [];
   const compiler = compilerHostName();
   const modules = new Map<GeneratedRuntimeInput, RegisteredFfiModule>();
   const names = new Set(runtime.assets.map((a) => a.name.toLowerCase()));
+  if (names.has(privateUriScanHeaderName)) {
+    throw new GeneratedRuntimeInputError(
+      runtime.assets.find(
+        (a) => a.name.toLowerCase() === privateUriScanHeaderName,
+      )!.url.href,
+      "The generated URI scan header name is reserved.",
+    );
+  }
   if (
     inputs.some((i) => i.kind !== "private-entry") &&
     names.size !== runtime.assets.length
@@ -537,7 +647,7 @@ export async function generateRuntimeAssets(
           JSON.stringify([
             privateIntrinsicModule.canonicalId,
             privateIntrinsicModule.trustedImporters,
-            bundledDigests.get(privateStringHeaderName),
+            bundled.get(privateStringHeaderName)?.inputDigest,
           ]),
         );
   for (const input of inputs) {
@@ -545,6 +655,27 @@ export async function generateRuntimeAssets(
     const fail = (reason: string): never => {
       throw new GeneratedRuntimeInputError(location, reason);
     };
+    if (input.kind === "private-uri-scan") {
+      if (
+        !isRegisteredUriScan(input) ||
+        input.name !== privateUriScanHeaderName ||
+        inputs.length !== 1 ||
+        privateIntrinsicModule != null ||
+        !runtime.assets.some(
+          (asset) =>
+            asset.kind === "source" && asset.name === privateUriScanConsumer,
+        ) ||
+        !runtime.assets.some(
+          (asset) =>
+            asset.kind === "header" &&
+            asset.name === privateUriScanInternalHeader,
+        )
+      ) {
+        fail("Invalid private URI scan registration.");
+      }
+      names.add(input.name);
+      continue;
+    }
     if (
       !/^[A-Za-z0-9_][A-Za-z0-9_-]*\.c$/u.test(input.name) ||
       names.has(input.name.toLowerCase())
@@ -646,20 +777,30 @@ export async function generateRuntimeAssets(
     records.map(async ({ input, inputDigest, source }) => {
       let contents: string;
       const generator =
-        input.kind === "private-entry"
-          ? privateRuntimeEntryGenerator
-          : input.kind === "private-ffi-entry"
-            ? privateFfiEntryGenerator
-            : privateFfiAdapterGenerator;
-      if (input.kind === "ffi-adapter") {
+        input.kind === "private-uri-scan"
+          ? privateUriScanGenerator
+          : input.kind === "private-entry"
+            ? privateRuntimeEntryGenerator
+            : input.kind === "private-ffi-entry"
+              ? privateFfiEntryGenerator
+              : privateFfiAdapterGenerator;
+      if (input.kind === "private-uri-scan") {
+        contents = await generateUriScan(
+          input,
+          { source, inputDigest },
+          bundled,
+        );
+      } else if (input.kind === "ffi-adapter") {
         const mapping = [
           input.moduleIndex,
           input.logicalHeader,
           input.header,
           input.provider,
           input.trustedEntries,
-          bundledDigests.get(input.header),
-          input.provider == null ? null : bundledDigests.get(input.provider),
+          bundled.get(input.header)?.inputDigest,
+          input.provider == null
+            ? null
+            : bundled.get(input.provider)?.inputDigest,
         ];
         const digest = await sha256Hex(JSON.stringify([mapping, inputDigest]));
         const emitted = emitFfiAdapter(
@@ -693,7 +834,7 @@ export async function generateRuntimeAssets(
       }
       return {
         input,
-        kind: "source",
+        kind: input.kind === "private-uri-scan" ? "header" : "source",
         location: input.url.href,
         name: input.name,
         contents,

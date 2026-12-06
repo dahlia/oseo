@@ -226,6 +226,9 @@ Ownership follows the plan's target layout:
     and never throw after their conversion. It owns no string
     representation of its own: `ToString`, the growable UTF-16 builder, and
     string allocation stay with *runtime\_primitive.c* and *runtime\_string.c*;
+    the private URI scan trial substitutes a generated function body in this
+    translation unit. The caller keeps the input root and builder, and the
+    generated scan uses the existing span append and `URIError` factory;
  -  *runtime\_reflect.c*: the `Reflect` namespace object of 28.1 and its
     thirteen function properties, each of which requires an object target and
     reports the internal method's own result rather than the language error the

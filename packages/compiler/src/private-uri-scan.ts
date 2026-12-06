@@ -60,10 +60,18 @@ export interface PrivateUriScan {
   readonly function: HirFunction;
   readonly length: HirExpression;
   readonly maximumStringLength: number;
+  readonly booleanLocals: readonly number[];
   readonly sites: readonly {
     readonly operation: Operation;
     readonly call: Call;
   }[];
+}
+
+const provedScans = new WeakSet<PrivateUriScan>();
+
+/** Check that the scan came from the closed grammar and range proof. */
+export function isProvedPrivateUriScan(scan: PrivateUriScan): boolean {
+  return provedScans.has(scan);
 }
 
 /** Failed admission carries only source diagnostics. */
@@ -557,6 +565,7 @@ function proveBody(
   );
   const state = new Map<number, Scalar>([[flag.bindingId, "boolean"]]);
   const writable = new Set<number>();
+  const booleanLocals: number[] = [];
   for (const local of rest.slice(0, -2)) {
     requireProof(
       local.kind === "let" ||
@@ -564,7 +573,9 @@ function proveBody(
       local,
       "Expected a scalar local before the scan loop.",
     );
-    state.set(local.bindingId, scalar(local.initializer, state));
+    const domain = scalar(local.initializer, state);
+    state.set(local.bindingId, domain);
+    if (domain === "boolean") booleanLocals.push(local.bindingId);
     if (local.kind === "let") writable.add(local.bindingId);
   }
   const loop = rest.at(-2);
@@ -658,6 +669,7 @@ function proveBody(
     function: fn,
     length: length.initializer,
     maximumStringLength: stringLimit,
+    booleanLocals,
     sites: proof.sites,
   };
 }
@@ -778,6 +790,7 @@ export function provePrivateUriScan(
     );
     const uriScan = proveBody(registration, source, fn, imports);
     freezeUriScanTree(uriScan);
+    provedScans.add(uriScan);
     return { diagnostics: [], uriScan };
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;

@@ -108,7 +108,19 @@ export interface PrivateRuntimeEntry {
 export type GeneratedRuntimeInput =
   | PrivateRuntimeEntry
   | PrivateFfiEntry
-  | PrivateFfiAdapter;
+  | PrivateFfiAdapter
+  | PrivateUriScanInput;
+
+/** Source of the generated include owned by the private URI scan site. */
+export interface PrivateUriScanInput {
+  readonly kind: "private-uri-scan";
+  readonly name: "runtime_uri_scan.generated.h";
+  readonly url: URL;
+  /** Expected SHA-256 of the decoded source, supplied by the composer. */
+  readonly sourceDigest: string;
+  /** Expected SHA-256 of the selected URI consumer's decoded text. */
+  readonly consumerDigest: string;
+}
 
 /** One registered strict module with a private callable export. */
 export interface PrivateFfiEntry extends Omit<PrivateRuntimeEntry, "kind"> {

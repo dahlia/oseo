@@ -88,6 +88,11 @@ The following files under `packages/runtime-c/native/` are MIT:
 shared UTF-16 builder layout and the helpers used by trusted generated
 entries. Its contents participate in the runtime archive key.
 
+The test composer can select `runtime_uri_scan.generated.h` for
+`runtime_uri.c`. The include carries the MIT output notice. The fixed C
+templates in `packages/backend-c/src/private-uri-scan.ts` are MIT, and the
+compiler logic stays under GPL.
+
 `packages/runtime-c/native/runtime_unicode_tables.h` contains MIT-licensed
 Oseo-authored C layout and tables derived from Unicode data under
 `Unicode-3.0`. The corresponding C template and layout in
