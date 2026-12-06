@@ -81,6 +81,7 @@ export function build(mode, input, observation) {
     return result;
   }
   appendUnit(65);
+  if (mode === 9) return input(observation);
   if (mode === 1) return;
   if (mode === 2) throw observation;
   if (mode === 4) {
@@ -157,6 +158,7 @@ function checkCleanup(source: string, outlined: boolean): void {
     /oseo_private_string_finish\(context, &string_builder\)/u,
   );
   if (outlined) {
+    assert.match(source, /result = oseo_tail_call\(context,/u);
     assert.match(source, /OseoPrivateStringBuilder string_builder;/u);
     assert.match(source, /#define string_builder \(body->string_builder\)/u);
     assert.match(

@@ -279,6 +279,10 @@ int main(void) {
     assert(require_normal(oseo_private_entry_builder_small(
         &context, oseo_undefined(), 1u, &unit)) == unit);
     check_entry(&context, oseo_private_entry_builder_outlined, live);
+    live[3] = require_normal(oseo_intrinsic(&context, OSEO_INTRINSIC_NUMBER));
+    const OseoValue tail_args[] = {oseo_number(9), live[3], oseo_boolean(true)};
+    assert(require_normal(oseo_private_entry_builder_outlined(
+        &context, oseo_undefined(), 3u, tail_args)) == oseo_number(1));
     check_growth(&context);
     check_finish(&context);
     check_overflow(&context, live);
