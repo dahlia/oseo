@@ -23,17 +23,19 @@
  */
 
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import process from "node:process";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { cBackend } from "../packages/backend-c/src/index.ts";
+import { prepareNativeRuntime } from "../packages/cli/src/index.ts";
 import {
   compileSource,
   describeTarget,
   targetForExecutionHost,
 } from "../packages/compiler/src/index.ts";
+import type { RuntimeInputProvider } from "../packages/compiler/src/index.ts";
 import {
   createDenoHost,
   createNodeHost,
@@ -104,18 +106,17 @@ test("public Encode matches Node.js and Deno", { skip }, async () => {
   }
 });
 
+const realmOutput =
+  "foreign URIError true true\n" +
+  "foreign TypeError true true\nidentity true true\n";
+
 test(
   "Encode errors come from the called function's realm",
   { skip },
   async () => {
     const native = await observe(["--test262-host", fixture("realm.js")]);
     assert.equal(native.exitStatus, 0, native.stderr);
-    assert.equal(
-      native.stdout,
-      "foreign URIError true true\n" +
-        "foreign TypeError true true\n" +
-        "identity true true\n",
-    );
+    assert.equal(native.stdout, realmOutput);
   },
 );
 
@@ -229,23 +230,241 @@ test(
     await withNativeFixture(
       { ...options, operation: "compile", target },
       async ({ compilerInvocation, executablePath }) => {
-        const bytes = await readFile(executablePath);
-        assert.equal(bytes.subarray(0, 6).toString("hex"), "7f454c460201");
-        assert.equal(bytes.readUInt16LE(18), 183, "EM_AARCH64");
-        const headerOffset = Number(bytes.readBigUInt64LE(32));
-        const headerSize = bytes.readUInt16LE(54);
-        const headerCount = bytes.readUInt16LE(56);
-        assert.ok(headerCount > 0);
-        for (let index = 0; index < headerCount; index++) {
-          assert.notEqual(
-            bytes.readUInt32LE(headerOffset + index * headerSize),
-            3,
-            "PT_INTERP",
-          );
-        }
+        await assertStaticAarch64(executablePath);
         t.diagnostic(`C / ${nativeBuildConfiguration} / ${target.name}`);
         t.diagnostic(compilerInvocation.at(-1) ?? "");
       },
     );
+  },
+);
+
+async function assertStaticAarch64(executablePath: string) {
+  const bytes = await readFile(executablePath);
+  assert.equal(bytes.subarray(0, 6).toString("hex"), "7f454c460201");
+  assert.equal(bytes.readUInt16LE(18), 183, "EM_AARCH64");
+  const headerOffset = Number(bytes.readBigUInt64LE(32));
+  const headerSize = bytes.readUInt16LE(54);
+  const headerCount = bytes.readUInt16LE(56);
+  assert.ok(headerCount > 0);
+  for (let index = 0; index < headerCount; index++) {
+    assert.notEqual(
+      bytes.readUInt32LE(headerOffset + index * headerSize),
+      3,
+      "PT_INTERP",
+    );
+  }
+}
+
+/** Put a validated private asset at a distinct location for preparation. */
+async function replaceAsset(
+  provider: RuntimeInputProvider,
+  directory: URL,
+  name: string,
+  kind: "header" | "source",
+  before: string,
+  after: string,
+): Promise<RuntimeInputProvider> {
+  const original = provider.getRuntimeInput();
+  const [asset, ...duplicates] = original.assets.filter((a) => a.name === name);
+  assert.equal(duplicates.length, 0, name);
+  assert.equal(asset?.kind, kind, name);
+  const contents = await readFile(asset.url, "utf8");
+  assert.equal(contents.split(before).length, 2, name);
+  const url = new URL(name, directory);
+  await writeFile(url, contents.replace(before, after));
+  return {
+    getRuntimeInput: () => ({
+      ...original,
+      assets: original.assets.map((a) =>
+        a === asset ? { name, kind, url } : a,
+      ),
+    }),
+  };
+}
+
+const stringLimit = "#define OSEO_MAX_STRING_LENGTH ((size_t)536870888u)\n";
+const shortLimit = "#define OSEO_MAX_STRING_LENGTH ((size_t)256u)\n";
+
+function shortStringRuntime(directory: URL) {
+  return replaceAsset(
+    cRuntimeProvider,
+    directory,
+    "runtime_internal.h",
+    "header",
+    stringLimit,
+    shortLimit,
+  );
+}
+
+test("private String cap separates prepared C archives", { skip }, async () => {
+  assert.ok(nativeTarget != null);
+  const path = await host.makeTemporaryDirectory("oseo-uri-cap-");
+  try {
+    const runtime = await shortStringRuntime(pathToFileURL(`${path}/`));
+    const ordinary = await prepareNativeRuntime(
+      host,
+      nativeToolchain,
+      nativeTarget,
+      cRuntimeProvider,
+    );
+    const capped = await prepareNativeRuntime(
+      host,
+      nativeToolchain,
+      nativeTarget,
+      runtime,
+    );
+    assert.equal(ordinary.runtimeAbiVersion, capped.runtimeAbiVersion);
+    assert.deepEqual(
+      capped.assets.map(({ name, kind, contents }) => ({
+        name,
+        kind,
+        contents,
+      })),
+      ordinary.assets.map(({ name, kind, contents }) => ({
+        name,
+        kind,
+        contents:
+          name === "runtime_internal.h"
+            ? contents.replace(stringLimit, shortLimit)
+            : contents,
+      })),
+    );
+    assert.notEqual(ordinary.assetDigest, capped.assetDigest);
+    assert.notEqual(ordinary.archiveKey, capped.archiveKey);
+
+    const request = {
+      args: ["run", "--test262-host", fixture("realm.js")],
+      // Process startup imports environment strings under the private cap.
+      execution: { environment: { variables: {} } },
+      version: "0.2.0",
+    };
+    const mismatch = {
+      name: "PreparedNativeRuntimeMismatchError",
+      message: /different runtime asset set/u,
+    };
+    await assert.rejects(
+      runNativeCli(request, host, undefined, undefined, {
+        runtime,
+        preparedRuntime: ordinary,
+      }),
+      mismatch,
+    );
+    await assert.rejects(
+      runNativeCli(request, host, undefined, undefined, {
+        runtime: cRuntimeProvider,
+        preparedRuntime: capped,
+      }),
+      mismatch,
+    );
+    const boot = await runNativeCli(request, host, undefined, undefined, {
+      runtime,
+      preparedRuntime: capped,
+    });
+    assert.equal(boot.exitStatus, 0, boot.stderr);
+    assert.equal(boot.stderr, "");
+    assert.equal(boot.stdout, realmOutput);
+  } finally {
+    await host.remove(path);
+  }
+});
+
+const errorFactory = `OseoResult oseo_internal_throw_error(
+    OseoContext *context,
+    OseoErrorKind kind,
+    const char *message
+) {
+`;
+
+/** Compile the public-call fixture with a trace at the C factory boundary. */
+async function errorFixture(directory: URL) {
+  const cap = await shortStringRuntime(directory);
+  const runtime = await replaceAsset(
+    cap,
+    directory,
+    "runtime_error.c",
+    "source",
+    errorFactory,
+    "void uri_test_observe_error_creation(\n" +
+      "    const OseoContext *context, OseoErrorKind kind\n" +
+      ");\n\n" +
+      errorFactory +
+      "    uri_test_observe_error_creation(context, kind);\n",
+  );
+  const [realm, errors, trace] = await Promise.all([
+    readFile(fixture("realm.js"), "utf8"),
+    readFile(fixture("errors.js"), "utf8"),
+    readFile(fixture("error-trace.c"), "utf8"),
+  ]);
+  const compiled = compileSource(
+    babelFrontend,
+    { source: `${realm}\n${errors}`, sourceId: "uri-errors.js" },
+    { test262Host: true },
+  );
+  assert.deepEqual(compiled.diagnostics, []);
+  assert.ok(compiled.mir != null);
+  return {
+    backend: {
+      emit(input: NonNullable<typeof compiled.mir>) {
+        const emitted = cBackend.emit(input);
+        return { ...emitted, source: `${trace}\n${emitted.source}` };
+      },
+    },
+    input: compiled.mir,
+    host,
+    toolchain: nativeToolchain,
+    runtime,
+  };
+}
+
+test(
+  "private String cap preserves public Encode errors",
+  { skip },
+  async (t) => {
+    assert.ok(nativeTarget != null);
+    const path = await host.makeTemporaryDirectory("oseo-uri-trace-");
+    try {
+      const options = await errorFixture(pathToFileURL(`${path}/`));
+      await withNativeFixture(
+        { ...options, operation: "compile", target: nativeTarget },
+        async ({ compilerInvocation, executablePath }) => {
+          t.diagnostic(
+            `C / ${nativeBuildConfiguration} / ${nativeTarget.name}`,
+          );
+          t.diagnostic(compilerInvocation.at(-1) ?? "");
+          for (const forced of [true, false]) {
+            const gc = forced ? "every safepoint" : "ordinary";
+            // eslint-disable-next-line no-await-in-loop -- Reuse one binary.
+            const result = await host.run({
+              command: executablePath,
+              args: [],
+              cwd: process.cwd(),
+              environment: {
+                variables: forced ? { OSEO_GC_EVERY_SAFEPOINT: "1" } : {},
+              },
+            });
+            assert.equal(result.exitStatus, 0, `${gc}: ${result.stderr}`);
+            assert.equal(result.stderr, "", gc);
+            assert.equal(
+              result.stdout,
+              realmOutput + "private cap 256 passed\n",
+              gc,
+            );
+          }
+        },
+      );
+      if (!hostCcLane) {
+        const target = describeTarget("linux-aarch64-musl");
+        await withNativeFixture(
+          { ...options, operation: "compile", target },
+          async ({ compilerInvocation, executablePath }) => {
+            await assertStaticAarch64(executablePath);
+            t.diagnostic(`C / ${nativeBuildConfiguration} / ${target.name}`);
+            t.diagnostic(compilerInvocation.at(-1) ?? "");
+          },
+        );
+      }
+    } finally {
+      await host.remove(path);
+    }
   },
 );
