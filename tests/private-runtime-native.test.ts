@@ -283,7 +283,7 @@ test(
       assert.equal(unit?.name, "runtime_private_test_entry.c");
       assert.equal(unit?.location, pathToFileURL(entryPath).href);
       assert.equal(unit?.generated?.target, target.name);
-      assert.equal(unit?.generated?.generator, "oseo-private-runtime-entry/1");
+      assert.equal(unit?.generated?.generator, "oseo-private-runtime-entry/3");
       assert.match(unit?.generated?.compiler ?? "", /^(?:Node\.js|Deno) /u);
       assert.match(unit?.generated?.inputDigest ?? "", /^[0-9a-f]{64}$/u);
       assert.match(unit?.generated?.digest ?? "", /^[0-9a-f]{64}$/u);

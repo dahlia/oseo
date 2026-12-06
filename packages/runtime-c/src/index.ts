@@ -33,6 +33,11 @@ const runtimeInput: RuntimeInput = {
     },
     {
       kind: "header",
+      name: "runtime_private_string.h",
+      url: new URL("../native/runtime_private_string.h", import.meta.url),
+    },
+    {
+      kind: "header",
       name: "runtime_unicode_tables.h",
       url: new URL("../native/runtime_unicode_tables.h", import.meta.url),
     },

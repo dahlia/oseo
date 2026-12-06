@@ -23,6 +23,7 @@ import type {
   HirGlobalBinding,
   HirProgram,
   HirStatement,
+  PrivateImportedCallTarget,
 } from "./hir.ts";
 import {
   buildSeededHir,
@@ -34,6 +35,11 @@ import {
   type SyntaxStatementItem,
 } from "./hir-build.ts";
 import { ffiAdapterName, type RegisteredFfiModule } from "./internal-ffi.ts";
+import {
+  isPrivateStringIntrinsic,
+  privateStringModuleId,
+  type RegisteredPrivateIntrinsicModule,
+} from "./private-intrinsics.ts";
 import type { CompilerOptions, MirProgram } from "./mir.ts";
 import { buildMir } from "./mir-build.ts";
 import {
@@ -1229,44 +1235,179 @@ export function buildScriptGraphHir(
   };
 }
 
+/** Find a declaration whose cells would be recreated during iteration. */
+function loopLexicalDeclaration(
+  statements: readonly SyntaxStatementItem[],
+  inLoop: boolean,
+): LocatedSyntax | undefined {
+  for (const statement of statements) {
+    const declaration = statementLoopDeclaration(statement, inLoop);
+    if (declaration != null) return declaration;
+  }
+  return undefined;
+}
+
+function statementLoopDeclaration(
+  statement: SyntaxStatementItem,
+  inLoop: boolean,
+): LocatedSyntax | undefined {
+  switch (statement.kind) {
+    case "let": // The frontend also represents class declarations as let.
+    case "const":
+    case "declaration-list":
+      return inLoop ? statement : undefined;
+    case "binding-pattern":
+      return inLoop &&
+        statement.declarationKind !== "var" &&
+        statement.mode === "declare"
+        ? statement
+        : undefined;
+    case "for":
+      return (
+        statement.declarations?.find((d) => d.declarationKind !== "var") ??
+        statementLoopDeclaration(statement.body, true)
+      );
+    case "for-in":
+    case "for-of": {
+      const target = statement.target;
+      return "declarationKind" in target && target.declarationKind !== "var"
+        ? target
+        : statementLoopDeclaration(statement.body, true);
+    }
+    case "while":
+    case "do-while":
+      return statementLoopDeclaration(statement.body, true);
+    case "function":
+      // A function declaration in a strict loop block is lexical.
+      if (inLoop) return statement;
+      return loopLexicalDeclaration(statement.body, false);
+    case "block":
+      return loopLexicalDeclaration(statement.body, inLoop);
+    case "labeled":
+    case "with":
+      return statementLoopDeclaration(statement.body, inLoop);
+    case "if":
+      return (
+        statementLoopDeclaration(statement.consequent, inLoop) ??
+        (statement.alternate == null
+          ? undefined
+          : statementLoopDeclaration(statement.alternate, inLoop))
+      );
+    case "switch":
+      for (const branch of statement.cases) {
+        const declaration = loopLexicalDeclaration(branch.body, inLoop);
+        if (declaration != null) return declaration;
+      }
+      return undefined;
+    case "try":
+      return (
+        statementLoopDeclaration(statement.block, inLoop) ??
+        (inLoop ? statement.handler?.pattern : undefined) ??
+        (statement.handler == null
+          ? undefined
+          : statementLoopDeclaration(statement.handler.body, inLoop)) ??
+        (statement.finalizer == null
+          ? undefined
+          : statementLoopDeclaration(statement.finalizer, inLoop))
+      );
+    default:
+      return undefined;
+  }
+}
+
 /** Lower the single entry of an authorized, closed private module graph. */
 export function compilePrivateFfiEntry(
   graph: ModuleGraph,
   modules: readonly RegisteredFfiModule[],
   sites: ReadonlyMap<string, string>,
+  options: {
+    readonly privateIntrinsicModule?:
+      | RegisteredPrivateIntrinsicModule
+      | undefined;
+    readonly specialization?: CompilerOptions["specialization"];
+  } = {},
 ): CompilationResult {
-  const result = linkModuleGraph(graph);
-  if (result.graph == null) return { diagnostics: result.diagnostics };
-  const linked = result.graph;
   const node = graph.modules.find((m) => m.canonicalId === graph.entryId);
   if (node == null || node.moduleKind === "builtin") {
     throw new Error("Missing private FFI entry module.");
   }
+  const refuse = (site: LocatedSyntax, message: string): CompilationResult => ({
+    diagnostics: [sourceDiagnostic(graph.entryId, site, message)],
+  });
+  const intrinsic = options.privateIntrinsicModule;
+  const intrinsicAliases = new Set<string>();
+  for (const imported of node.syntax.imports) {
+    if (imported.specifier.value !== privateStringModuleId) continue;
+    if (
+      intrinsic?.canonicalId !== privateStringModuleId ||
+      !intrinsic.trustedImporters.includes(graph.entryId)
+    ) {
+      return refuse(imported, "Unregistered private intrinsic import.");
+    }
+    if (
+      !isPrivateStringIntrinsic(imported.importedName) ||
+      imported.localName == null
+    ) {
+      return refuse(imported, "Unknown private string intrinsic import.");
+    }
+    intrinsicAliases.add(imported.localName);
+  }
+  if (intrinsicAliases.size > 0) {
+    const declaration = loopLexicalDeclaration(node.syntax.body, false);
+    if (declaration != null) {
+      return refuse(
+        declaration,
+        "A private string entry cannot declare lexical bindings in a loop.",
+      );
+    }
+  }
+  for (const exported of node.syntax.exports) {
+    if (
+      (exported.kind === "local" && intrinsicAliases.has(exported.localName)) ||
+      ("specifier" in exported &&
+        exported.specifier.value === privateStringModuleId)
+    ) {
+      return refuse(
+        exported,
+        "A private intrinsic binding cannot be re-exported.",
+      );
+    }
+  }
+  const result = linkModuleGraph(graph);
+  if (result.graph == null) return { diagnostics: result.diagnostics };
+  const linked = result.graph;
   const entry = linked.modules.find((m) => m.canonicalId === graph.entryId)!;
   const bindings = new Map<string, Binding>();
-  const adapters = new Map<number, string>();
+  const targets = new Map<number, PrivateImportedCallTarget>();
   for (const imported of entry.imports) {
     const cell = linked.cells.find((c) => c.id === imported.cellId);
-    const origin = modules.find((m) => m.canonicalId === cell?.moduleId);
-    const index = origin?.declaration.bindings.findIndex(
-      (b) => b.name === cell?.localName,
-    );
-    if (
-      cell == null ||
-      origin == null ||
-      index == null ||
-      index < 0 ||
-      !origin.trustedImporters.has(graph.entryId)
-    ) {
-      return {
-        diagnostics: [
-          sourceDiagnostic(
-            graph.entryId,
-            node.syntax,
-            "Unregistered private FFI import.",
-          ),
-        ],
-      };
+    if (cell == null)
+      return refuse(node.syntax, "Unregistered private import.");
+    if (cell.moduleId === privateStringModuleId) {
+      if (
+        !isPrivateStringIntrinsic(cell.localName) ||
+        !intrinsicAliases.has(imported.localName)
+      ) {
+        return refuse(node.syntax, "Unregistered private intrinsic import.");
+      }
+      targets.set(cell.id, { kind: "private-intrinsic", name: cell.localName });
+    } else {
+      const origin = modules.find((m) => m.canonicalId === cell.moduleId);
+      const index = origin?.declaration.bindings.findIndex(
+        (b) => b.name === cell.localName,
+      );
+      if (
+        origin == null ||
+        index == null ||
+        index < 0 ||
+        !origin.trustedImporters.has(graph.entryId)
+      ) {
+        return refuse(node.syntax, "Unregistered private FFI import.");
+      }
+      targets.set(cell.id, {
+        kind: "internal-ffi",
+        adapter: ffiAdapterName(origin.abiVersion, origin.moduleIndex, index),
+      });
     }
     bindings.set(imported.localName, {
       id: cell.id,
@@ -1274,10 +1415,6 @@ export function compilePrivateFfiEntry(
       importedBinding: true,
       mutable: false,
     });
-    adapters.set(
-      cell.id,
-      ffiAdapterName(origin.abiVersion, origin.moduleIndex, index),
-    );
   }
   const resolved = buildSeededHir(
     {
@@ -1291,11 +1428,20 @@ export function compilePrivateFfiEntry(
       bindings,
       nextBindingId: linked.cells.length,
       moduleBody: true,
-      privateFfi: { adapters, sites, location: node.syntax },
+      privateImports: { targets, sites, location: node.syntax },
     },
   );
   if (!resolved.program || resolved.diagnostics.length) {
     return { diagnostics: resolved.diagnostics };
   }
-  return { diagnostics: [], mir: buildMir(resolved.program) };
+  return {
+    diagnostics: [],
+    hir: resolved.program,
+    mir: buildMir(
+      resolved.program,
+      options.specialization == null
+        ? undefined
+        : { specialization: options.specialization },
+    ),
+  };
 }

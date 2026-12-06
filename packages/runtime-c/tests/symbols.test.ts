@@ -84,6 +84,9 @@ const publicHeader = assets.find((asset) => asset.name === "oseo_runtime.h");
 const internalHeader = assets.find(
   (asset) => asset.name === "runtime_internal.h",
 );
+const privateStringHeader = assets.find(
+  (asset) => asset.name === "runtime_private_string.h",
+);
 const sources = assets.filter((asset) => asset.kind === "source");
 
 test("keeps the reviewed ordered runtime asset list", () => {
@@ -92,6 +95,7 @@ test("keeps the reviewed ordered runtime asset list", () => {
     [
       ["header", "oseo_runtime.h"],
       ["header", "runtime_internal.h"],
+      ["header", "runtime_private_string.h"],
       ["header", "runtime_unicode_tables.h"],
       ["source", "runtime_core.c"],
       ["source", "runtime_memory.c"],
@@ -148,7 +152,14 @@ test("keeps the reviewed ordered runtime asset list", () => {
 test("keeps the internal header out of the generated-code boundary", () => {
   assert.ok(publicHeader != null && internalHeader != null);
   assert.deepEqual(quotedIncludes(publicHeader.source), []);
-  assert.deepEqual(quotedIncludes(internalHeader.source), ["oseo_runtime.h"]);
+  assert.deepEqual(quotedIncludes(internalHeader.source), [
+    "oseo_runtime.h",
+    "runtime_private_string.h",
+  ]);
+  assert.ok(privateStringHeader);
+  assert.deepEqual(quotedIncludes(privateStringHeader.source), [
+    "oseo_runtime.h",
+  ]);
   for (const source of sources) {
     const expected =
       source.name === "runtime_string.c"
@@ -170,6 +181,17 @@ test("defines each declared runtime symbol exactly once", () => {
   assert.ok(publicDeclarations.length > 0);
   const internalDeclarations = parseFunctions(internalHeader.source).filter(
     (entry) => !entry.isDefinition && !entry.isStatic,
+  );
+  assert.ok(privateStringHeader);
+  const privateDeclarations = parseFunctions(privateStringHeader.source);
+  assert.deepEqual(
+    privateDeclarations.map((entry) => entry.name),
+    [
+      "oseo_private_string_code_unit",
+      "oseo_private_string_append_unit",
+      "oseo_private_string_finish",
+      "oseo_private_string_release",
+    ],
   );
   const definitionCounts = new Map<string, number>();
   for (const source of sources) {
@@ -200,8 +222,19 @@ test("defines each declared runtime symbol exactly once", () => {
       `internal ${declaration.name} needs exactly one definition`,
     );
   }
+  for (const declaration of privateDeclarations) {
+    assert.equal(
+      definitionCounts.get(declaration.name),
+      1,
+      `private ${declaration.name} needs exactly one definition`,
+    );
+  }
   const declared = new Set(
-    [...publicDeclarations, ...internalDeclarations].map((entry) => entry.name),
+    [
+      ...publicDeclarations,
+      ...internalDeclarations,
+      ...privateDeclarations,
+    ].map((entry) => entry.name),
   );
   for (const [name, count] of definitionCounts) {
     assert.equal(count, 1, `${name} must be defined exactly once`);

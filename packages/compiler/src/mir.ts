@@ -17,6 +17,7 @@
  */
 
 import type { ErrorIntrinsicName, HirExpression } from "./hir.ts";
+import type { PrivateIntrinsicName } from "./private-intrinsics.ts";
 import type { RegExpMatcherProgram } from "./regexp-matcher.ts";
 import type { SourceRange } from "./source.ts";
 import type {
@@ -43,6 +44,7 @@ export type MirConstant =
 /** A direct call target independent of HIR and source syntax. */
 export type MirCallTarget =
   | { readonly kind: "internal-ffi"; readonly adapter: string }
+  | { readonly kind: "private-intrinsic"; readonly name: PrivateIntrinsicName }
   | { readonly kind: "builtin-export" }
   | { readonly kind: "console-log" }
   | { readonly kind: "dynamic" }

@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type { PrivateIntrinsicName } from "./private-intrinsics.ts";
+
 import type { AgentSourceTemplate } from "./agent-templates.ts";
 import type { RegExpMatcherProgram } from "./regexp-matcher.ts";
 import type { ByteRange, Diagnostic, SourceRange } from "./source.ts";
@@ -546,6 +548,7 @@ export function anonymousDefinition(expression: HirExpression): boolean {
 /** A resolved call target in HIR. */
 export type HirCallTarget =
   | { readonly kind: "internal-ffi"; readonly adapter: string }
+  | { readonly kind: "private-intrinsic"; readonly name: PrivateIntrinsicName }
   | { readonly kind: "builtin-export" }
   | {
       /** A host Script binding can shadow an otherwise private call target. */
@@ -1499,15 +1502,21 @@ export interface Binding {
   readonly webLegacyFunction?: true;
 }
 
+/** The synchronous call targets an entry may use through static imports. */
+export type PrivateImportedCallTarget = Extract<
+  HirCallTarget,
+  { kind: "internal-ffi" | "private-intrinsic" }
+>;
+
 /** Linked import identities and the original plain call sites of one entry. */
-export interface PrivateFfiCalls {
-  readonly adapters: ReadonlyMap<number, string>;
+export interface PrivateImportedCalls {
+  readonly targets: ReadonlyMap<number, PrivateImportedCallTarget>;
   readonly sites: ReadonlyMap<string, string>;
   location: LocatedSyntax;
 }
 
 export interface ResolveState {
-  readonly privateFfi?: PrivateFfiCalls | undefined;
+  readonly privateImports?: PrivateImportedCalls | undefined;
   readonly hostScriptSources?: Set<string> | undefined;
   /** Immutable lexical aliases initialized from an evalScript property read. */
   readonly hostScriptAliases?: Set<number> | undefined;

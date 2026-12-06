@@ -42,8 +42,9 @@ nodes and live export cells, and the CLI owns arguments after `--`.
 Component ownership after extraction
 ------------------------------------
 
-The runtime input now lists fifty-one reviewed assets in this order:
+The runtime input now lists fifty-two reviewed assets in this order:
 *oseo\_runtime.h*, *runtime\_internal.h*,
+*runtime\_private\_string.h*,
 *runtime\_unicode\_tables.h*, *runtime\_core.c*,
 *runtime\_memory.c*, *runtime\_process.c*, *runtime\_binding.c*,
 *runtime\_string.c*, *runtime\_string\_match.c*, *runtime\_object.c*,
@@ -86,7 +87,8 @@ compiles each one into a generated unit before it assembles the archive, then
 archives that unit after the reviewed assets in registration order. The default
 runtime registers none, so the reviewed list above is still the whole default
 archive. A generated unit owns one external `oseo_private_entry_*` symbol and
-file-static code, and it reaches the runtime only through *oseo\_runtime.h*.
+file-static code. It includes *oseo\_runtime.h* and, when it calls a private
+string intrinsic, *runtime\_private\_string.h*.
 The handwritten component that calls it declares that symbol at the call site
 and owns the call boundary. See
 [step 2 of the runtime migration plan](../PLAN-RUNTIME-MIGRATION.md#work-plan)
@@ -114,7 +116,11 @@ Ownership follows the plan's target layout:
     locale comparison, together with the Annex B `substr`, the thirteen HTML
     methods and their shared CreateHTML, and the `trimLeft` and `trimRight`
     aliases. *runtime\_unicode\_tables.h* is its generated,
-    package-private view of the pinned Unicode data;
+    package-private view of the pinned Unicode data.
+    *runtime\_private\_string.h* declares its code-unit reader and builder
+    for trusted generated entries. The handwritten string operations share
+    the builder layout and work-area growth path. Each generated entry owns
+    its scratch buffer, which needs no runtime identifiers or traced fields;
  -  *runtime\_string\_match.c*: the `String.prototype` `match`, `matchAll`,
     `search`, `split`, `replace`, and `replaceAll` well-known-symbol dispatch,
     the RegExpCreate and Invoke tail that `match`, `matchAll`, and `search`

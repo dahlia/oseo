@@ -28,6 +28,15 @@ export type {
   RegisteredFfiModule,
 } from "./internal-ffi.ts";
 export { createFfiModuleLoader, ffiAdapterName } from "./internal-ffi.ts";
+export type {
+  PrivateIntrinsicName,
+  RegisteredPrivateIntrinsicModule,
+} from "./private-intrinsics.ts";
+export {
+  isPrivateStringIntrinsic,
+  privateStringArities,
+  privateStringModuleId,
+} from "./private-intrinsics.ts";
 export type { DiagnosticCode } from "./source.ts";
 export type { ByteRange } from "./source.ts";
 export type { Position } from "./source.ts";
