@@ -255,3 +255,16 @@ the contract, reduces the handwritten work including newly introduced
 helpers, and meets the limits set for that unit. Retain the C implementation
 when a prerequisite is missing and record what would make the next attempt
 possible.
+
+The URI family's first unit is Encode, reached through `encodeURI()` and
+`encodeURIComponent()`. Its
+[baseline record](./docs/evidence/uri-encode-c-baseline/README.md) fixes
+twenty handwritten boundary operations and the comparison limits. URI
+benchmarking is suspended, and protocol samples are pending. A private-entry
+probe compiled the operand conversion, but the body read code units through
+the replaceable `String.prototype.charCodeAt` and could not throw the called
+function's realm `URIError`. Each concatenation copies the accumulated
+output, so total copying grows with the square of the output length. The
+generated wrapper charged 1,268 frame slots before conversion, while both C
+functions succeed at the 65,536-slot ceiling. Retain the C implementation
+until the prerequisites in the baseline record exist.

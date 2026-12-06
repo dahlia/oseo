@@ -1,0 +1,149 @@
+URI Encode C baseline and candidate assessment
+==============================================
+
+Keep the C implementation of Encode. On December 6, 2026, an admission
+probe compiled a TypeScript Encode body through the private runtime entry.
+That body reads code units through a method user code can replace, so it
+breaks the public contract recorded in the [protocol](./PROTOCOL.md). No
+review-branch candidate was built. The protocol, runner and inputs were
+first committed at `2d7effac17106aad023614e52f6d431212a7b15f`, before any
+protocol timing sample.
+
+The coordinator suspended URI benchmarking after the ad hoc probe
+described under [*String building*](#string-building) exhausted host
+memory. The runner has not been executed, so no protocol timings,
+dispersion figures or executable sizes exist yet. Run the protocol in an
+exclusive window before comparing a candidate with C.
+
+
+Behavior checks
+---------------
+
+All checks below ran on Linux x86-64 with Node.js `v24.22.3`, Deno `2.9.8`
+and Zig `0.17.1`, and none of them were timed.
+
+The [baseline test](../../../tests/uri-encode-baseline.test.ts) passed
+under the Node.js compiler host in a checked build, under the Deno compiler
+host in an optimized build, and in the host C sanitizer lane. Node.js and
+Deno printed the same lines for its behavior fixture, and each native run
+matched them with specialization enabled and disabled and collection at
+every safepoint. That fixture covers the string
+hint, `null`, Booleans, `-0`, `1e21`, BigInt, a thrown conversion
+value, Symbols, and boundary code points from U+0000 to U+10FFFF. It also
+covers U+D7FF, U+E000, U+FFFE, U+FFFF, eight unpaired-surrogate layouts, a
+3,584-unit string, reentry from the conversion and replaced public
+methods.
+
+The realm fixture confirmed that another realm's functions throw that
+realm's `URIError` and `TypeError`. The frame driver called both public
+functions with the active native frame counter at 65,536 slots.
+`encodeURI()` returned `%C3%A9%20/` and `encodeURIComponent()` returned
+`%C3%A9%20%2F`, matching their results at zero slots.
+
+The
+[URI family fixture](../../../tests/native/fixtures/uri-handling-functions.ts)
+matched Node.js in checked and optimized builds under both specialization
+policies with forced collection. The family's
+[property test](../../../tests/property/m5-uri-handling-functions.property.test.ts)
+passed under Node.js. The reviewed test262 manifest records all 62 selected
+`encodeURI` and `encodeURIComponent` tests as passing. This change touches no
+runtime source, so they were not rerun. An optimized `linux-aarch64-musl` link
+of the primitive input was a static AArch64 ELF with no interpreter segment and
+a defined `oseo_internal_uri_builtin_dispatch`. Native execution on
+`macos-aarch64` has not been checked.
+
+
+Candidate assessment
+--------------------
+
+[*encode-entry.js*](../../../tests/fixtures/uri-encode-baseline/encode-entry.js)
+is the probed Encode body. To replay the probe, run
+[*admission.ts*](./admission.ts) after `mise run build`. It compiled that
+body to 116,594 bytes of C and rejected variants that used
+`throw new URIError(...)` or `String(input)` with “A private
+runtime entry may use only its own parameters and locals.”
+
+Operations 2 through 5 and 20 could move to generated code. The operand
+parameter is `undefined` when omitted, the template literal compiles to one
+`oseo_to_string()` call that propagates abrupt completions, and the
+generated frame roots the values. Operations 9, 10, 12, 13, 15 and 16 are
+comparisons and integer arithmetic that the profile expresses, but 9, 12,
+13 and 15 need the numeric code unit that operation 8 supplies. Operations
+1 and 6 stay in the C dispatcher that would call the entry.
+
+### Code-unit reads
+
+Operation 8 has no unobservable compiled form. The generated C reads
+`charCodeAt` from the string's prototype chain and calls the result through
+`oseo_call_function()`, once at each of the body's two call sites. A program
+that replaces `String.prototype.charCodeAt` would change the candidate's
+output, while the C implementation reads the String's units directly, as the
+baseline test's replaced-method line shows. Indexing a string with
+`string[index]` reads an own property and is safe, but it yields a one-unit
+String. The profile has no unobservable way to get its numeric value. The FFI
+pilot's descriptors cover `int`, `double`, `size_t` and `bytes[...]` over an
+`ArrayBuffer`. None of them reads a String.
+
+### Realm errors
+
+The private entry rejects a reference to `URIError`. The global binding
+would be wrong anyway, because the error must come from the called
+function's realm even after the global is replaced. The sentinel in
+*encode-entry.js* leaves the throw, operation 14, in C and adds a
+dispatcher check.
+
+### Frame budget
+
+The generated wrapper charges `OSEO_CALLABLE_FRAME_COST(1268)` before it
+converts the operand. The C functions charge no callable frame for a
+primitive operand and succeed at the 65,536-slot ceiling, where the
+wrapper's charge would raise `OSEO2001`. The
+[`Math.atan2()` candidate](../atan2-ts-candidate/README.md) hit the same
+limit with a smaller frame. Each call also allocates a fresh environment and a
+private function object.
+
+### String building
+
+Operations 7, 11 and 17 through 19 have no compiled equivalent of the
+host-memory builder. `oseo_add()` allocates a new flat String for each
+concatenation and copies both operands, so the copying in the entry's output
+loop grows with the square of the output length.
+
+The following figures come from single, non-exclusive runs outside the
+protocol. A probe compiled the same body as ordinary user code, without the
+private entry, and ran it on CPU 4. Its
+100,001 `encodeURIComponent()`-equivalent calls on the 17-unit primitive
+string took 3.98 s, about 40 µs per call. An earlier optimized build of the
+C primitive input took 0.82 s for 1,000,001 calls. On the 3,584-unit
+string, 11 calls under a 16 GB address-space limit took 1.90 s with a
+maximum resident set of 3,349,632 kB. The C long input took 0.63 s for
+10,001 calls with 347,812 kB.
+
+An earlier unbounded run of 1,001 long calls reached 104,757,004 kB of
+anonymous memory, and the kernel killed it in a global out-of-memory event.
+Collection did not bound that growth, and the cause was not investigated
+further.
+
+
+Prerequisites
+-------------
+
+Before another Encode attempt, provide all of the following.
+
+ -  A private-entry call that preserves the public result at the full
+    active frame budget for a primitive operand, from the frame accounting
+    the `Math.atan2()` decision already requires.
+ -  An unobservable read of a String's length and UTF-16 code units from
+    compiled private code, either as a compiler intrinsic or as a reviewed
+    read-only FFI descriptor (operation 8).
+ -  A way for private code to throw an error from the called function's
+    realm intrinsics without a global binding (operation 14).
+ -  A linear string-building primitive usable from compiled code
+    (operations 7, 11 and 17 through 19), checked against the long workload and
+    against memory growth under repeated calls.
+ -  Removal of the per-call environment and function allocation, or a
+    measurement showing that the protocol's per-call limits still hold.
+
+With those in place, rerun the C protocol in an exclusive window, build
+the candidate on a review branch, and apply the protocol's compatibility,
+operation-count and cost limits.

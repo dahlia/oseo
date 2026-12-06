@@ -9,18 +9,17 @@ through its two public entry points, `encodeURI()` and
 performs first. Decode, `escape()` and `unescape()` share the dispatcher in
 *runtime\_uri.c* but are separate units.
 
-Encode is the bounded choice in the URI family. Both functions call one
-operation that differs only in whether the eleven reserved units stay
-unescaped. It raises one error, a `URIError` for an unpaired surrogate, and
-needs no lookup tables beyond two short ASCII sets. Decode adds hexadecimal
-parsing, the preserved-escape rule and UTF-8 validation with seven distinct
-failure paths, so it would roughly double the comparison without testing a
-different prerequisite.
+This is the smallest complete unit in the URI family. Both public functions
+call Encode, and `encodeURI()` additionally leaves the eleven reserved units
+unescaped. Encode throws one error, a `URIError` for an unpaired surrogate,
+and needs no lookup tables beyond two short ASCII sets. Including Decode
+would add hexadecimal parsing, the preserved-escape rule and seven UTF-8
+failure paths without testing a different prerequisite.
 
 The benchmark makes public calls in optimized Oseo executables. The
 compatibility requirements also cover checked builds, the available
-sanitizer lane and both supported native execution hosts. AArch64 Linux is
-a cross-link target.
+sanitizer lane and native execution on `linux-x86_64-gnu` and
+`macos-aarch64`. `linux-aarch64-musl` is a cross-link target.
 
 
 Comparison limits
@@ -28,8 +27,9 @@ Comparison limits
 
 Freeze these limits before collecting timing samples. Compare the candidate
 and C on the same host in one exclusive slot. Rerun the C revision with these
-inputs for that comparison. Use the C median as the denominator and apply
-each limit independently.
+inputs for that comparison. Divide each candidate timing median by the C
+median, and each candidate executable's bytes by the C executable's bytes
+for the same input. Apply each limit independently.
 
 | Metric                                             | Maximum candidate/C ratio |
 | -------------------------------------------------- | ------------------------: |
@@ -110,15 +110,15 @@ and the [baseline test](../../../tests/uri-encode-baseline.test.ts) when
 comparing implementations.
 
 
-Contract a replacement must keep
---------------------------------
+Compatibility requirements
+--------------------------
 
 The baseline test records behavior the family fixture leaves implicit. The
 conversion uses the string hint, so an object's `toString()` wins over its
 `valueOf()`. Replacing `String.prototype.charCodeAt`,
 `String.prototype.codePointAt`, the global `String` or the global `URIError`
-changes neither results nor the error, which is an instance of the called
-function's realm `%URIError%`. A function from another realm throws that
+changes no result. An unpaired surrogate still throws an instance of the
+called function's realm `%URIError%`. A function from another realm throws that
 realm's errors. With the active native frame counter at its 65,536-slot
 maximum, both C functions still return the encoded primitive operand,
 because they convert it without charging a callable frame.
@@ -159,8 +159,9 @@ samples. The runner traces each of those builds with `strace` and requires
 one `zig cc` invocation that takes the reused archive as a link input. Size
 is the file length in bytes as linked, with no post-link processing.
 
-Run each executable once before recording samples. Alternate the execution
-order and collect seven wall-clock samples for each workload. Pin every run
+Run each executable once before recording samples. Then collect seven
+wall-clock samples for each workload, running the four workloads in
+protocol order and in reverse order on alternate rounds. Pin every run
 to logical CPU 2 and keep both that CPU and its sibling, CPU 10, free of
 other test or build activity. Reserve the host for the full measurement
 window so the archive builds also run without other repository gates.
@@ -168,8 +169,9 @@ window so the archive builds also run without other repository gates.
 The samples include startup, the loop and its checksum. Divide each median
 by the workload's call count. The primitive and coercion workloads make
 1,000,001 calls that alternate `encodeURI()` and `encodeURIComponent()` on a
-17-unit string with unreserved, reserved, space and two-, three- and
-four-octet units. The coercion operand is one object allocated before the
-loop. The long workload makes 10,001 `encodeURIComponent()` calls on a
-3,584-unit string. The error workload makes 500,001 calls on a string ending
-in an unpaired high surrogate and catches each `URIError`.
+17-unit string with unreserved, reserved and space units and code points
+that encode to two, three and four UTF-8 octets. The coercion operand is one
+object allocated before the loop. The long workload makes 10,001
+`encodeURIComponent()` calls on a 3,584-unit string. The error workload makes
+500,001 calls on a string ending in an unpaired high surrogate and catches each
+`URIError`.
