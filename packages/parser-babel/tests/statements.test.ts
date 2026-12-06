@@ -680,6 +680,29 @@ test("converts untagged template literals to concatenation", () => {
   assert.match(hirText, /to-string \(1 \+ 1\)/u);
 });
 
+test("collects agent source templates with an initial standalone hole", () => {
+  const result = compileSource(
+    babelFrontend,
+    {
+      source:
+        "const number = 42;\n" +
+        "$262.agent.start(`${number}`);\n" +
+        "$262.agent.start(`${number}` + ';');\n" +
+        "$262.agent.start('void ' + `${number}`);\n",
+      sourceId: "agent-template.js",
+    },
+    { test262Host: true },
+  );
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(
+    result.mir?.test262Host?.agents.map((agent) => agent.segments),
+    [
+      ["", ""],
+      ["", ";"],
+    ],
+  );
+});
+
 test("converts tagged templates to calls with owned template objects", () => {
   const result = compileSource(babelFrontend, {
     source:

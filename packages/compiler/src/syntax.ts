@@ -681,6 +681,8 @@ export type SyntaxExpression =
       readonly argument: SyntaxExpression;
       readonly kind: "unary";
       readonly operator: UnaryOperator;
+      /** A `to-string` conversion that represents a whole template. */
+      readonly wholeTemplate?: true;
     })
   | (LocatedSyntax & {
       readonly kind: "undefined";
