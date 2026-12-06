@@ -132,8 +132,8 @@ test(
   "links and inspects the optimized AArch64 Linux private string unit",
   { skip },
   async (testContext) => {
-    if (hostCcLane || nativeBuildConfiguration !== "optimized") {
-      testContext.skip("requires the optimized Zig build");
+    if (hostCcLane) {
+      testContext.skip("requires Zig for cross-linking");
       return;
     }
     await withRuntime(async (directory, runtime) => {
