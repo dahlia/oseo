@@ -40,6 +40,11 @@ import {
   privateStringModuleId,
   type RegisteredPrivateIntrinsicModule,
 } from "./private-intrinsics.ts";
+import {
+  provePrivateUriScan,
+  type PrivateUriScan,
+} from "./private-uri-scan.ts";
+import { privateUriScanRegistration } from "./private-uri-scan-registry.ts";
 import type { CompilerOptions, MirProgram } from "./mir.ts";
 import { buildMir } from "./mir-build.ts";
 import {
@@ -76,6 +81,11 @@ export interface CompilationResult {
   readonly hir?: HirProgram;
   readonly mir?: MirProgram;
   readonly syntax?: SyntaxProgram;
+}
+
+/** A registered scan yields a proof before generic MIR would be built. */
+interface PrivateFfiCompilationResult extends CompilationResult {
+  readonly uriScan?: PrivateUriScan;
 }
 
 /** Whole-graph compilation result for one closed ECMAScript module entry. */
@@ -1326,7 +1336,7 @@ export function compilePrivateFfiEntry(
       | undefined;
     readonly specialization?: CompilerOptions["specialization"];
   } = {},
-): CompilationResult {
+): PrivateFfiCompilationResult {
   const node = graph.modules.find((m) => m.canonicalId === graph.entryId);
   if (node == null || node.moduleKind === "builtin") {
     throw new Error("Missing private FFI entry module.");
@@ -1334,6 +1344,13 @@ export function compilePrivateFfiEntry(
   const refuse = (site: LocatedSyntax, message: string): CompilationResult => ({
     diagnostics: [sourceDiagnostic(graph.entryId, site, message)],
   });
+  const scan = privateUriScanRegistration(graph);
+  if (scan != null) {
+    if (modules.length || options.privateIntrinsicModule != null) {
+      return refuse(node.syntax, "Conflicting private URI scan registration.");
+    }
+    return provePrivateUriScan(graph, node.syntax);
+  }
   const intrinsic = options.privateIntrinsicModule;
   const intrinsicAliases = new Set<string>();
   for (const imported of node.syntax.imports) {

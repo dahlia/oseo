@@ -41,3 +41,32 @@ export interface RegisteredPrivateIntrinsicModule {
   readonly canonicalId: typeof privateStringModuleId;
   readonly trustedImporters: readonly string[];
 }
+
+/** Scan sites have no callable runtime binding or generic lowering. */
+export const uriScanArities = {
+  codeUnitAt: 2,
+  appendKept: 1,
+  appendTriplet: 3,
+  unpairedSurrogate: 0,
+} as const;
+
+const scanModules = new WeakSet<RegisteredPrivateIntrinsicModule>();
+
+/** Create the virtual import map for one trusted scan source snapshot. */
+export function registerUriScanImports(
+  canonicalId: string,
+): RegisteredPrivateIntrinsicModule {
+  const registration = Object.freeze({
+    canonicalId: privateStringModuleId,
+    trustedImporters: Object.freeze([canonicalId]),
+  });
+  scanModules.add(registration);
+  return registration;
+}
+
+/** Only the scan's registry sees its extra exports. */
+export function privateIntrinsicExports(
+  registration: RegisteredPrivateIntrinsicModule,
+): typeof uriScanArities | typeof privateStringArities {
+  return scanModules.has(registration) ? uriScanArities : privateStringArities;
+}

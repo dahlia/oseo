@@ -18,7 +18,7 @@
 
 import { ffiModuleSyntax } from "./internal-ffi.ts";
 import {
-  privateStringArities,
+  privateIntrinsicExports,
   privateStringModuleId,
 } from "./private-intrinsics.ts";
 import type { ByteRange, Diagnostic } from "./source.ts";
@@ -388,11 +388,12 @@ async function discoverModules(
       originSites.set(canonicalId, request.site);
       // The placeholder gives the linker an identity for the import. A
       // private call resolves that identity without reading a runtime cell.
+      const exports = privateIntrinsicExports(intrinsic);
       modules.push({
         canonicalId,
         dependencies: [],
         resolutions: [],
-        sourceHash: JSON.stringify(privateStringArities),
+        sourceHash: JSON.stringify(exports),
         syntax: {
           kind: "module",
           sourceId: canonicalId,
@@ -400,7 +401,7 @@ async function discoverModules(
           imports: [],
           varNames: [],
           body: [],
-          exports: Object.keys(privateStringArities).map((name) => ({
+          exports: Object.keys(exports).map((name) => ({
             kind: "local",
             localName: name,
             exportedName: name,
