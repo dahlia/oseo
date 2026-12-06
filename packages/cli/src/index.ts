@@ -123,7 +123,7 @@ import {
   privateUriScanConsumer,
   privateUriScanGenerator,
   privateUriScanHeaderName,
-  privateUriScanInternalHeader,
+  privateUriScanHeaders,
   privateUriScanSelection,
   readPrivateStringHeader,
   readGeneratedInput,
@@ -1175,6 +1175,17 @@ export class PreparedNativeRuntimeMismatchError extends Error {
 // A selected URI archive uses the exact key and bytes issued together by
 // preparation. Other runtime preparations keep their existing contract.
 const preparedUriScans = new WeakSet<PreparedNativeRuntime>();
+const uriScanKeyPrefix = "private-uri-scan-";
+
+function runtimeArchiveName(key: string): string {
+  return `liboseo-runtime-${key}.a`;
+}
+
+function isUriScanArchiveKey(key: string): boolean {
+  return basename(runtimeArchiveName(key))
+    .toLowerCase()
+    .startsWith(`liboseo-runtime-${uriScanKeyPrefix}`);
+}
 
 /**
  * Copy and freeze the inputs a prepared runtime keeps, so that mutating the
@@ -1304,9 +1315,12 @@ function requirePreparedNativeRuntime(
   ) {
     throw new PreparedNativeRuntimeMismatchError("generated runtime input");
   }
+  const selectedUri = generated.some(
+    (asset) => asset.name === privateUriScanHeaderName,
+  );
   if (
-    generated.some((asset) => asset.name === privateUriScanHeaderName) &&
-    !preparedUriScans.has(prepared)
+    selectedUri !== isUriScanArchiveKey(prepared.archiveKey) ||
+    (selectedUri && !preparedUriScans.has(prepared))
   ) {
     throw new PreparedNativeRuntimeMismatchError("private URI scan snapshot");
   }
@@ -1423,7 +1437,7 @@ function isPrivateUriScanCInput(
   return (
     ((asset.kind === "source" && asset.name === privateUriScanConsumer) ||
       (asset.kind === "header" &&
-        asset.name === privateUriScanInternalHeader)) &&
+        privateUriScanHeaders.some((name) => name === asset.name))) &&
     runtime.generatedInputs?.some(
       (input) => input.kind === "private-uri-scan",
     ) === true
@@ -1437,7 +1451,7 @@ function isSelectedUriConsumer(
   return (
     asset.kind === "source" &&
     asset.name === privateUriScanConsumer &&
-    contents.startsWith(privateUriScanSelection)
+    contents.includes(privateUriScanSelection)
   );
 }
 
@@ -1715,7 +1729,7 @@ export async function prepareNativeRuntime(
         "again once it is stable.",
     );
   }
-  const archiveKey = await reuse.createKey({
+  const contentKey = await reuse.createKey({
     buildConfiguration,
     runtimeAbiVersion,
     runtimeAssets: assets.map(({ contents, kind, name }) => ({
@@ -1727,6 +1741,7 @@ export async function prepareNativeRuntime(
     toolchainEnvironment,
     toolchainIdentity,
   });
+  const archiveKey = selectedUri ? uriScanKeyPrefix + contentKey : contentKey;
   const prepared: PreparedNativeRuntime = {
     buildConfiguration,
     archiveKey,
@@ -1750,7 +1765,16 @@ export async function prepareNativeRuntime(
         : { privateIntrinsicModule };
     }),
     host,
-    pinnedFiles,
+    pinnedFiles: selectedUri
+      ? Object.freeze(
+          pinnedFiles.map(({ path, fingerprint }) =>
+            Object.freeze({
+              path,
+              fingerprint: Object.freeze({ ...fingerprint }),
+            }),
+          ),
+        )
+      : pinnedFiles,
     runtimeAbiVersion,
     target: preparedTarget,
     toolchain,
@@ -2099,10 +2123,14 @@ async function executeNativeWorkflow(
           toolchainEnvironment,
           toolchainIdentity: identity,
         };
-        key = await reuse.createKey(keyInput);
+        const contentKey = await reuse.createKey(keyInput);
+        key = selectedUri ? uriScanKeyPrefix + contentKey : contentKey;
+        if (isUriScanArchiveKey(key) !== selectedUri) {
+          throw new Error("Runtime archive key has the wrong URI scan prefix.");
+        }
       }
       const cacheDirectory = await cache.getDirectory("runtime-archives");
-      const candidate = join(cacheDirectory, `liboseo-runtime-${key}.a`);
+      const candidate = join(cacheDirectory, runtimeArchiveName(key));
       cacheLock = await cache.acquireFileLock(candidate);
       // Acquiring the lock can wait, so the pin is rechecked after it: this
       // decision either consumes an archive or claims the right to publish

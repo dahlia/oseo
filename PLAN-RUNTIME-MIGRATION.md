@@ -111,9 +111,9 @@ composer selects the include for `encodeURI()` and `encodeURIComponent()`
 in a staged copy of *runtime\_uri.c*. The default runtime uses the C scan.
 The generated header has a reserved name and carries the source digest,
 generator version and C mapping version through the archive's keyed contents.
-Preparation pins the selected consumer and *runtime\_internal.h* as well as the
-TypeScript source. The runtime archive key also covers the target and compiler
-flags.
+Preparation pins the selected consumer, its staged runtime headers and the
+TypeScript source. The candidate key has a reserved private prefix and
+covers the target and compiler flags.
 
 The integrated C control at `c98a8200` has 20 operations.
 

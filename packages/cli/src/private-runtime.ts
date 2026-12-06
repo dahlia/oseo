@@ -76,8 +76,15 @@ export const privateStringHeaderName = "runtime_private_string.h";
 export const privateUriScanHeaderName = "runtime_uri_scan.generated.h";
 export const privateUriScanConsumer = "runtime_uri.c";
 export const privateUriScanInternalHeader = "runtime_internal.h";
+export const privateUriScanHeaders: readonly string[] = [
+  privateUriScanInternalHeader,
+  "oseo_runtime.h",
+  privateStringHeaderName,
+];
 export const privateUriScanGenerator = "oseo-private-uri-scan/1";
-export const privateUriScanSelection = "#define OSEO_PRIVATE_URI_SCAN 1\n";
+export const privateUriScanSelectionPoint = "#include <string.h>\n";
+export const privateUriScanSelection: string =
+  privateUriScanSelectionPoint + "#define OSEO_PRIVATE_URI_SCAN 1\n";
 
 const uriScanInputs = new WeakMap<PrivateUriScanInput, string>();
 
@@ -465,20 +472,31 @@ interface GeneratedInputText {
   readonly inputDigest: string;
 }
 
+/** Bind the consumer's staged headers in their fixed registration order. */
+export async function privateUriScanHeaderDigest(
+  headers: readonly string[],
+): Promise<string> {
+  return await sha256Hex(JSON.stringify(headers));
+}
+
 async function generateUriScan(
   input: PrivateUriScanInput,
   { source, inputDigest }: GeneratedInputText,
   bundled: ReadonlyMap<string, GeneratedInputText>,
 ): Promise<string> {
   const consumer = bundled.get(privateUriScanConsumer);
-  const header = bundled.get(privateUriScanInternalHeader);
+  const headers = privateUriScanHeaders.flatMap((name) => {
+    const header = bundled.get(name);
+    return header == null ? [] : [header];
+  });
   if (
     consumer == null ||
-    header == null ||
-    !consumer.source.startsWith(privateUriScanSelection) ||
+    headers.length !== privateUriScanHeaders.length ||
+    !consumer.source.includes(privateUriScanSelection) ||
     !consumer.source.includes(`#include "${privateUriScanHeaderName}"\n`) ||
     (await sha256Hex(consumer.source)) !== input.consumerDigest ||
-    (await sha256Hex(header.source)) !== input.headerDigest
+    (await privateUriScanHeaderDigest(headers.map((h) => h.source))) !==
+      input.headerDigest
   ) {
     throw new GeneratedRuntimeInputError(
       input.url.href,
@@ -500,7 +518,7 @@ async function generateUriScan(
       checked.uriScan.registration,
       inputDigest,
       consumer.inputDigest,
-      header.inputDigest,
+      headers.map((h) => h.inputDigest),
     ]),
   );
   return (
@@ -670,10 +688,10 @@ export async function generateRuntimeAssets(
           (asset) =>
             asset.kind === "source" && asset.name === privateUriScanConsumer,
         ) ||
-        !runtime.assets.some(
-          (asset) =>
-            asset.kind === "header" &&
-            asset.name === privateUriScanInternalHeader,
+        !privateUriScanHeaders.every((name) =>
+          runtime.assets.some(
+            (asset) => asset.kind === "header" && asset.name === name,
+          ),
         )
       ) {
         fail("Invalid private URI scan registration.");

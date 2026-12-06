@@ -78,12 +78,26 @@ export function emitPrivateUriScan(scan: PrivateUriScan): string {
         return `${name(value.bindingId)} = ${expression(value.value)}`;
       case "binary": {
         const op = value.operator;
+        const left = expression(value.left);
+        const right = expression(value.right);
+        const ordered = op === "<" || op === "<=" || op === ">" || op === ">=";
+        if (
+          (ordered || op === "===" || op === "!==") &&
+          value.left.kind === "binding" &&
+          value.right.kind === "binding" &&
+          value.left.bindingId === value.right.bindingId
+        ) {
+          // All admitted scalar values compare equal to themselves.
+          return String(op === "===" || op === "<=" || op === ">=");
+        }
+        if (ordered) {
+          // Both operands fit int32_t. Keep admitted comparisons against
+          // zero valid under the host compiler's unsigned-range warnings.
+          return `((int32_t)${left} ${op} (int32_t)${right})`;
+        }
         const operator =
           op === "===" ? "==" : op === "!==" ? "!=" : op === ">>>" ? ">>" : op;
-        return (
-          `(${expression(value.left)} ${operator} ` +
-          `${expression(value.right)})`
-        );
+        return `(${left} ${operator} ${right})`;
       }
       case "logical":
         return (

@@ -28,11 +28,15 @@ import {
   type PreparedNativeRuntime,
 } from "../packages/cli/src/index.ts";
 import {
+  privateStringHeaderName,
   privateUriScanConsumer,
   privateUriScanGenerator,
+  privateUriScanHeaderDigest,
   privateUriScanHeaderName,
+  privateUriScanHeaders,
   privateUriScanInternalHeader,
   privateUriScanSelection,
+  privateUriScanSelectionPoint,
   registerPrivateUriScanInput,
   sha256Hex,
 } from "../packages/cli/src/private-runtime.ts";
@@ -40,6 +44,7 @@ import { targetForExecutionHost } from "../packages/compiler/src/index.ts";
 import type {
   CompilerHost,
   ProcessRequest,
+  RuntimeAsset,
   RuntimeInputProvider,
 } from "../packages/compiler/src/index.ts";
 import {
@@ -64,6 +69,17 @@ const fixture = new URL(
   import.meta.url,
 );
 
+async function headerDigest(assets: readonly RuntimeAsset[]) {
+  const headers = await Promise.all(
+    privateUriScanHeaders.map((name) => {
+      const asset = assets.find((a) => a.name === name);
+      assert.equal(asset?.kind, "header", name);
+      return readFile(asset.url, "utf8");
+    }),
+  );
+  return privateUriScanHeaderDigest(headers);
+}
+
 async function compose(directory: URL, source: string, small = false) {
   const original = cRuntimeProvider.getRuntimeInput();
   const url = new URL("encode.ts", directory);
@@ -75,8 +91,12 @@ async function compose(directory: URL, source: string, small = false) {
   );
   assert.equal(consumer?.kind, "source");
   assert.equal(internal?.kind, "header");
-  const selected =
-    privateUriScanSelection + (await readFile(consumer.url, "utf8"));
+  const originalConsumer = await readFile(consumer.url, "utf8");
+  assert.equal(originalConsumer.split(privateUriScanSelectionPoint).length, 2);
+  const selected = originalConsumer.replace(
+    privateUriScanSelectionPoint,
+    privateUriScanSelection,
+  );
   const selectedUrl = new URL(consumer.name, directory);
   const internalUrl = new URL(internal.name, directory);
   const header = await readFile(internal.url, "utf8");
@@ -90,19 +110,19 @@ async function compose(directory: URL, source: string, small = false) {
     writeFile(selectedUrl, selected),
     writeFile(internalUrl, limited),
   ]);
-  const [sourceDigest, consumerDigest, headerDigest] = await Promise.all([
+  const c = original.assets.map((asset) =>
+    asset === internal ? { ...asset, url: internalUrl } : asset,
+  );
+  const [sourceDigest, consumerDigest, cHeaderDigest] = await Promise.all([
     sha256Hex(source),
     sha256Hex(selected),
-    sha256Hex(limited),
+    headerDigest(c),
   ]);
   const input = registerPrivateUriScanInput(
     url,
     sourceDigest,
     consumerDigest,
-    headerDigest,
-  );
-  const c = original.assets.map((asset) =>
-    asset === internal ? { ...asset, url: internalUrl } : asset,
+    cHeaderDigest,
   );
   const candidate = c.map((asset) =>
     asset === consumer ? { ...asset, url: selectedUrl } : asset,
@@ -398,6 +418,11 @@ test(
       assert.ok(Object.isFrozen(chosen));
       assert.ok(Object.isFrozen(chosen.assets));
       assert.ok(chosen.assets.every(Object.isFrozen));
+      assert.ok(Object.isFrozen(chosen.pinnedFiles));
+      for (const pin of chosen.pinnedFiles) {
+        assert.ok(Object.isFrozen(pin));
+        assert.ok(Object.isFrozen(pin.fingerprint));
+      }
       await assert.rejects(
         execute(ordinary.runtime, {
           ...chosen,
@@ -407,6 +432,10 @@ test(
               : asset,
           ),
         }),
+        /private URI scan snapshot/u,
+      );
+      await assert.rejects(
+        execute(ordinary.control, { ...base, archiveKey: chosen.archiveKey }),
         /private URI scan snapshot/u,
       );
       const unregistered = {
@@ -480,32 +509,67 @@ test(
         directory,
         source
           .replace("unit >= 65", "unit >= 66")
-          .replace("point < 0x80", "(point >> 7) === 0"),
+          .replace("point < 0x80", "(point >> 7) === 0")
+          .replace(
+            "point < 0x800",
+            "point === point && point >= 0 && point < 0x800",
+          ),
       );
+      const assets = altered.runtime.getRuntimeInput().assets;
+      const transitive = assets.find(
+        (asset) => asset.name === privateStringHeaderName,
+      );
+      assert.ok(transitive);
+      const undefinesSelection = new URL(privateStringHeaderName, directory);
+      await writeFile(
+        undefinesSelection,
+        (await readFile(transitive.url, "utf8")) +
+          "\n#undef OSEO_PRIVATE_URI_SCAN\n",
+      );
+      const variantHeader = { ...transitive, url: undefinesSelection };
+      const variantAssets = assets.map((asset) =>
+        asset === transitive ? variantHeader : asset,
+      );
+      const variantInput = registerPrivateUriScanInput(
+        altered.input.url,
+        altered.input.sourceDigest,
+        altered.input.consumerDigest,
+        await headerDigest(variantAssets),
+      );
+      const variant = {
+        getRuntimeInput: () => ({
+          ...altered.runtime.getRuntimeInput(),
+          assets: variantAssets,
+          generatedInputs: [variantInput],
+        }),
+      };
       await assert.rejects(
         execute(ordinary.runtime, chosen),
         /generated runtime input/u,
       );
-      const uncached = await execute(
-        altered.runtime,
-        undefined,
-        true,
-        "disabled",
-      );
+      const uncached = await execute(variant, undefined, true, "disabled");
       assert.equal(uncached.exitStatus, 0, uncached.stderr);
       assert.match(uncached.stdout, /^%41az/u);
-      const changed = await prepare(altered.runtime);
+      const changed = await prepare(variant);
       assert.notEqual(changed.archiveKey, chosen.archiveKey);
       requests.length = 0;
-      const changedCold = await execute(altered.runtime, changed);
+      const changedCold = await execute(variant, changed);
       assert.equal(changedCold.exitStatus, 0, changedCold.stderr);
       assert.equal(changedCold.stdout, uncached.stdout);
       assert.ok(compiledUri(), "the altered entry has its own archive");
       requests.length = 0;
-      const changedWarm = await execute(altered.runtime, changed);
+      const changedWarm = await execute(variant, changed);
       assert.equal(changedWarm.exitStatus, 0, changedWarm.stderr);
       assert.equal(changedWarm.stdout, uncached.stdout);
       assert.equal(compiledUri(), false, "the altered archive is reused");
+      await writeFile(
+        undefinesSelection,
+        (await readFile(undefinesSelection, "utf8")) + "\n",
+      );
+      await assert.rejects(
+        execute(variant, changed),
+        /private URI scan C input/u,
+      );
       await writeFile(
         capped.internalUrl,
         (await readFile(capped.internalUrl, "utf8")) +

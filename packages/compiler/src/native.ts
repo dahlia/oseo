@@ -120,7 +120,7 @@ export interface PrivateUriScanInput {
   readonly sourceDigest: string;
   /** Expected SHA-256 of the selected URI consumer's decoded text. */
   readonly consumerDigest: string;
-  /** Expected SHA-256 of the internal header's decoded text. */
+  /** Expected SHA-256 of the URI consumer's decoded header inputs. */
   readonly headerDigest: string;
 }
 
