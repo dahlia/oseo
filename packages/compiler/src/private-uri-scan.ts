@@ -694,7 +694,7 @@ function checkModule(
     const name = imported.importedName;
     requireProof(
       imported.specifier.value === privateStringModuleId &&
-        !imported.specifier.attributes?.length &&
+        imported.specifier.attributes == null &&
         !imported.namespace &&
         imported.localName != null &&
         isUriScanOperation(name) &&

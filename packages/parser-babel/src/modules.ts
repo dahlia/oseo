@@ -18,6 +18,7 @@
 
 import type {
   ModuleFrontendResult,
+  ModuleSourceObserver,
   SourceInput,
   SyntaxExportEntry,
   SyntaxImportEntry,
@@ -491,18 +492,20 @@ export function moduleProgram(
   };
 }
 
-/** Find directives that are erased when converting owned statements. */
-function firstModuleDirective(file: BabelNode): BabelNode | undefined {
+/** Find module items that must survive the private entry's source check. */
+function privateEntryIssue(file: BabelNode): BabelNode | undefined {
   const program = node(file.program) ?? file;
-  const directive = nodes(program.directives)[0];
+  const directive = nodes(program.directives)[0] ?? node(program.interpreter);
   if (directive != null) return directive;
+  let found = false;
   for (const item of nodes(program.body)) {
+    if (item.type === "ImportDeclaration") continue;
     const fn =
-      item.type === "ExportNamedDeclaration" ||
-      item.type === "ExportDefaultDeclaration"
+      item.type === "ExportNamedDeclaration"
         ? node(item.declaration)
-        : item;
-    if (fn?.type !== "FunctionDeclaration") continue;
+        : undefined;
+    if (found || fn?.type !== "FunctionDeclaration") return item;
+    found = true;
     const first = nodes(node(fn.body)?.directives)[0];
     if (first != null) return first;
   }
@@ -513,8 +516,10 @@ export function convertModule(
   input: SourceInput,
   file: BabelNode,
   options: ConvertOptions = {},
+  observeSource?: ModuleSourceObserver,
 ): ModuleFrontendResult {
   const locations = createSourceIndex(input.source);
+  const issue = observeSource == null ? undefined : privateEntryIssue(file);
   const erased = eraseTypeSyntax(input, locations, file);
   let parserErrors: readonly ParserError[] = [];
   if (Array.isArray(file.errors)) {
@@ -595,27 +600,20 @@ export function convertModule(
     thisModeStack: ["module"],
   };
   const converted = moduleProgram(context, file);
-  const directive = firstModuleDirective(file);
-  return converted == null || context.diagnostics.length > 0
-    ? {
-        diagnostics: context.diagnostics,
-        parsed: false,
-        sourceId: input.sourceId,
-      }
-    : {
-        diagnostics: [],
-        module: withImportCalls(context, converted),
-        parsed: true,
-        sourceReceipt: {
-          source: input.source,
-          ...includePropertiesWhen(() =>
-            directive == null
-              ? undefined
-              : { firstDirective: location(context, directive) },
-          ),
-        },
-        sourceId: input.sourceId,
-      };
+  if (converted == null || context.diagnostics.length > 0) {
+    return {
+      diagnostics: context.diagnostics,
+      parsed: false,
+      sourceId: input.sourceId,
+    };
+  }
+  const module = withImportCalls(context, converted);
+  observeSource?.({
+    source: input.source,
+    module,
+    privateEntryIssue: issue == null ? undefined : location(context, issue),
+  });
+  return { diagnostics: [], module, parsed: true, sourceId: input.sourceId };
 }
 
 /** Attach the converted `import-call` sites, when there are any. */

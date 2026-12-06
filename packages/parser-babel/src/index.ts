@@ -194,7 +194,7 @@ export function createBabelModuleFrontend(
   options: BabelFrontendOptions = {},
 ): ModuleSourceFrontend {
   return {
-    parseModule(input: SourceInput) {
+    parseModule(input: SourceInput, observeSource) {
       const locations = createSourceIndex(input.source);
       try {
         const file = node(
@@ -208,7 +208,7 @@ export function createBabelModuleFrontend(
           }),
         );
         if (file == null) throw new Error("Babel returned a non-node result.");
-        return convertModule(input, file, options);
+        return convertModule(input, file, options, observeSource);
       } catch (error) {
         // SAFETY: Babel errors expose the optional offsets read below.
         const value = error as ParserError;

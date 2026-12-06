@@ -112,6 +112,7 @@ export type { SyntaxExportEntry } from "./syntax.ts";
 export type { SyntaxModule } from "./syntax.ts";
 export type { ModuleFrontendResult } from "./syntax.ts";
 export type { ModuleSourceFrontend } from "./syntax.ts";
+export type { ModuleSourceObserver } from "./syntax.ts";
 export type { LoadedModuleSource } from "./syntax.ts";
 export type { LoadedJsonModule } from "./syntax.ts";
 export type { ModuleLoadResult } from "./syntax.ts";

@@ -1352,20 +1352,29 @@ export interface ModuleFrontendResult {
   readonly diagnostics: readonly Diagnostic[];
   readonly module?: SyntaxModule;
   readonly parsed: boolean;
-  /** Evidence retained before the frontend discards directive statements. */
-  readonly sourceReceipt?: ModuleSourceReceipt;
   readonly sourceId: string;
 }
 
-/** Exact parser input and the first module or top-level function directive. */
+/** Raw source facts alongside the corresponding converted syntax. */
 export interface ModuleSourceReceipt {
   readonly source: string;
-  readonly firstDirective?: LocatedSyntax;
+  readonly module: SyntaxModule;
+  /** First item outside the imports plus directly exported function form. */
+  readonly privateEntryIssue: LocatedSyntax | undefined;
 }
+
+/**
+ * Report syntax synchronously during a fresh conversion, before returning
+ * it to the caller. A cached parse result cannot issue an observation.
+ */
+export type ModuleSourceObserver = (receipt: ModuleSourceReceipt) => void;
 
 /** Replaceable module frontend boundary owned by compiler core. */
 export interface ModuleSourceFrontend {
-  parseModule(input: SourceInput): ModuleFrontendResult;
+  parseModule(
+    input: SourceInput,
+    observeSource?: ModuleSourceObserver,
+  ): ModuleFrontendResult;
 }
 
 /** Source and stable content identity supplied by a compiler host. */

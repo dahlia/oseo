@@ -25,6 +25,7 @@ import {
   compilePrivateFfiEntry,
   createFfiModuleLoader,
   privateStringModuleId,
+  type ModuleSourceFrontend,
 } from "../packages/compiler/src/index.ts";
 // oxfmt-ignore
 import {
@@ -221,22 +222,20 @@ test("a registered scan missing imports cannot use generic MIR", async () => {
   assert.match(generic.diagnostics[0]?.message ?? "", /trusted scan compiler/u);
 });
 
-test("admission snapshots the parse before discovering imports", async () => {
-  const cached = babelModuleFrontend.parseModule(snapshot(scan));
-  const fn = cached.module?.body[0];
-  assert.ok(fn?.kind === "function");
-  const index = fn.body[1];
-  assert.ok(index?.kind === "let");
-  const initial = index.initializer;
-  assert.ok(initial?.kind === "number");
-  const frontend = {
-    parseModule() {
-      queueMicrotask(() => Object.assign(initial, { value: 1 }));
-      return cached;
+test("admission owns syntax before the frontend returns it", async () => {
+  const frontend: ModuleSourceFrontend = {
+    parseModule(input, observeSource) {
+      const parsed = babelModuleFrontend.parseModule(input, observeSource);
+      const fn = parsed.module?.body[0];
+      assert.ok(fn?.kind === "function");
+      const index = fn.body[1];
+      assert.ok(index?.kind === "let");
+      assert.ok(index.initializer?.kind === "number");
+      Object.assign(index.initializer, { value: 1 });
+      return parsed;
     },
   };
   const loaded = await registryFor(scan, frontend).buildGraph(snapshot(scan));
-  assert.equal(initial.value, 1);
   assert.ok(loaded.graph);
   const compiled = compilePrivateFfiEntry(loaded.graph, [], new Map());
   assert.deepEqual(compiled.diagnostics, []);
@@ -244,6 +243,28 @@ test("admission snapshots the parse before discovering imports", async () => {
   assert.ok(ownedIndex?.kind === "let");
   assert.ok(ownedIndex.initializer.kind === "number");
   assert.equal(ownedIndex.initializer.value, 0);
+});
+
+test("a mutated cached parse cannot certify a nonzero index", async () => {
+  const source = scan.replace("let i = 0", "let i = 1");
+  const cached = babelModuleFrontend.parseModule(snapshot(source));
+  const fn = cached.module?.body[0];
+  assert.ok(fn?.kind === "function");
+  const index = fn.body[1];
+  assert.ok(index?.kind === "let");
+  assert.ok(index.initializer?.kind === "number");
+  Object.assign(index.initializer, { value: 0 });
+  const frontend = { parseModule: () => cached };
+  const loaded = await registryFor(source, frontend).buildGraph(
+    snapshot(source),
+  );
+  assert.equal(loaded.graph, undefined);
+  assert.equal(loaded.diagnostics[0]?.message, "Stale private URI scan parse.");
+  const fresh = await admitted(source);
+  assert.match(
+    fresh.diagnostics[0]?.message ?? "",
+    /index must start at zero/u,
+  );
 });
 
 for (const [label, registration] of [
@@ -279,10 +300,16 @@ for (const [label, registration] of [
 const mutations = [
   ["module directive", "import {", '"unexpected"; import {'],
   ["function directive", "const length", '"unexpected"; const length'],
+  ["empty export", "  return;\n}", "  return;\n}\nexport {};"],
   ["extra module effect", "\nexport function", "\nconsume(); export function"],
   ["missing import", "codeUnitAt as read,", ""],
   ["extra import", "codeUnitAt as read,", "codeUnitAt as read, finishString,"],
   ["foreign import", "oseo:private/string", "./other.js"],
+  [
+    "empty import attributes",
+    'oseo:private/string";',
+    'oseo:private/string" with {};',
+  ],
   ["non-simple formal", "reserved: boolean", "reserved = false"],
   ["generator entry", "export function", "export function*"],
   ["async entry", "export function", "export async function"],

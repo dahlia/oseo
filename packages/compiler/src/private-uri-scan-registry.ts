@@ -28,6 +28,7 @@ import type {
   ModuleGraph,
   ModuleGraphResult,
   ModuleSourceFrontend,
+  ModuleSourceReceipt,
 } from "./syntax.ts";
 
 /** The expected source identity supplied by the trusted composer. */
@@ -142,13 +143,18 @@ export function createPrivateUriScanRegistry(
       const result = await buildModuleGraph(
         {
           parseModule(input) {
-            // Take ownership synchronously, before discovery awaits imports.
-            const parsed = structuredClone(parse(input));
+            const receipts: ModuleSourceReceipt[] = [];
+            const parsed = parse(input, (receipt) => {
+              // A returned parse may already be shared or cached.
+              receipts.push(structuredClone(receipt));
+            });
             if (parsed.diagnostics.length > 0) return parsed;
+            const [receipt] = receipts;
             if (
-              parsed.module?.sourceId !== canonicalId ||
+              receipts.length !== 1 ||
+              receipt?.module.sourceId !== canonicalId ||
               parsed.sourceId !== canonicalId ||
-              parsed.sourceReceipt?.source !== input.source
+              receipt.source !== input.source
             ) {
               return {
                 diagnostics: [
@@ -158,22 +164,22 @@ export function createPrivateUriScanRegistry(
                 sourceId: canonicalId,
               };
             }
-            const directive = parsed.sourceReceipt.firstDirective;
-            if (directive != null) {
+            const issue = receipt.privateEntryIssue;
+            if (issue != null) {
               return {
                 diagnostics: [
                   sourceDiagnostic(
                     canonicalId,
-                    directive,
-                    "Directives are outside the private URI scan grammar.",
+                    issue,
+                    "Expected imports and one directly exported scan function.",
                   ),
                 ],
                 parsed: false,
                 sourceId: canonicalId,
               };
             }
-            freezeUriScanTree(parsed);
-            return parsed;
+            freezeUriScanTree(receipt.module);
+            return { ...parsed, module: receipt.module };
           },
         },
         loader,
