@@ -38,6 +38,7 @@ import { ffiAdapterName, type RegisteredFfiModule } from "./internal-ffi.ts";
 import {
   isPrivateStringIntrinsic,
   privateStringModuleId,
+  uriScanArities,
   type RegisteredPrivateIntrinsicModule,
 } from "./private-intrinsics.ts";
 import {
@@ -677,6 +678,31 @@ function compileModuleTable(
   const nodes = new Map(
     graph.modules.map((module) => [module.canonicalId, module]),
   );
+  // A scan import cell names a compiler operation. A generic module table
+  // would treat it as a live JS value with no initializer.
+  const intrinsics = nodes.get(privateStringModuleId);
+  if (
+    intrinsics != null &&
+    moduleNodeSyntax(intrinsics).exports.some(
+      (entry) =>
+        entry.kind === "local" &&
+        Object.hasOwn(uriScanArities, entry.localName) &&
+        !isPrivateStringIntrinsic(entry.localName),
+    )
+  ) {
+    const request = graph.requests?.find(
+      (candidate) => candidate.targetId === privateStringModuleId,
+    );
+    return {
+      diagnostics: [
+        sourceDiagnostic(
+          request?.referrer.id ?? graph.entryId,
+          request ?? { range: moduleNodeRange(intrinsics) },
+          "Private URI scan imports require the trusted scan compiler.",
+        ),
+      ],
+    };
+  }
   const linkedModules = new Map(
     linked.modules.map((module) => [module.canonicalId, module]),
   );

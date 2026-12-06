@@ -20,6 +20,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildModuleGraph,
+  compileModuleGraph,
   compilePrivateFfiEntry,
   createFfiModuleLoader,
   privateStringModuleId,
@@ -149,14 +150,20 @@ test("scan admission requires the original trusted graph", async () => {
   assert.ok(Object.isFrozen(node.syntax));
   source.source = "";
   assert.ok(compilePrivateFfiEntry(loaded.graph, [], new Map()).uriScan);
-  const copy = compilePrivateFfiEntry(
-    structuredClone(loaded.graph),
-    [],
-    new Map(),
-  );
+  const copiedGraph = structuredClone(loaded.graph);
+  const copy = compilePrivateFfiEntry(copiedGraph, [], new Map());
   assert.ok(copy.diagnostics.length);
   assert.equal(copy.uriScan, undefined);
   assert.equal(copy.mir, undefined);
+  for (const graph of [loaded.graph, copiedGraph]) {
+    const generic = compileModuleGraph(graph);
+    assert.equal(generic.diagnostics[0]?.sourceId, sourceId);
+    assert.match(
+      generic.diagnostics[0]?.message ?? "",
+      /trusted scan compiler/u,
+    );
+    assert.equal(generic.mir, undefined);
+  }
   const conflict = compilePrivateFfiEntry(loaded.graph, [], new Map(), {
     privateIntrinsicModule: ordinary,
   });
@@ -238,11 +245,7 @@ const mutations = [
   ["previous successor", "unit === 65", "next === 65"],
   ["missing kept guard", "unit <= 0x7f && ", ""],
   ["unreachable effect", "  return;\n}", "  return; consume();\n}"],
-  [
-    "unreachable branch",
-    "point < 0x80",
-    "point < 0x80 && (false || consume())",
-  ],
+  ["unreachable branch", "point < 0x80", "point < 0x80 && (true || consume())"],
   ["normal returned value", "  return;\n}", "  return unit;\n}"],
   [
     "too many octets",
