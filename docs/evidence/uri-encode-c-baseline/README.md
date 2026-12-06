@@ -121,8 +121,71 @@ maximum resident set of 3,349,632 kB. The C long input took 0.63 s for
 
 An earlier unbounded run of 1,001 long calls reached 104,757,004 kB of
 anonymous memory, and the kernel killed it in a global out-of-memory event.
-Collection did not bound that growth, and the cause was not investigated
-further.
+The runtime explains that growth. Ordinary runs never collect: collection
+runs only when forced at every safepoint or when the context is destroyed,
+as [*PLAN-GC.md*](../../../PLAN-GC.md) records. Every intermediate String
+therefore stays allocated until the program exits. The model below predicts
+151,527,936 allocated units, or 303,055,872 bytes, for one long call of the
+flat body. The bounded run's maximum resident set averaged 311,820,288 bytes
+per call over its 11 calls.
+
+### Output construction
+
+[*builder-model.ts*](./builder-model.ts) checks both entry bodies in the
+host engine against `encodeURI()` and `encodeURIComponent()` and models each
+construction's copying and allocation. It builds no native code. The model
+follows the current C runtime: `oseo_add()` copies both operands into a
+temporary buffer, and `oseo_internal_allocate_string()` copies that buffer
+again into the new String. Both bodies matched the host on 4,022 operand
+and flag pairs, including every boundary and unpaired-surrogate case above
+and a deterministic set of generated strings.
+
+| Construction (3,584-unit input, 17,408-unit output) | Units copied | Units allocated |
+| --------------------------------------------------- | -----------: | --------------: |
+| C growing builder                                   |       67,515 |          17,408 |
+| Flat, one join per character (*encode-entry.js*)    |  303,055,872 |     151,527,936 |
+| Flat, one join per finished piece                   |   53,455,872 |      26,727,936 |
+| 32-unit chunks joined onto a flat result            |    9,013,248 |       4,506,624 |
+| 32-unit chunks in balanced levels                   |      431,104 |         215,552 |
+
+On the 17-unit primitive string, the C builder allocates the 42 or 48
+output units. The TypeScript constructions allocate between 220 and 1,176
+units, and the strings of 32 units or fewer that most joins produce are
+also hashed into the runtime's string table.
+
+The balanced form is
+[*encode-entry-balanced.js*](../../../tests/fixtures/uri-encode-baseline/encode-entry-balanced.js).
+Finished chunks enter a 32-slot array literal that works as a binary counter,
+so each unit is copied once per level it climbs. Every slot is present, so
+reads and writes find own data properties and never reach `Array.prototype`.
+The private entry admitted it as 171,043 bytes of C with a 1,930-slot frame. A
+user-code build of the same body matched the C functions on 422 operand and
+flag pairs. It ran in checked and optimized builds, the latter with
+specialization enabled and disabled, with collection at every safepoint, a 4 GB
+address-space limit and a ten-minute deadline. In the same run a replaced
+`String.prototype.charCodeAt` made the body return `é /` where
+`encodeURIComponent()` returned `%C3%A9%20%2F`.
+
+Balanced assembly adds no handwritten C and turns operations 7, 11 and 17
+through 19 into generated concatenation. It still copies 6.4 times and
+allocates 12.4 times as many units as the C builder on the long input. Under
+the current runtime, the protocol's 10,001 long calls would keep about
+4.3 GB of String units alive, against 348 MB for the C results. Each call
+also allocates the level array. Bounded chunks without levels stay
+quadratic.
+
+A two-pass construction could count the output length first and then fill
+a String of exactly that size, matching the C allocation. The private entry
+has no primitive that allocates a String of a given length or fills one,
+and the FFI pilot has no output buffer or String result. It is not
+expressible yet.
+
+One resource difference remains in every TypeScript construction. The C
+builder throws the `RangeError` for an output longer than 536,870,888 units
+as soon as the builder would exceed it. A balanced body throws only when a
+merge crosses the limit, so a later unpaired surrogate could raise
+`URIError` first. This was found by inspection; testing it needs strings
+past 1 GiB.
 
 
 Prerequisites
@@ -138,9 +201,13 @@ Before another Encode attempt, provide all of the following.
     read-only FFI descriptor (operation 8).
  -  A way for private code to throw an error from the called function's
     realm intrinsics without a global binding (operation 14).
- -  A linear string-building primitive usable from compiled code
-    (operations 7, 11 and 17 through 19), checked against the long workload and
-    against memory growth under repeated calls.
+ -  A trusted string-construction primitive for private code, such as a
+    host-memory builder released on return or an exact-size String fill
+    (operations 7, 11 and 17 through 19). It must keep allocation at the
+    output length on the long workload and raise the length `RangeError` at
+    the same point as the C builder. Balanced concatenation is correct but
+    does not meet that bar, even after
+    [automatic collection](../../../PLAN-GC.md) bounds its retention.
  -  Removal of the per-call environment and function allocation, or a
     measurement showing that the protocol's per-call limits still hold.
 

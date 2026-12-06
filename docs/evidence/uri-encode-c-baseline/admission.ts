@@ -10,13 +10,15 @@ import { readFileSync } from "node:fs";
 import { defaultComponents } from "../../../packages/cli/src/index.ts";
 import * as privateRuntime from "../../../packages/cli/src/private-runtime.ts";
 
-const entryUrl = new URL(
-  "../../../tests/fixtures/uri-encode-baseline/encode-entry.js",
+const fixtures = new URL(
+  "../../../tests/fixtures/uri-encode-baseline/",
   import.meta.url,
 );
+const entryUrl = new URL("encode-entry.js", fixtures);
 const admitted = readFileSync(entryUrl, "utf8");
 const variants = {
   admitted,
+  balanced: readFileSync(new URL("encode-entry-balanced.js", fixtures), "utf8"),
   "global URIError": admitted.replace(
     "return null;",
     'throw new URIError("unpaired surrogate");',
