@@ -63,7 +63,10 @@ def mad_ratio(values):
 
 
 def main():
-    zig = Path(shutil.which("zig") or "").resolve(strict=True)
+    found = shutil.which("zig")
+    if found is None:
+        raise RuntimeError("zig is not on PATH; run through mise exec")
+    zig = Path(found).resolve(strict=True)
     node = capture(["node", "--version"])
     zig_version = capture([zig, "version"])
     if (node, zig_version) != ("v24.22.3", "0.17.1"):

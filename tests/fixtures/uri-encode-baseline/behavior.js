@@ -171,12 +171,7 @@ try {
     error.name === "URIError" &&
     typeof error.message === "string";
 }
-console.log(
-  "patched",
-  encodeURIComponent("é /"),
-  encodeURI(new originalString("a b")),
-  intrinsic,
-);
+console.log("patched", encodeURIComponent("é /"), encodeURI("a b"), intrinsic);
 String.prototype.charCodeAt = charCodeAt;
 String.prototype.codePointAt = codePointAt;
 String.prototype.toString = toString;

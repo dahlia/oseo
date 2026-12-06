@@ -3,7 +3,9 @@
 //
 //   mise exec -- node docs/evidence/uri-encode-c-baseline/admission.ts
 //
-// It compiles nothing natively and runs no generated code.
+// It compiles nothing natively and runs no generated code. As evidence
+// tooling, it calls the CLI's internal generator directly, because the
+// package exposes private-entry generation only through a composed runtime.
 
 import { readFileSync } from "node:fs";
 

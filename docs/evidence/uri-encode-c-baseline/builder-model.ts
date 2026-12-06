@@ -96,7 +96,7 @@ interface Cost {
 
 // The output pieces of Encode: one unescaped unit or one code point's
 // escapes, in order.
-function pieces(input: string, escapeReserved: boolean): string[] {
+function pieces(input: string, escapeReserved: boolean): readonly string[] {
   const result: string[] = [];
   for (const character of input) {
     const encoded = escapeReserved
@@ -135,12 +135,28 @@ function flat(parts: readonly string[]): Cost {
   return cost;
 }
 
+// Builds one piece the way encode-entry-balanced.js does: an unescaped
+// unit needs no join, the first escape takes two joins, and each further
+// escape takes two joins of its own and one onto the piece.
+function piece(join: (left: string, right: string) => string, part: string) {
+  if (part.length === 1) return part;
+  let built = "";
+  for (let octet = 0; octet < part.length; octet += 3) {
+    const escape = join(
+      join("%", part[octet + 1] ?? ""),
+      part[octet + 2] ?? "",
+    );
+    built = octet === 0 ? escape : join(built, escape);
+  }
+  return built;
+}
+
 // One join of each finished piece onto a flat result.
 function pieceFirst(parts: readonly string[]): Cost {
   const cost = { copied: 0, allocated: 0 };
   const join = concatenation(cost);
   let result = "";
-  for (const part of parts) result = join(result, part);
+  for (const part of parts) result = join(result, piece(join, part));
   return cost;
 }
 
@@ -151,7 +167,7 @@ function chunked(parts: readonly string[], size: number): Cost {
   let result = "";
   let chunk = "";
   for (const part of parts) {
-    chunk = join(chunk, part);
+    chunk = join(chunk, piece(join, part));
     if (chunk.length >= size) {
       result = join(result, chunk);
       chunk = "";
@@ -168,7 +184,7 @@ function balanced(parts: readonly string[], size: number): Cost {
   const levels: string[] = [];
   let chunk = "";
   for (const part of parts) {
-    chunk = join(chunk, part);
+    chunk = join(chunk, piece(join, part));
     if (chunk.length >= size) {
       let carry = chunk;
       let level = 0;
@@ -182,7 +198,7 @@ function balanced(parts: readonly string[], size: number): Cost {
     }
   }
   let result = chunk;
-  for (const piece of levels) if (piece) result = join(piece, result);
+  for (const held of levels) if (held) result = join(held, result);
   return cost;
 }
 

@@ -53,13 +53,19 @@ function fixture(name: string): string {
   );
 }
 
-/** Runs one fixture natively with collection at every safepoint. */
-async function observe(args: readonly string[]) {
+/**
+ * Runs one fixture natively, with collection at every safepoint unless
+ * `forced` is false.
+ */
+async function observe(args: readonly string[], forced = true) {
   return await runNativeCli(
     {
       args: ["run", ...args],
       execution: {
-        environment: { variables: { OSEO_GC_EVERY_SAFEPOINT: "1" } },
+        // The runtime forces collection whenever the variable is present.
+        environment: {
+          variables: forced ? { OSEO_GC_EVERY_SAFEPOINT: "1" } : {},
+        },
       },
       version: "0.2.0",
     },
@@ -80,11 +86,13 @@ test("public Encode matches Node.js and Deno", { skip }, async () => {
     outputs.push(observed.stdout);
   }
   assert.equal(outputs[1], outputs[0]);
-  for (const policy of [[], ["--no-specialization"]]) {
-    // eslint-disable-next-line no-await-in-loop -- Keep native builds serial.
-    const native = await observe([...policy, path]);
-    assert.equal(native.exitStatus, 0, native.stderr);
-    assert.equal(native.stdout, outputs[0], policy.join(" "));
+  for (const forced of [true, false]) {
+    for (const policy of [[], ["--no-specialization"]]) {
+      // eslint-disable-next-line no-await-in-loop -- Keep native builds serial.
+      const native = await observe([...policy, path], forced);
+      assert.equal(native.exitStatus, 0, native.stderr);
+      assert.equal(native.stdout, outputs[0], `${forced} ${policy.join(" ")}`);
+    }
   }
 });
 

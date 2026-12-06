@@ -26,8 +26,8 @@ The [baseline test](../../../tests/uri-encode-baseline.test.ts) passed
 under the Node.js compiler host in a checked build, under the Deno compiler
 host in an optimized build, and in the host C sanitizer lane. Node.js and
 Deno printed the same lines for its behavior fixture, and each native run
-matched them with specialization enabled and disabled and collection at
-every safepoint. That fixture covers the string
+matched them with specialization enabled and disabled, with and without
+collection at every safepoint. That fixture covers the string
 hint, `null`, Booleans, `-0`, `1e21`, BigInt, a thrown conversion
 value, Symbols, and boundary code points from U+0000 to U+10FFFF. It also
 covers U+D7FF, U+E000, U+FFFE, U+FFFF, eight unpaired-surrogate layouts, a
@@ -136,22 +136,25 @@ host engine against `encodeURI()` and `encodeURIComponent()` and models each
 construction's copying and allocation. It builds no native code. The model
 follows the current C runtime: `oseo_add()` copies both operands into a
 temporary buffer, and `oseo_internal_allocate_string()` copies that buffer
-again into the new String. Both bodies matched the host on 4,022 operand
-and flag pairs, including every boundary and unpaired-surrogate case above
-and a deterministic set of generated strings.
+again into the new String. Every join, including those that build each
+escape, counts as a new allocation. A result of 32 units or fewer is
+interned, and the runtime reuses a live identical String instead, so the
+allocation counts are upper bounds for short results. Both bodies matched the
+host on 4,022 operand and flag pairs, including every boundary and
+unpaired-surrogate case above and a deterministic set of generated strings.
 
 | Construction (3,584-unit input, 17,408-unit output) | Units copied | Units allocated |
 | --------------------------------------------------- | -----------: | --------------: |
 | C growing builder                                   |       67,515 |          17,408 |
 | Flat, one join per character (*encode-entry.js*)    |  303,055,872 |     151,527,936 |
-| Flat, one join per finished piece                   |   53,455,872 |      26,727,936 |
-| 32-unit chunks joined onto a flat result            |    9,013,248 |       4,506,624 |
-| 32-unit chunks in balanced levels                   |      431,104 |         215,552 |
+| Flat, one join per finished piece                   |   53,561,344 |      26,780,672 |
+| 32-unit chunks joined onto a flat result            |    9,118,720 |       4,559,360 |
+| 32-unit chunks in balanced levels                   |      536,576 |         268,288 |
 
 On the 17-unit primitive string, the C builder allocates the 42 or 48
-output units. The TypeScript constructions allocate between 220 and 1,176
-units, and the strings of 32 units or fewer that most joins produce are
-also hashed into the runtime's string table.
+output units. The TypeScript constructions allocate at most 318 to 1,176
+units, and each join of 32 units or fewer also hashes its result for the
+runtime's string table.
 
 The balanced form is
 [*encode-entry-balanced.js*](../../../tests/fixtures/uri-encode-baseline/encode-entry-balanced.js).
@@ -167,10 +170,10 @@ address-space limit and a ten-minute deadline. In the same run a replaced
 `encodeURIComponent()` returned `%C3%A9%20%2F`.
 
 Balanced assembly adds no handwritten C and turns operations 7, 11 and 17
-through 19 into generated concatenation. It still copies 6.4 times and
-allocates 12.4 times as many units as the C builder on the long input. Under
+through 19 into generated concatenation. It still copies 7.9 times and
+allocates 15.4 times as many units as the C builder on the long input. Under
 the current runtime, the protocol's 10,001 long calls would keep about
-4.3 GB of String units alive, against 348 MB for the C results. Each call
+5.4 GB of String units alive, against 348 MB for the C results. Each call
 also allocates the level array. Bounded chunks without levels stay
 quadratic.
 
