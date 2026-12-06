@@ -28,15 +28,23 @@ import process from "node:process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { runNativeUnits } from "../packages/cli/src/index.ts";
-import { targetForExecutionHost } from "../packages/compiler/src/index.ts";
+import { cBackend } from "../packages/backend-c/src/index.ts";
+import {
+  compileSource,
+  describeTarget,
+  targetForExecutionHost,
+} from "../packages/compiler/src/index.ts";
 import {
   createDenoHost,
   createNodeHost,
   normalizeExecutionHost,
 } from "../packages/host/src/index.ts";
+import { babelFrontend } from "../packages/parser-babel/src/index.ts";
+import { cRuntimeProvider } from "../packages/runtime-c/src/index.ts";
+import { withNativeFixture } from "../packages/testkit/src/index.ts";
 import { runNativeCli } from "./native-cli.ts";
 import {
+  hostCcLane,
   nativeBuildConfiguration,
   nativeToolchain,
 } from "./native-toolchain.ts";
@@ -77,7 +85,7 @@ test("public Encode matches Node.js and Deno", { skip }, async () => {
   const path = fixture("behavior.js");
   const outputs: string[] = [];
   for (const [command, args] of [
-    [process.execPath, [path]],
+    ["node", [path]],
     ["deno", ["run", "--quiet", path]],
   ] as const) {
     // eslint-disable-next-line no-await-in-loop -- Keep reference runs serial.
@@ -111,27 +119,133 @@ test(
   },
 );
 
-test("public Encode at the active native frame limit", { skip }, async (t) => {
-  const source = await readFile(fixture("resource.c"), "utf8");
-  const result = await runNativeUnits(
-    {
-      sources: [{ source, sourceName: "resource.c" }],
-      prebuiltObjectPaths: [],
+/** Compile the same hook for native execution and cross-link inspection. */
+async function resourceFixture() {
+  const [source, driver] = await Promise.all([
+    readFile(fixture("hook.js"), "utf8"),
+    readFile(fixture("resource.c"), "utf8"),
+  ]);
+  const compiled = compileSource(babelFrontend, {
+    source,
+    sourceId: "hook.js",
+  });
+  assert.deepEqual(compiled.diagnostics, []);
+  assert.ok(compiled.mir != null);
+  return {
+    backend: {
+      emit(input: NonNullable<typeof compiled.mir>) {
+        const emitted = cBackend.emit(input);
+        assert.equal(emitted.compilationUnits, undefined);
+        return {
+          ...emitted,
+          source: `${driver}\n${emitted.source}`,
+        };
+      },
     },
-    "resource.c",
+    input: compiled.mir,
     host,
-    nativeToolchain,
-    "enabled",
-    undefined,
-    nativeBuildConfiguration,
-  );
-  assert.equal(result.exitStatus, 0, result.stderr);
-  assert.equal(
-    result.stdout,
-    "encodeURI 0 %C3%A9%20/\n" +
-      "encodeURI 65536 %C3%A9%20/\n" +
-      "encodeURIComponent 0 %C3%A9%20%2F\n" +
-      "encodeURIComponent 65536 %C3%A9%20%2F\n",
-  );
-  t.diagnostic(`C / ${nativeBuildConfiguration} / ${nativeTarget?.name}`);
-});
+    toolchain: nativeToolchain,
+    runtime: cRuntimeProvider,
+  };
+}
+
+const successfulHook =
+  "hook entered\nnested Encode returned %20%2F\n%2520%252F";
+
+test(
+  "public Encode observes combined call depth and frame-slot limits",
+  { skip },
+  async (t) => {
+    assert.ok(nativeTarget != null);
+    const options = await resourceFixture();
+    await withNativeFixture(
+      { ...options, operation: "compile", target: nativeTarget },
+      async ({ compilerInvocation, executablePath }) => {
+        t.diagnostic(`C / ${nativeBuildConfiguration} / ${nativeTarget.name}`);
+        t.diagnostic(compilerInvocation.at(-1) ?? "");
+        for (const forced of [true, false]) {
+          const gc = forced ? "every safepoint" : "ordinary";
+          // eslint-disable-next-line no-await-in-loop -- One binary, two runs.
+          const result = await host.run({
+            command: executablePath,
+            args: [],
+            cwd: process.cwd(),
+            environment: {
+              variables: forced ? { OSEO_GC_EVERY_SAFEPOINT: "1" } : {},
+            },
+          });
+          assert.equal(result.exitStatus, 0, `${gc}: ${result.stderr}`);
+          const charge = /^hook charge [1-9]\d*$/mu.exec(result.stdout)?.[0];
+          assert.ok(charge, `${gc}: a roomy run measures one hook charge`);
+          t.diagnostic(`${gc} GC, ${charge}`);
+          assert.equal(
+            result.stdout,
+            [
+              "primitive smoke and combined limits passed",
+              "roomy",
+              successfulHook,
+              charge,
+              "ordinary H-1",
+              "ordinary H",
+              successfulHook,
+              "ordinary H+1",
+              successfulHook,
+              "253/H",
+              successfulHook,
+              "254/H",
+              "hook entered",
+              "255/H-1",
+              "256/H-1",
+              "",
+            ].join("\n"),
+            gc,
+          );
+          assert.equal(
+            result.stderr,
+            "hook.js:11:18: error[OSEO2001]: " +
+              "Maximum active native frame budget exceeded.\n" +
+              "hook.js:6:23: error[OSEO2001]: Maximum call depth exceeded.\n" +
+              "hook.js:11:18: error[OSEO2001]: Maximum call depth exceeded.\n" +
+              "hook.js:11:18: error[OSEO2001]: Maximum call depth exceeded.\n",
+            gc,
+          );
+        }
+      },
+    );
+  },
+);
+
+test(
+  "public Encode resource fixture links as static Linux AArch64",
+  {
+    skip:
+      nativeTarget == null || hostCcLane
+        ? "requires a supported native host"
+        : false,
+  },
+  async (t) => {
+    const options = await resourceFixture();
+    const target = describeTarget("linux-aarch64-musl");
+    await withNativeFixture(
+      { ...options, operation: "compile", target },
+      async ({ compilerInvocation, executablePath }) => {
+        const bytes = await readFile(executablePath);
+        assert.equal(bytes.subarray(0, 6).toString("hex"), "7f454c460201");
+        assert.equal(bytes.readUInt16LE(18), 183, "EM_AARCH64");
+        const headerOffset = Number(bytes.readBigUInt64LE(32));
+        const headerSize = bytes.readUInt16LE(54);
+        const headerCount = bytes.readUInt16LE(56);
+        assert.ok(headerCount > 0);
+        for (let index = 0; index < headerCount; index++) {
+          assert.notEqual(
+            bytes.readUInt32LE(headerOffset + index * headerSize),
+            3,
+            "PT_INTERP",
+          );
+        }
+        t.diagnostic(`C / ${nativeBuildConfiguration} / ${target.name}`);
+        t.diagnostic(compilerInvocation.at(-1) ?? "");
+      },
+    );
+  },
+);
