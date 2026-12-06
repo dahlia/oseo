@@ -208,7 +208,10 @@ export function createBabelModuleFrontend(
           }),
         );
         if (file == null) throw new Error("Babel returned a non-node result.");
-        return convertModule(input, file, options);
+        return {
+          ...convertModule(input, file, options),
+          parsedSource: input.source,
+        };
       } catch (error) {
         // SAFETY: Babel errors expose the optional offsets read below.
         const value = error as ParserError;

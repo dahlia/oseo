@@ -17,6 +17,7 @@
  */
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import {
   buildModuleGraph,
@@ -27,7 +28,7 @@ import {
 } from "../packages/compiler/src/index.ts";
 // oxfmt-ignore
 import {
-  buildPrivateUriScanGraph,
+  createPrivateUriScanRegistry,
 } from "../packages/compiler/src/private-uri-scan-registry.ts";
 import { fileModuleResolver } from "../packages/host/src/index.ts";
 import { babelModuleFrontend } from "../packages/parser-babel/src/index.ts";
@@ -90,11 +91,15 @@ function snapshot(source: string) {
   return { sourceId, source, sourceHash: source };
 }
 
+function registryFor(source: string, frontend = babelModuleFrontend) {
+  return createPrivateUriScanRegistry(frontend, {
+    canonicalId: sourceId,
+    sourceDigest: createHash("sha256").update(source).digest("hex"),
+  });
+}
+
 async function admitted(source: string) {
-  const loaded = await buildPrivateUriScanGraph(
-    babelModuleFrontend,
-    snapshot(source),
-  );
+  const loaded = await registryFor(source).buildGraph(snapshot(source));
   return loaded.graph == null
     ? { diagnostics: loaded.diagnostics, uriScan: undefined, mir: undefined }
     : compilePrivateFfiEntry(loaded.graph, [], new Map());
@@ -104,6 +109,8 @@ test("trusted scan retains operations and resolves renamed cells", async () => {
   const result = await admitted(scan);
   assert.deepEqual(result.diagnostics, []);
   assert.ok(result.uriScan);
+  assert.ok(Object.isFrozen(result.uriScan.function.body));
+  assert.ok(Object.isFrozen(result.uriScan.sites[0]?.call.arguments));
   assert.equal(result.mir, undefined);
   assert.equal(result.uriScan.maximumStringLength, 536_870_888);
   assert.equal(result.uriScan.registration.canonicalId, sourceId);
@@ -127,6 +134,7 @@ test("trusted scan retains operations and resolves renamed cells", async () => {
     scan
       .replace("unit === 65", "unit === (60 + 6)")
       .replace("text: string", "입력: number")
+      .replace("text.length", "(text.length as number)")
       .replaceAll("text", "입력"),
   );
   assert.deepEqual(altered.diagnostics, []);
@@ -143,7 +151,7 @@ const ordinary = {
 
 test("scan admission requires the original trusted graph", async () => {
   const source = snapshot(scan);
-  const loaded = await buildPrivateUriScanGraph(babelModuleFrontend, source);
+  const loaded = await registryFor(scan).buildGraph(source);
   assert.ok(loaded.graph);
   const node = loaded.graph.modules[0];
   assert.ok(node != null && node.moduleKind !== "builtin");
@@ -168,6 +176,43 @@ test("scan admission requires the original trusted graph", async () => {
     privateIntrinsicModule: ordinary,
   });
   assert.match(conflict.diagnostics[0]?.message ?? "", /conflicting/iu);
+});
+
+test("registration refuses wrong paths and stale parses", async () => {
+  const registry = registryFor(scan);
+  const altered = scan.replace("unit === 65", "unit === 66");
+  const cached = babelModuleFrontend.parseModule(snapshot(scan));
+  const staleFrontend = { parseModule: () => cached };
+  const [wrongId, wrongBytes, wrongParse] = await Promise.all([
+    registry.buildGraph({ sourceId: "file:///other.ts", source: scan }),
+    registry.buildGraph(snapshot(altered)),
+    registryFor(altered, staleFrontend).buildGraph(snapshot(altered)),
+  ]);
+  assert.equal(wrongId.graph, undefined);
+  assert.equal(wrongId.diagnostics[0]?.sourceId, "file:///other.ts");
+  assert.match(wrongId.diagnostics[0]?.message ?? "", /outside.*registration/u);
+  assert.equal(wrongBytes.graph, undefined);
+  assert.equal(
+    wrongBytes.diagnostics[0]?.message,
+    "Stale private URI scan source.",
+  );
+  assert.equal(wrongParse.graph, undefined);
+  assert.equal(
+    wrongParse.diagnostics[0]?.message,
+    "Stale private URI scan parse.",
+  );
+});
+
+test("a registered scan missing imports cannot use generic MIR", async () => {
+  const source = "export function scan(text, reserved) { return; }";
+  const result = await registryFor(source).buildGraph(snapshot(source));
+  assert.ok(result.graph);
+  const scanResult = compilePrivateFfiEntry(result.graph, [], new Map());
+  assert.equal(scanResult.uriScan, undefined);
+  assert.match(scanResult.diagnostics[0]?.message ?? "", /incomplete/u);
+  const generic = compileModuleGraph(result.graph);
+  assert.equal(generic.mir, undefined);
+  assert.match(generic.diagnostics[0]?.message ?? "", /trusted scan compiler/u);
 });
 
 for (const [label, registration] of [
@@ -215,6 +260,7 @@ const mutations = [
   ["computed read", "unit = read(text, i)", "unit = text[i]"],
   ["wrong length", "text.length", "reserved.length"],
   ["indexed length", "text.length", 'text["length"]'],
+  ["template length key", "text.length", "text[`length`]"],
   ["mutable length", "const length", "let length"],
   ["skip first unit", "let i = 0;", "let i = 1;"],
   ["overread final unit", "while (i < length)", "while (i <= length)"],
@@ -246,6 +292,18 @@ const mutations = [
   ["missing kept guard", "unit <= 0x7f && ", ""],
   ["unreachable effect", "  return;\n}", "  return; consume();\n}"],
   ["unreachable branch", "point < 0x80", "point < 0x80 && (true || consume())"],
+  [
+    "debugger branch",
+    triplet("point"),
+    `if (reserved) debugger; ${triplet("point")}`,
+  ],
+  ["non-hexadecimal ASCII", triplet("point"), "escapeByte(37, 0, 127);"],
+  ["gap between hex ranges", triplet("point"), "escapeByte(37, 58, 64);"],
+  [
+    "unrelated hex guard",
+    triplet("point"),
+    "escapeByte(37, 9 + (10 < 10 ? 48 : 55), 48);",
+  ],
   ["normal returned value", "  return;\n}", "  return unit;\n}"],
   [
     "too many octets",

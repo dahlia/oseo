@@ -26,6 +26,7 @@ import { buildSeededHir, sourceDiagnostic } from "./hir-build.ts";
 import { linkModuleGraph } from "./modules.ts";
 import { privateStringModuleId, uriScanArities } from "./private-intrinsics.ts";
 import {
+  freezeUriScanTree,
   privateUriScanRegistration,
   type PrivateUriScanRegistration,
 } from "./private-uri-scan-registry.ts";
@@ -134,6 +135,13 @@ function unitRange(
 
 function block(statement: HirStatement | undefined): readonly HirStatement[] {
   if (statement == null) return [];
+  // The frontend also represents debugger and empty statements as empty
+  // blocks. A scan branch must have an actual admitted statement.
+  requireProof(
+    statement.kind !== "block" || statement.body.length > 0,
+    statement,
+    "An empty or erased statement is outside the private URI scan grammar.",
+  );
   return statement.kind === "block" ? statement.body : [statement];
 }
 
@@ -420,6 +428,41 @@ function provePair(
   return successor.bindingId;
 }
 
+function scalarExpressionKey(expression: HirExpression): string {
+  return JSON.stringify(expression, (key, value) =>
+    key === "range" || key === "byteRange" ? undefined : value,
+  );
+}
+
+/**
+ * Prove one uppercase digit. For a mixed decimal/hex range, recognize
+ * n + (n < 10 ? 48 : 55) with the same pure nibble at both uses. The two
+ * halves are [48,57] and [65,70] even when their interval hull has gaps.
+ */
+function hexDigit(digit: HirExpression, state: Scalars): void {
+  const range = asInteger(scalar(digit, state), digit);
+  if (
+    (range.min >= 48 && range.max <= 57) ||
+    (range.min >= 65 && range.max <= 70)
+  )
+    return;
+  requireProof(
+    digit.kind === "binary" &&
+      digit.operator === "+" &&
+      digit.right.kind === "conditional" &&
+      digit.right.test.kind === "binary" &&
+      digit.right.test.operator === "<" &&
+      numberIs(digit.right.test.right, 10) &&
+      numberIs(digit.right.consequent, 48) &&
+      numberIs(digit.right.alternate, 55) &&
+      scalarExpressionKey(digit.left) ===
+        scalarExpressionKey(digit.right.test.left) &&
+      asInteger(scalar(digit.left, state), digit.left).max <= 15,
+    digit,
+    "The escape unit must be an uppercase hexadecimal digit.",
+  );
+}
+
 /**
  * Admit finite byte branches. Each path issues at most four complete span
  * appends. Conditions and arguments read only established scalar domains.
@@ -462,11 +505,7 @@ function triplets(
           append,
           "Expected two scalar escape units.",
         );
-        requireProof(
-          asInteger(scalar(digit, state), digit).max <= 0x7f,
-          digit,
-          "An escape unit must be an ASCII integer.",
-        );
+        hexDigit(digit, state);
       }
       min++;
       max++;
@@ -506,6 +545,7 @@ function proveBody(
   const bytes = new TextEncoder().encode(source);
   requireProof(
     key != null &&
+      length.initializer.byteRange?.end === key.end &&
       new TextDecoder().decode(bytes.subarray(key.start, key.end)) === "length",
     length.initializer,
     "Expected the static .length property.",
@@ -736,10 +776,9 @@ export function provePrivateUriScan(
       module,
       "Unexpected private URI scan function or module effect.",
     );
-    return {
-      diagnostics: [],
-      uriScan: proveBody(registration, source, fn, imports),
-    };
+    const uriScan = proveBody(registration, source, fn, imports);
+    freezeUriScanTree(uriScan);
+    return { diagnostics: [], uriScan };
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     return {

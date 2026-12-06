@@ -1352,6 +1352,8 @@ export interface ModuleFrontendResult {
   readonly diagnostics: readonly Diagnostic[];
   readonly module?: SyntaxModule;
   readonly parsed: boolean;
+  /** Exact input text when the frontend can attest to the returned syntax. */
+  readonly parsedSource?: string;
   readonly sourceId: string;
 }
 

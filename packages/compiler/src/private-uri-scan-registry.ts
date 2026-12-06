@@ -23,18 +23,28 @@ import {
   privateStringModuleId,
   registerUriScanImports,
 } from "./private-intrinsics.ts";
+import type { Diagnostic, SourceInput } from "./source.ts";
 import type {
-  LoadedModuleSource,
   ModuleGraph,
   ModuleGraphResult,
   ModuleSourceFrontend,
 } from "./syntax.ts";
 
-/** Identity of the one private source and its only native consumer. */
-export interface PrivateUriScanRegistration {
+/** The expected source identity supplied by the trusted composer. */
+interface UriScanSourceIdentity {
   readonly canonicalId: string;
+  readonly sourceDigest: string;
+}
+
+/** Identity of the one private source and its only native consumer. */
+export interface PrivateUriScanRegistration extends UriScanSourceIdentity {
   readonly exportName: "scan";
   readonly inclusionSite: "runtime_uri.c#uri_encode";
+}
+
+/** Build only from text that matches this registry's expected source. */
+interface PrivateUriScanRegistry {
+  buildGraph(source: SourceInput): Promise<ModuleGraphResult>;
 }
 
 interface RegisteredUriSource {
@@ -44,83 +54,139 @@ interface RegisteredUriSource {
 
 const registrations = new WeakMap<ModuleGraph, RegisteredUriSource>();
 
-/** Own the graph and all parsed data before attaching registry authority. */
-function freezeGraph<Value extends object>(value: Value): void {
+/** Keep the owned scan syntax and proof data stable across compiler stages. */
+export function freezeUriScanTree<Value extends object>(value: Value): void {
   for (const child of Object.values(value)) {
-    if (child instanceof Object) freezeGraph(child);
+    if (child instanceof Object) freezeUriScanTree(child);
   }
   Object.freeze(value);
 }
 
+function diagnostic(sourceId: string, message: string): Diagnostic {
+  const position = { line: 1, column: 1 };
+  return sourceDiagnostic(
+    sourceId,
+    { range: { start: position, end: position } },
+    message,
+  );
+}
+
+async function sourceDigest(source: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(source),
+  );
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 /**
- * Discover the scan from a single runtime-owned source snapshot. The scan's
- * intrinsics can only be linked in this graph, and the graph is tied to the
- * snapshot by object identity. This entry point is internal to the compiler.
+ * Capture the approved identity and frontend at composition. Loaded source
+ * can supply text only for that identity and cannot authorize its own graph.
+ * A frontend must attest to the exact text it parsed before its syntax can
+ * acquire scan authority.
  */
-export async function buildPrivateUriScanGraph(
+export function createPrivateUriScanRegistry(
   frontend: ModuleSourceFrontend,
-  source: LoadedModuleSource,
-): Promise<ModuleGraphResult> {
-  const snapshot = { ...source };
-  const canonicalId = snapshot.sourceId;
-  const url = URL.canParse(canonicalId) ? new URL(canonicalId) : undefined;
-  if (
-    url?.protocol !== "file:" ||
-    url.href !== canonicalId ||
-    url.search ||
-    url.hash ||
-    !snapshot.sourceHash
-  ) {
-    const position = { line: 1, column: 1 };
-    return {
-      diagnostics: [
-        sourceDiagnostic(
-          canonicalId,
-          { range: { start: position, end: position } },
-          "Expected one canonical private URI scan source.",
-        ),
-      ],
-    };
-  }
-  const loader = createFfiModuleLoader(
-    new Map([[canonicalId, { diagnostics: [], source: snapshot }]]),
-    [],
-    registerUriScanImports(canonicalId),
-  );
-  const result = await buildModuleGraph(
-    frontend,
-    loader,
-    {
-      resolve: (_, specifier) =>
-        specifier.value === privateStringModuleId
-          ? { canonicalId: privateStringModuleId, diagnostics: [] }
-          : {
-              diagnostics: [
-                sourceDiagnostic(
-                  canonicalId,
-                  specifier,
-                  "Unregistered private URI scan dependency.",
-                ),
-              ],
-            },
-    },
+  expected: UriScanSourceIdentity,
+): PrivateUriScanRegistry {
+  const { canonicalId, sourceDigest: digest } = expected;
+  const registration: PrivateUriScanRegistration = Object.freeze({
     canonicalId,
-  );
-  if (result.graph == null) return result;
-  const graph = structuredClone(result.graph);
-  freezeGraph(graph);
-  registrations.set(
-    graph,
-    Object.freeze({
-      registration: Object.freeze({
+    sourceDigest: digest,
+    exportName: "scan",
+    inclusionSite: "runtime_uri.c#uri_encode",
+  });
+  const parse = frontend.parseModule.bind(frontend);
+  return {
+    async buildGraph(source) {
+      const snapshot = Object.freeze({
+        source: source.source,
+        sourceId: source.sourceId,
+        sourceHash: digest,
+      });
+      const url = URL.canParse(canonicalId) ? new URL(canonicalId) : undefined;
+      if (
+        snapshot.sourceId !== canonicalId ||
+        url?.protocol !== "file:" ||
+        url.href !== canonicalId ||
+        url.host ||
+        url.search ||
+        url.hash
+      ) {
+        return {
+          diagnostics: [
+            diagnostic(
+              snapshot.sourceId,
+              "Source is outside the private URI scan registration.",
+            ),
+          ],
+        };
+      }
+      if (
+        !snapshot.source.isWellFormed() ||
+        (await sourceDigest(snapshot.source)) !== digest
+      ) {
+        return {
+          diagnostics: [
+            diagnostic(canonicalId, "Stale private URI scan source."),
+          ],
+        };
+      }
+      const loader = createFfiModuleLoader(
+        new Map([[canonicalId, { diagnostics: [], source: snapshot }]]),
+        [],
+        registerUriScanImports(canonicalId),
+      );
+      const result = await buildModuleGraph(
+        {
+          parseModule(input) {
+            const parsed = parse(input);
+            if (parsed.diagnostics.length > 0) return parsed;
+            if (
+              parsed.module?.sourceId !== canonicalId ||
+              parsed.sourceId !== canonicalId ||
+              parsed.parsedSource !== input.source
+            ) {
+              return {
+                diagnostics: [
+                  diagnostic(canonicalId, "Stale private URI scan parse."),
+                ],
+                parsed: false,
+                sourceId: canonicalId,
+              };
+            }
+            return parsed;
+          },
+        },
+        loader,
+        {
+          resolve: (_, specifier) =>
+            specifier.value === privateStringModuleId
+              ? { canonicalId: privateStringModuleId, diagnostics: [] }
+              : {
+                  diagnostics: [
+                    sourceDiagnostic(
+                      canonicalId,
+                      specifier,
+                      "Unregistered private URI scan dependency.",
+                    ),
+                  ],
+                },
+        },
         canonicalId,
-        exportName: "scan",
-        inclusionSite: "runtime_uri.c#uri_encode",
-      }),
-      source: snapshot.source,
-    }),
-  );
-  return { diagnostics: [], graph };
+      );
+      if (result.graph == null) return result;
+      const graph = structuredClone(result.graph);
+      freezeUriScanTree(graph);
+      registrations.set(
+        graph,
+        Object.freeze({ registration, source: snapshot.source }),
+      );
+      return { diagnostics: [], graph };
+    },
+  };
 }
 
 /** Hand-built graphs and copies cannot select the scan proof path. */

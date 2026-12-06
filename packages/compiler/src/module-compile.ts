@@ -681,23 +681,26 @@ function compileModuleTable(
   // A scan import cell names a compiler operation. A generic module table
   // would treat it as a live JS value with no initializer.
   const intrinsics = nodes.get(privateStringModuleId);
+  const registered = privateUriScanRegistration(graph);
   if (
-    intrinsics != null &&
-    moduleNodeSyntax(intrinsics).exports.some(
-      (entry) =>
-        entry.kind === "local" &&
-        Object.hasOwn(uriScanArities, entry.localName) &&
-        !isPrivateStringIntrinsic(entry.localName),
-    )
+    registered != null ||
+    (intrinsics != null &&
+      moduleNodeSyntax(intrinsics).exports.some(
+        (entry) =>
+          entry.kind === "local" &&
+          Object.hasOwn(uriScanArities, entry.localName) &&
+          !isPrivateStringIntrinsic(entry.localName),
+      ))
   ) {
     const request = graph.requests?.find(
       (candidate) => candidate.targetId === privateStringModuleId,
     );
+    const site = nodes.get(graph.entryId) ?? intrinsics!;
     return {
       diagnostics: [
         sourceDiagnostic(
           request?.referrer.id ?? graph.entryId,
-          request ?? { range: moduleNodeRange(intrinsics) },
+          request ?? { range: moduleNodeRange(site) },
           "Private URI scan imports require the trusted scan compiler.",
         ),
       ],
