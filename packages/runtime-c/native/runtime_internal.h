@@ -36,6 +36,7 @@
  */
 
 #include "oseo_runtime.h"
+#include "runtime_private_string.h"
 
 #include <stdatomic.h>
 #include <string.h>
@@ -4347,19 +4348,6 @@ OseoResult oseo_internal_regexp_string_iterator_create(
     bool global,
     bool unicode
 );
-/*
- * A growable UTF-16 buffer for a result the runtime assembles in pieces.
- * The units are plain host memory rather than a heap value, so user code
- * running between two appends may collect without invalidating the
- * partial result. The owner zero-initializes it, releases it on every
- * exit path, and an append validates the runtime's string ceiling before
- * it grows.
- */
-typedef struct {
-    uint16_t *units;
-    size_t length;
-    size_t capacity;
-} OseoStringBuilder;
 OseoResult oseo_internal_string_builder_append(
     OseoContext *context,
     OseoStringBuilder *builder,

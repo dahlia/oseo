@@ -101,6 +101,7 @@ export function boundBody(
   usesCompletion: boolean,
   units?: BodyUnits,
   ownerUnit = 0,
+  hasStringBuilder = false,
 ): BoundedBody | undefined {
   if (lines.reduce((size, line) => size + line.length, 0) <= chunkBytes) {
     return undefined;
@@ -172,6 +173,13 @@ export function boundBody(
       /\boseo_roots_release\(context, &frame\);/gu,
       () => "",
     );
+    if (hasStringBuilder) {
+      unit = replaceSyntax(
+        unit,
+        /\boseo_private_string_release\(&string_builder\);/gu,
+        () => "",
+      );
+    }
     if (bytes + unit.length > chunkBytes && chunks.at(-1)!.length > 0) {
       chunks.push([]);
       bytes = 0;
@@ -191,6 +199,8 @@ export function boundBody(
     "generator",
     "completion",
   ];
+  if (hasStringBuilder)
+    fields.set("string_builder", "OseoPrivateStringBuilder");
   const aliases = [
     ...shared.map((field) => `#define ${field} (body->${field})`),
     "#define frame (*body->frame)",
@@ -269,6 +279,9 @@ ${[...shared, "frame", ...fields.keys(), ...staticNames]
 ${units == null ? table : bodyUnit(table, ownerUnit)}
 #endif
 `;
+  const releaseBuilder = hasStringBuilder
+    ? "    oseo_private_string_release(&body.string_builder);\n"
+    : "";
   const release = generator ? "" : "    oseo_roots_release(context, &frame);\n";
   const execution = `    ${typeName} body = {
         .frame = ${generator ? "NULL" : "&frame"},
@@ -284,7 +297,7 @@ ${units == null ? table : bodyUnit(table, ownerUnit)}
     while (continuation != SIZE_MAX) {
         continuation = ${name}_chunks[continuation](context, &body);
     }
-${release}    return body.result;
+${releaseBuilder}${release}    return body.result;
 `;
   return { declarations, execution };
 }

@@ -63,6 +63,7 @@ import type {
   PrivateImportedCalls,
   ResolveState,
 } from "./hir.ts";
+import { privateStringArities } from "./private-intrinsics.ts";
 import type { ByteRange, Diagnostic, SourceRange } from "./source.ts";
 import type {
   BindingPatternMode,
@@ -1132,18 +1133,19 @@ function resolveExpressionBody(
       const target =
         binding == null ? undefined : imports.targets.get(binding.id);
       if (target != null) {
-        if (
-          target.kind === "private-intrinsic" &&
-          expression.arguments.length !== 2
-        ) {
-          state.diagnostics.push(
-            sourceDiagnostic(
-              state.sourceId,
-              expression,
-              "Private intrinsic codeUnitAt requires exactly 2 arguments.",
-            ),
-          );
-          return undefined;
+        if (target.kind === "private-intrinsic") {
+          const arity = privateStringArities[target.name];
+          if (expression.arguments.length !== arity) {
+            state.diagnostics.push(
+              sourceDiagnostic(
+                state.sourceId,
+                expression,
+                `Private intrinsic ${target.name} requires exactly ${arity} ` +
+                  (arity === 1 ? "argument." : "arguments."),
+              ),
+            );
+            return undefined;
+          }
         }
         const args: HirCallArgument[] = [];
         for (const argument of expression.arguments) {

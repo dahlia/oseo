@@ -30,9 +30,40 @@
 
 #include "oseo_runtime.h"
 
+/* Activation-owned UTF-16 units in untraced host memory. Initialize to zero. */
+typedef struct {
+    uint16_t *units;
+    size_t length;
+    size_t capacity;
+} OseoStringBuilder;
+
+typedef enum {
+    OSEO_PRIVATE_STRING_OPEN = 0,
+    OSEO_PRIVATE_STRING_FINISHED,
+    OSEO_PRIVATE_STRING_FAILED,
+} OseoPrivateStringState;
+
+typedef struct {
+    OseoStringBuilder base;
+    uint8_t state;
+} OseoPrivateStringBuilder;
+
 /* Reads one raw UTF-16 unit without coercion, allocation, or a safepoint. */
 OseoResult oseo_private_string_code_unit(
     OseoContext *context, OseoValue string, OseoValue index
 );
+
+/* Host growth never collects. A length error can allocate and collect. */
+OseoResult oseo_private_string_append_unit(
+    OseoContext *context, OseoPrivateStringBuilder *builder, OseoValue unit
+);
+
+/* Consumes an open builder and releases its buffer even on heap failure. */
+OseoResult oseo_private_string_finish(
+    OseoContext *context, OseoPrivateStringBuilder *builder
+);
+
+/* The activation exit releases remaining host scratch in every state. */
+void oseo_private_string_release(OseoPrivateStringBuilder *builder);
 
 #endif

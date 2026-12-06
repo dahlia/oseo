@@ -26,7 +26,6 @@
  */
 
 #include "runtime_internal.h"
-#include "runtime_private_string.h"
 #include "runtime_unicode_tables.h"
 
 #include <math.h>
@@ -454,7 +453,9 @@ static OseoResult string_builder_reserve(
         }
         capacity *= 2u;
     }
-    uint16_t *units = realloc(builder->units, capacity * sizeof(uint16_t));
+    uint16_t *units = oseo_internal_reallocate_work_bytes(
+        context, builder->units, capacity * sizeof(uint16_t)
+    );
     if (units == NULL) {
         return failure(context, "OSEO2001", "String allocation failed.");
     }
@@ -498,6 +499,48 @@ void oseo_internal_string_builder_release(OseoStringBuilder *builder) {
     builder->units = NULL;
     builder->length = 0u;
     builder->capacity = 0u;
+}
+
+_Static_assert(OSEO_PRIVATE_STRING_OPEN == 0,
+    "A zero-initialized private string builder must be open.");
+
+OseoResult oseo_private_string_append_unit(
+    OseoContext *context, OseoPrivateStringBuilder *builder, OseoValue unit
+) {
+    if (builder->state != OSEO_PRIVATE_STRING_OPEN) {
+        return failure(context, "OSEO2001", "String builder is not open.");
+    }
+    const char *message = "appendUnit requires an integral Number in 0..65535.";
+    if (!is_number(unit)) return failure(context, "OSEO2001", message);
+    double number = number_value(unit);
+    if (!(number >= 0.0 && number <= UINT16_MAX) || trunc(number) != number) {
+        return failure(context, "OSEO2001", message);
+    }
+    OseoResult result = string_builder_append_unit(
+        context, &builder->base, (uint16_t)number
+    );
+    if (result.status != OSEO_STATUS_NORMAL) {
+        builder->state = OSEO_PRIVATE_STRING_FAILED;
+    }
+    return result;
+}
+
+OseoResult oseo_private_string_finish(
+    OseoContext *context, OseoPrivateStringBuilder *builder
+) {
+    if (builder->state != OSEO_PRIVATE_STRING_OPEN) {
+        return failure(context, "OSEO2001", "String builder is not open.");
+    }
+    builder->state = OSEO_PRIVATE_STRING_FINISHED;
+    OseoResult result = oseo_internal_allocate_string(
+        context, builder->base.units, builder->base.length
+    );
+    oseo_internal_string_builder_release(&builder->base);
+    return result;
+}
+
+void oseo_private_string_release(OseoPrivateStringBuilder *builder) {
+    oseo_internal_string_builder_release(&builder->base);
 }
 
 typedef struct {

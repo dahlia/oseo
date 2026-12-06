@@ -152,7 +152,10 @@ test("keeps the reviewed ordered runtime asset list", () => {
 test("keeps the internal header out of the generated-code boundary", () => {
   assert.ok(publicHeader != null && internalHeader != null);
   assert.deepEqual(quotedIncludes(publicHeader.source), []);
-  assert.deepEqual(quotedIncludes(internalHeader.source), ["oseo_runtime.h"]);
+  assert.deepEqual(quotedIncludes(internalHeader.source), [
+    "oseo_runtime.h",
+    "runtime_private_string.h",
+  ]);
   assert.ok(privateStringHeader);
   assert.deepEqual(quotedIncludes(privateStringHeader.source), [
     "oseo_runtime.h",
@@ -160,11 +163,7 @@ test("keeps the internal header out of the generated-code boundary", () => {
   for (const source of sources) {
     const expected =
       source.name === "runtime_string.c"
-        ? [
-            "runtime_internal.h",
-            "runtime_private_string.h",
-            "runtime_unicode_tables.h",
-          ]
+        ? ["runtime_internal.h", "runtime_unicode_tables.h"]
         : ["runtime_internal.h"];
     assert.deepEqual(
       quotedIncludes(source.source),
@@ -187,7 +186,12 @@ test("defines each declared runtime symbol exactly once", () => {
   const privateDeclarations = parseFunctions(privateStringHeader.source);
   assert.deepEqual(
     privateDeclarations.map((entry) => entry.name),
-    ["oseo_private_string_code_unit"],
+    [
+      "oseo_private_string_code_unit",
+      "oseo_private_string_append_unit",
+      "oseo_private_string_finish",
+      "oseo_private_string_release",
+    ],
   );
   const definitionCounts = new Map<string, number>();
   for (const source of sources) {
@@ -216,6 +220,13 @@ test("defines each declared runtime symbol exactly once", () => {
       definitionCounts.get(declaration.name),
       1,
       `internal ${declaration.name} needs exactly one definition`,
+    );
+  }
+  for (const declaration of privateDeclarations) {
+    assert.equal(
+      definitionCounts.get(declaration.name),
+      1,
+      `private ${declaration.name} needs exactly one definition`,
     );
   }
   const declared = new Set(

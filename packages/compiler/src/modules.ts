@@ -17,7 +17,10 @@
  */
 
 import { ffiModuleSyntax } from "./internal-ffi.ts";
-import { privateStringModuleId } from "./private-intrinsics.ts";
+import {
+  privateStringArities,
+  privateStringModuleId,
+} from "./private-intrinsics.ts";
 import type { ByteRange, Diagnostic } from "./source.ts";
 import { moduleNodeSyntax } from "./module-builtin.ts";
 import { jsonModuleSyntax } from "./module-json.ts";
@@ -389,7 +392,7 @@ async function discoverModules(
         canonicalId,
         dependencies: [],
         resolutions: [],
-        sourceHash: "codeUnitAt/1",
+        sourceHash: JSON.stringify(privateStringArities),
         syntax: {
           kind: "module",
           sourceId: canonicalId,
@@ -397,14 +400,12 @@ async function discoverModules(
           imports: [],
           varNames: [],
           body: [],
-          exports: [
-            {
-              kind: "local",
-              localName: "codeUnitAt",
-              exportedName: "codeUnitAt",
-              range: site.range,
-            },
-          ],
+          exports: Object.keys(privateStringArities).map((name) => ({
+            kind: "local",
+            localName: name,
+            exportedName: name,
+            range: site.range,
+          })),
         },
       });
       return;

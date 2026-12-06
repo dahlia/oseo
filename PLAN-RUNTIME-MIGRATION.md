@@ -72,13 +72,22 @@ used as a value, constructor, tag, optional call, or spread call. User modules
 cannot register FFI declarations or import their bindings.
 
 A composing runtime can register `oseo:private/string` for specific private
-module entry URLs. Its `codeUnitAt()` binding is available only as a direct
-call with two arguments. It reads one UTF-16 unit from a String using an
+module entry URLs. Its bindings are available only as direct calls with their
+declared arities. `codeUnitAt()` reads one UTF-16 unit from a String using an
 in-range integral Number and returns an immediate Number. The helper
 performs no coercion, allocation, or collection. The archive key includes
 *runtime\_private\_string.h* and the registered importer URLs. A runtime
 prepared with the registration rechecks the header alongside the generated
 entries before build steps.
+
+`appendUnit()` accepts an integral Number representing one UTF-16 unit.
+`finishString()` consumes the builder and returns its String. Each activation
+owns one builder, and the generated exit releases its buffer before dropping
+the body's roots and completing any tail call. Growth uses the same counted
+host allocation as the C String builder. The first append past the String
+length limit throws the current realm's RangeError and closes the builder.
+Entries importing the string module cannot declare lexical bindings inside
+loops, including in loop heads and catch parameters.
 
 The emitted-C probe used a module entry that reads one code unit, then adds
 zero twenty times in each of two loop iterations. Node.js 24.22.3 and Deno
@@ -285,8 +294,8 @@ function's realm `URIError`. Each concatenation copies the accumulated output,
 so total copying grows with the square of the output length. A balanced variant
 that merges fixed chunks in levels is correct, but on a 3,584-unit input it
 still allocates 15.4 times the C builder's units, and ordinary runs never
-collect them. The next unit is therefore a trusted string-construction
-primitive for private code, designed together with an unobservable code-unit
-read. The generated wrapper charged 1,268 frame slots before conversion, while
-both C functions succeed at the 65,536-slot ceiling. Retain the C
+collect them. The trusted code-unit reader and builder provide the operations
+needed to construct Encode's output. The generated wrapper charged 1,268
+frame slots before conversion, while both C functions succeed at the
+65,536-slot ceiling. Retain the C
 implementation until the prerequisites in the baseline record exist.

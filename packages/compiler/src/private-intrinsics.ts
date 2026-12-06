@@ -19,8 +19,22 @@
 /** Virtual module identity reserved for the runtime's string intrinsics. */
 export const privateStringModuleId = "oseo:private/string";
 
+/** The complete set of private string exports and their direct call arities. */
+export const privateStringArities = {
+  codeUnitAt: 2,
+  appendUnit: 1,
+  finishString: 0,
+} as const;
+
 /** A compiler-known intrinsic callable only through a trusted import. */
-export type PrivateIntrinsicName = "codeUnitAt";
+export type PrivateIntrinsicName = keyof typeof privateStringArities;
+
+/** Test a source export name against the private string module's exports. */
+export function isPrivateStringIntrinsic(
+  name: string | undefined,
+): name is PrivateIntrinsicName {
+  return name != null && Object.hasOwn(privateStringArities, name);
+}
 
 /** The composing runtime authorizes specific canonical entry URLs. */
 export interface RegisteredPrivateIntrinsicModule {

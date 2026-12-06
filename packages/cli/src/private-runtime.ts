@@ -37,6 +37,7 @@ import {
   compileSource,
   createFfiModuleLoader,
   ffiAdapterName,
+  isPrivateStringIntrinsic,
   privateStringModuleId,
 } from "@oseo/compiler";
 import { fileModuleResolver } from "@oseo/host";
@@ -53,10 +54,10 @@ import { fileURLToPath } from "node:url";
  * generated unit, so changing the generator's contract changes the bytes
  * the runtime archive key covers even when the emitted body does not.
  */
-export const privateRuntimeEntryGenerator = "oseo-private-runtime-entry/2";
+export const privateRuntimeEntryGenerator = "oseo-private-runtime-entry/3";
 
 /** Module entry provenance also identifies the source-reading policy. */
-export const privateFfiEntryGenerator = "oseo-private-ffi/2";
+export const privateFfiEntryGenerator = "oseo-private-ffi/3";
 
 /** Provenance of a generated FFI adapter. */
 export const privateFfiAdapterGenerator = "oseo-private-ffi/1";
@@ -292,7 +293,7 @@ export function emitCheckedPrivateEntry(
           ) &&
           !(
             operation.target.kind === "private-intrinsic" &&
-            operation.target.name === "codeUnitAt" &&
+            isPrivateStringIntrinsic(operation.target.name) &&
             entry.kind === "private-ffi-entry" &&
             privateIntrinsicModule?.canonicalId === privateStringModuleId &&
             privateIntrinsicModule.trustedImporters.includes(entry.url.href)

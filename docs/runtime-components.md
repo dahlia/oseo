@@ -117,8 +117,10 @@ Ownership follows the plan's target layout:
     methods and their shared CreateHTML, and the `trimLeft` and `trimRight`
     aliases. *runtime\_unicode\_tables.h* is its generated,
     package-private view of the pinned Unicode data.
-    *runtime\_private\_string.h* declares its code-unit reader for trusted
-    generated entries. It needs no runtime identifiers or traced fields;
+    *runtime\_private\_string.h* declares its code-unit reader and builder
+    for trusted generated entries. The handwritten string operations share
+    the builder layout and work-area growth path. Each generated entry owns
+    its scratch buffer, which needs no runtime identifiers or traced fields;
  -  *runtime\_string\_match.c*: the `String.prototype` `match`, `matchAll`,
     `search`, `split`, `replace`, and `replaceAll` well-known-symbol dispatch,
     the RegExpCreate and Invoke tail that `match`, `matchAll`, and `search`

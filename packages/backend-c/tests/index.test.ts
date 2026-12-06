@@ -96,6 +96,7 @@ test("includes the private string header for a direct code-unit read", () => {
   };
   const source = emit(true);
   assert.match(source, /^#include "runtime_private_string\.h"$/mu);
+  assert.doesNotMatch(source, /OseoPrivateStringBuilder/u);
   assert.equal(source.match(/oseo_private_string_code_unit\(/gu)?.length, 1);
   const call = source.indexOf("result = oseo_private_string_code_unit(");
   assert.match(

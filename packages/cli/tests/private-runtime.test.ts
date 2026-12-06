@@ -342,8 +342,8 @@ test("code-unit reads require an authorized entry", async () => {
   );
   const prepared = await prepare(stringReadRuntime);
   const generated = prepared.assets.at(-1);
-  assert.equal(generated?.generated?.generator, "oseo-private-ffi/2");
-  assert.match(generated?.contents ?? "", /oseo-private-runtime-entry\/2/u);
+  assert.equal(generated?.generated?.generator, "oseo-private-ffi/3");
+  assert.match(generated?.contents ?? "", /oseo-private-runtime-entry\/3/u);
   assert.match(generated?.contents ?? "", /oseo_private_string_code_unit\(/u);
   const result = await runNativeUnits(
     units,
@@ -500,7 +500,7 @@ test("private intrinsics require plain calls of the right arity", async () => {
 test("private intrinsics refuse unknown names and re-exports", async () => {
   const cases = [
     [
-      stringReadSource.replace("codeUnitAt", "finishString"),
+      stringReadSource.replace("codeUnitAt", "unknownIntrinsic"),
       /Unknown private/u,
     ],
     [stringReadSource + "export { read };", /one private entry function/u],
@@ -526,6 +526,100 @@ test("private intrinsics refuse unknown names and re-exports", async () => {
         message.test(error.message),
     );
   }
+});
+
+const builderImports =
+  "import { appendUnit as append, finishString as finish } " +
+  'from "oseo:private/string";\n';
+
+test("builder calls require the declared arities", async () => {
+  const cases = [
+    ["return append(1, 2);", /appendUnit requires exactly 1 argument\./u],
+    ["return append();", /appendUnit requires exactly 1 argument\./u],
+    ["return finish(1);", /finishString requires exactly 0 arguments\./u],
+    ["return finish;", /only be called directly/u],
+    ["return append?.(1);", /only be called directly/u],
+  ] as const;
+  await Promise.all(
+    cases.map(async ([body, message]) => {
+      const state = fixture(
+        builderImports + `export function entry() { ${body} }`,
+      );
+      await assert.rejects(
+        prepareNativeRuntime(
+          state.host,
+          state.toolchain,
+          target,
+          stringReadRuntime,
+        ),
+        (error) =>
+          error instanceof GeneratedRuntimeInputError &&
+          error.diagnostic?.sourceId === entryUrl.href &&
+          error.diagnostic.range.start.line === 2 &&
+          message.test(error.message),
+      );
+    }),
+  );
+});
+
+test("private string entries refuse lexical loop declarations", async () => {
+  const loops = [
+    "for (let i = 0; i < 1; ++i) {}",
+    "for (const [i] of text) {}",
+    "for (let i in text) {}",
+    "while (text) { try {} catch ({message}) {} }",
+    "while (text) { class Box {} }",
+    "do { if (text) { { const i = 0; } } } while (text);",
+    "while (text) { switch (text) { default: let i = 0; } }",
+    "while (text) { const [i] = text; }",
+    "while (text) { let i = 0, j = 1; }",
+    "while (text) { function nested() {} }",
+  ];
+  await Promise.all(
+    loops.map(async (loop) => {
+      const state = fixture(
+        builderImports +
+          "export function entry(text) {\n" +
+          `  ${loop}\n  return finish();\n}`,
+      );
+      await assert.rejects(
+        prepareNativeRuntime(
+          state.host,
+          state.toolchain,
+          target,
+          stringReadRuntime,
+        ),
+        (error) =>
+          error instanceof GeneratedRuntimeInputError &&
+          error.diagnostic?.code === "OSEO1001" &&
+          error.diagnostic.range.start.line === 3 &&
+          /cannot declare lexical bindings in a loop/u.test(error.message),
+        loop,
+      );
+    }),
+  );
+});
+
+test("private string entries allow var and bindingless catch", async () => {
+  const state = fixture(
+    builderImports +
+      `export function entry(text) {
+    const count = text.length;
+    for (var i = 0; i < count; ++i) {
+      try { append(i); } catch { var caught = true; }
+    }
+    return finish();
+  }`,
+  );
+  const runtime = await prepareNativeRuntime(
+    state.host,
+    state.toolchain,
+    target,
+    stringReadRuntime,
+  );
+  const source = runtime.assets.at(-1)?.contents ?? "";
+  assert.match(source, /oseo_private_string_append_unit\(/u);
+  assert.match(source, /oseo_private_string_finish\(/u);
 });
 
 test("generated units are keyed and staged after reviewed ones", async () => {

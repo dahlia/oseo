@@ -42,7 +42,12 @@ import type {
   SourceRange,
 } from "@oseo/compiler";
 
-import { lowerFragmentPhases, scriptFragmentAbi } from "@oseo/compiler";
+import {
+  isPrivateStringIntrinsic,
+  lowerFragmentPhases,
+  privateStringArities,
+  scriptFragmentAbi,
+} from "@oseo/compiler";
 
 import {
   emittedC as emittedCSource,
@@ -1657,6 +1662,12 @@ function emitDisposalOperation(
   line(state, renderC(emittedC.common.rootAssignResultValue, operation.id));
 }
 
+const privateStringHelpers = {
+  codeUnitAt: "oseo_private_string_code_unit",
+  appendUnit: "oseo_private_string_append_unit",
+  finishString: "oseo_private_string_finish",
+} as const;
+
 function emitCall(state: EmitState, operation: MirOperation): void {
   const target = operation.target;
   if (target == null) {
@@ -1673,20 +1684,20 @@ function emitCall(state: EmitState, operation: MirOperation): void {
   state.usesAbrupt = true;
   if (target.kind === "private-intrinsic") {
     if (
-      target.name !== "codeUnitAt" ||
-      operation.arguments.length !== 2 ||
+      !isPrivateStringIntrinsic(target.name) ||
+      operation.arguments.length !== privateStringArities[target.name] ||
       operation.argumentListId != null ||
       operation.tail === true ||
       constructing
     ) {
       throw new Error("Invalid private intrinsic call target.");
     }
-    const text = operationArgument(operation, 0);
-    const index = operationArgument(operation, 1);
+    const args = ["context"];
+    if (target.name !== "codeUnitAt") args.push("&string_builder");
+    args.push(...operation.arguments.map((id) => `roots[${id}]`));
     line(
       state,
-      `result = oseo_private_string_code_unit(context, ` +
-        `roots[${text}], roots[${index}]);`,
+      `result = ${privateStringHelpers[target.name]}(${args.join(", ")});`,
     );
     line(state, renderC(emittedC.common.rootAssignResultValue, operation.id));
     return;
@@ -4753,6 +4764,12 @@ function emitFunction(
     throw new Error(`MIR function '${functionValue.name}' has no blocks.`);
   }
   const blocks = reachableBlocks(functionValue);
+  const hasStringBuilder = blocks.some((block) =>
+    block.operations.some(
+      ({ target }) =>
+        target?.kind === "private-intrinsic" && target.name !== "codeUnitAt",
+    ),
+  );
   const completionSlots = completionSlotCount(blocks);
   const valueSlotCount = maximumValueId(blocks) + 1;
   const bindingIdValues =
@@ -4892,6 +4909,9 @@ function emitFunction(
   }
   if (state.usesAbrupt) {
     line(state, renderC(emittedC.common.abruptLabel));
+    if (hasStringBuilder) {
+      line(state, "oseo_private_string_release(&string_builder);");
+    }
     line(state, renderC(emittedC.function.oseoRootsReleaseContextAddressFrame));
     line(state, renderC(emittedC.common.returnResult));
   }
@@ -4917,6 +4937,7 @@ function emitFunction(
     state.usesCompletion,
     units,
     ownerUnit,
+    hasStringBuilder,
   );
   const entrySource =
     renderC(emittedC.function.staticOseoResultOseoFunctionLine, id) +
@@ -4944,6 +4965,9 @@ function emitFunction(
     ) +
     renderC(emittedC.function.ifResultStatusNotEqualOseoStatusNormal) +
     renderC(emittedC.function.rootsAssignFrameSlotsLine) +
+    (bounded == null && hasStringBuilder
+      ? "    OseoPrivateStringBuilder string_builder = {0};\n"
+      : "") +
     renderC(
       emittedC.common.valueThenNewline,
       bounded?.execution ?? state.lines.join(renderC(emittedC.common.newline)),
