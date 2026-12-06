@@ -59,14 +59,12 @@ export function isAgentStartTarget(target: SyntaxCallTarget): boolean {
 }
 
 /**
- * The literal runs of a start argument. The frontend lowers an untagged
- * template literal to a left-nested `+` chain that starts with its first
- * cooked string and continues with a `to-string` conversion for each
- * substitution and a string for each nonempty later run, so the chain is
- * read back into runs with one hole per conversion. A plain string literal
- * is one run, and a chain of string literals is their concatenation. Any
- * other argument has no template, and a start with it reaches the
- * runtime's owned boundary instead.
+ * The literal runs of a start argument. An untagged template lowers to a
+ * left-nested `+` chain of cooked strings and `to-string` conversions.
+ * A single substitution surrounded by empty cooked text lowers to just
+ * its conversion. Each conversion yields one hole, while consecutive
+ * string literals form one run. Other arguments reach the runtime's
+ * owned boundary.
  */
 export function agentTemplateSegments(
   argument: SyntaxCallArgument | undefined,
@@ -78,10 +76,21 @@ export function agentTemplateSegments(
     pieces.push(current.right);
     current = current.left;
   }
-  if (current.kind !== "string") return undefined;
-  const segments = [current.value];
+  const segments: string[] = [];
+  if (current.kind === "string") {
+    segments.push(current.value);
+  } else if (current.kind === "unary" && current.wholeTemplate === true) {
+    segments.push("", "");
+  } else {
+    return undefined;
+  }
   for (const piece of pieces.toReversed()) {
-    if (piece.kind === "unary" && piece.operator === "to-string") {
+    // A separate template on the right of `+` is outside this chain.
+    if (
+      piece.kind === "unary" &&
+      piece.operator === "to-string" &&
+      piece.wholeTemplate !== true
+    ) {
       segments.push("");
     } else if (piece.kind === "string") {
       segments[segments.length - 1] += piece.value;

@@ -1196,9 +1196,8 @@ export function expression(
     }
     const first = cookedTemplateText(quasis[0]!);
     if (first == null) return unsupported(context, value);
-    // An untagged template is observationally string concatenation for
-    // the admitted values: every piece converts through ToString, and a
-    // leading string operand keeps + on the string branch.
+    // Each substitution converts through ToString. A leading string
+    // operand keeps the remaining additions on the string branch.
     let result: SyntaxExpression = {
       ...location(context, quasis[0]!),
       kind: "string",
@@ -1211,17 +1210,21 @@ export function expression(
       if (piece == null) return unsupported(context, value);
       const substitution = expression(context, expressionNode);
       if (substitution == null) return undefined;
+      const converted: SyntaxExpression = {
+        ...location(context, expressionNode),
+        argument: substitution,
+        kind: "unary",
+        operator: "to-string",
+      };
+      if (expressions.length === 1 && first === "" && piece === "") {
+        return { ...converted, wholeTemplate: true };
+      }
       result = {
         ...located,
         kind: "binary",
         left: result,
         operator: "+",
-        right: {
-          ...location(context, expressionNode),
-          argument: substitution,
-          kind: "unary",
-          operator: "to-string",
-        },
+        right: converted,
       };
       if (piece !== "") {
         result = {
