@@ -1375,7 +1375,11 @@ export function compilePrivateFfiEntry(
   });
   const scan = privateUriScanRegistration(graph);
   if (scan != null) {
-    if (modules.length || options.privateIntrinsicModule != null) {
+    if (
+      modules.length ||
+      sites.size ||
+      options.privateIntrinsicModule != null
+    ) {
       return refuse(node.syntax, "Conflicting private URI scan registration.");
     }
     return provePrivateUriScan(graph, node.syntax);

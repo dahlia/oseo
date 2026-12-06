@@ -142,12 +142,13 @@ export function createPrivateUriScanRegistry(
       const result = await buildModuleGraph(
         {
           parseModule(input) {
-            const parsed = parse(input);
+            // Take ownership synchronously, before discovery awaits imports.
+            const parsed = structuredClone(parse(input));
             if (parsed.diagnostics.length > 0) return parsed;
             if (
               parsed.module?.sourceId !== canonicalId ||
               parsed.sourceId !== canonicalId ||
-              parsed.parsedSource !== input.source
+              parsed.sourceReceipt?.source !== input.source
             ) {
               return {
                 diagnostics: [
@@ -157,6 +158,21 @@ export function createPrivateUriScanRegistry(
                 sourceId: canonicalId,
               };
             }
+            const directive = parsed.sourceReceipt.firstDirective;
+            if (directive != null) {
+              return {
+                diagnostics: [
+                  sourceDiagnostic(
+                    canonicalId,
+                    directive,
+                    "Directives are outside the private URI scan grammar.",
+                  ),
+                ],
+                parsed: false,
+                sourceId: canonicalId,
+              };
+            }
+            freezeUriScanTree(parsed);
             return parsed;
           },
         },
@@ -177,8 +193,8 @@ export function createPrivateUriScanRegistry(
         },
         canonicalId,
       );
-      if (result.graph == null) return result;
-      const graph = structuredClone(result.graph);
+      const { graph } = result;
+      if (graph == null) return result;
       freezeUriScanTree(graph);
       registrations.set(
         graph,

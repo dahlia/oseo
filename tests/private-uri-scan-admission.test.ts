@@ -157,7 +157,13 @@ test("scan admission requires the original trusted graph", async () => {
   assert.ok(node != null && node.moduleKind !== "builtin");
   assert.ok(Object.isFrozen(node.syntax));
   source.source = "";
-  assert.ok(compilePrivateFfiEntry(loaded.graph, [], new Map()).uriScan);
+  const proof = compilePrivateFfiEntry(loaded.graph, [], new Map()).uriScan;
+  const read = proof?.sites[0]?.call.byteRange;
+  assert.ok(read);
+  const staleSites = new Map([[`${read.start}:${read.end}`, "keep"]]);
+  const stale = compilePrivateFfiEntry(loaded.graph, [], staleSites);
+  assert.equal(stale.uriScan, undefined);
+  assert.match(stale.diagnostics[0]?.message ?? "", /conflicting/iu);
   const copiedGraph = structuredClone(loaded.graph);
   const copy = compilePrivateFfiEntry(copiedGraph, [], new Map());
   assert.ok(copy.diagnostics.length);
@@ -215,6 +221,31 @@ test("a registered scan missing imports cannot use generic MIR", async () => {
   assert.match(generic.diagnostics[0]?.message ?? "", /trusted scan compiler/u);
 });
 
+test("admission snapshots the parse before discovering imports", async () => {
+  const cached = babelModuleFrontend.parseModule(snapshot(scan));
+  const fn = cached.module?.body[0];
+  assert.ok(fn?.kind === "function");
+  const index = fn.body[1];
+  assert.ok(index?.kind === "let");
+  const initial = index.initializer;
+  assert.ok(initial?.kind === "number");
+  const frontend = {
+    parseModule() {
+      queueMicrotask(() => Object.assign(initial, { value: 1 }));
+      return cached;
+    },
+  };
+  const loaded = await registryFor(scan, frontend).buildGraph(snapshot(scan));
+  assert.equal(initial.value, 1);
+  assert.ok(loaded.graph);
+  const compiled = compilePrivateFfiEntry(loaded.graph, [], new Map());
+  assert.deepEqual(compiled.diagnostics, []);
+  const ownedIndex = compiled.uriScan?.function.body[1];
+  assert.ok(ownedIndex?.kind === "let");
+  assert.ok(ownedIndex.initializer.kind === "number");
+  assert.equal(ownedIndex.initializer.value, 0);
+});
+
 for (const [label, registration] of [
   ["user", undefined],
   ["ordinary private", ordinary],
@@ -246,6 +277,8 @@ for (const [label, registration] of [
 }
 
 const mutations = [
+  ["module directive", "import {", '"unexpected"; import {'],
+  ["function directive", "const length", '"unexpected"; const length'],
   ["extra module effect", "\nexport function", "\nconsume(); export function"],
   ["missing import", "codeUnitAt as read,", ""],
   ["extra import", "codeUnitAt as read,", "codeUnitAt as read, finishString,"],

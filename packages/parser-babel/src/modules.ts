@@ -491,6 +491,24 @@ export function moduleProgram(
   };
 }
 
+/** Find directives that are erased when converting owned statements. */
+function firstModuleDirective(file: BabelNode): BabelNode | undefined {
+  const program = node(file.program) ?? file;
+  const directive = nodes(program.directives)[0];
+  if (directive != null) return directive;
+  for (const item of nodes(program.body)) {
+    const fn =
+      item.type === "ExportNamedDeclaration" ||
+      item.type === "ExportDefaultDeclaration"
+        ? node(item.declaration)
+        : item;
+    if (fn?.type !== "FunctionDeclaration") continue;
+    const first = nodes(node(fn.body)?.directives)[0];
+    if (first != null) return first;
+  }
+  return undefined;
+}
+
 export function convertModule(
   input: SourceInput,
   file: BabelNode,
@@ -577,6 +595,7 @@ export function convertModule(
     thisModeStack: ["module"],
   };
   const converted = moduleProgram(context, file);
+  const directive = firstModuleDirective(file);
   return converted == null || context.diagnostics.length > 0
     ? {
         diagnostics: context.diagnostics,
@@ -587,6 +606,14 @@ export function convertModule(
         diagnostics: [],
         module: withImportCalls(context, converted),
         parsed: true,
+        sourceReceipt: {
+          source: input.source,
+          ...includePropertiesWhen(() =>
+            directive == null
+              ? undefined
+              : { firstDirective: location(context, directive) },
+          ),
+        },
         sourceId: input.sourceId,
       };
 }

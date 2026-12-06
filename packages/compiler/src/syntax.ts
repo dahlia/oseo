@@ -1352,9 +1352,15 @@ export interface ModuleFrontendResult {
   readonly diagnostics: readonly Diagnostic[];
   readonly module?: SyntaxModule;
   readonly parsed: boolean;
-  /** Exact input text when the frontend can attest to the returned syntax. */
-  readonly parsedSource?: string;
+  /** Evidence retained before the frontend discards directive statements. */
+  readonly sourceReceipt?: ModuleSourceReceipt;
   readonly sourceId: string;
+}
+
+/** Exact parser input and the first module or top-level function directive. */
+export interface ModuleSourceReceipt {
+  readonly source: string;
+  readonly firstDirective?: LocatedSyntax;
 }
 
 /** Replaceable module frontend boundary owned by compiler core. */
