@@ -16,7 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { builtinModuleExports, isBuiltinModuleSpecifier } from "@oseo/compiler";
+import {
+  builtinModuleExports,
+  isBuiltinModuleSpecifier,
+  privateStringModuleId,
+} from "@oseo/compiler";
 
 import type {
   CompilerCache,
@@ -976,6 +980,20 @@ export function createFileModuleLoader(
       }
       const diagnosticSourceId = referrer?.importerId ?? canonicalId;
       const diagnosticSpecifier = referrer?.specifier;
+      if (canonicalId === privateStringModuleId) {
+        return {
+          diagnostics: [
+            {
+              ...moduleDiagnostic(
+                diagnosticSourceId,
+                diagnosticSpecifier,
+                "Module absent from the closed source snapshot.",
+              ),
+              code: "OSEO1001",
+            },
+          ],
+        };
+      }
       if (canonicalId.startsWith("node:")) {
         return {
           diagnostics: [
@@ -1042,7 +1060,10 @@ export function createFileModuleLoader(
 /** Resolve the relative file specifiers frozen by the M4 profile. */
 export const fileModuleResolver: ModuleResolver = {
   resolve(importerId, specifier) {
-    if (isBuiltinModuleSpecifier(specifier.value)) {
+    if (
+      isBuiltinModuleSpecifier(specifier.value) ||
+      specifier.value === privateStringModuleId
+    ) {
       return { canonicalId: specifier.value, diagnostics: [] };
     }
     if (specifier.value.startsWith("node:")) {

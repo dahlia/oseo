@@ -5468,6 +5468,7 @@ function lowerExpression(
     detail = expression.target.method;
   } else if (
     expression.target.kind === "internal-ffi" ||
+    expression.target.kind === "private-intrinsic" ||
     expression.target.kind === "builtin-export" ||
     expression.target.kind === "module-evaluate" ||
     expression.target.kind === "module-import"
@@ -5483,7 +5484,9 @@ function lowerExpression(
     detail =
       expression.target.kind === "internal-ffi"
         ? expression.target.adapter
-        : expression.target.kind.replaceAll("-", "_");
+        : expression.target.kind === "private-intrinsic"
+          ? expression.target.name
+          : expression.target.kind.replaceAll("-", "_");
   } else if (expression.target.kind === "super") {
     return lowerSuperCall(
       expression,

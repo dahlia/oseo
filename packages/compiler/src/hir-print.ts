@@ -449,6 +449,10 @@ function printHirExpression(expression: HirExpression): string {
     const args = expression.arguments.map(printHirCallArgument).join(", ");
     return `call ${expression.target.adapter}(${args})`;
   }
+  if (expression.target.kind === "private-intrinsic") {
+    const args = expression.arguments.map(printHirCallArgument).join(", ");
+    return `call private-intrinsic ${expression.target.name}(${args})`;
+  }
   const target =
     expression.target.kind === "host-runtime-intrinsic"
       ? `host ${expression.target.name} (intrinsic fallback)`

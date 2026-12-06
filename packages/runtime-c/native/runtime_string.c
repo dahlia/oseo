@@ -26,6 +26,7 @@
  */
 
 #include "runtime_internal.h"
+#include "runtime_private_string.h"
 #include "runtime_unicode_tables.h"
 
 #include <math.h>
@@ -45,6 +46,34 @@
  * normalization, and deterministic locale comparison read only the pinned
  * tables in the generated runtime Unicode header.
  */
+
+OseoResult oseo_private_string_code_unit(
+    OseoContext *context, OseoValue string, OseoValue index
+) {
+    if (!is_string(string)) {
+        return failure(
+            context, "OSEO2001", "codeUnitAt input must be a String."
+        );
+    }
+    if (!is_number(index)) {
+        return failure(
+            context, "OSEO2001", "codeUnitAt index must be an integral Number."
+        );
+    }
+    double position = number_value(index);
+    if (!isfinite(position) || trunc(position) != position) {
+        return failure(
+            context, "OSEO2001", "codeUnitAt index must be an integral Number."
+        );
+    }
+    const OseoString *text = string_object(string);
+    if (position < 0.0 || position >= (double)text->length) {
+        return failure(
+            context, "OSEO2001", "codeUnitAt index is outside the String."
+        );
+    }
+    return normal(oseo_value_box_smi(text->units[(size_t)position]));
+}
 
 OseoResult oseo_internal_validate_string_length(
     OseoContext *context,

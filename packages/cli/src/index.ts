@@ -35,6 +35,7 @@ import type {
   ProcessRequest,
   FileFingerprint,
   GeneratedRuntimeInput,
+  RegisteredPrivateIntrinsicModule,
   RegExpPatternExtensions,
   RuntimeAsset,
   RuntimeInput,
@@ -116,6 +117,9 @@ import {
   describeGeneratedAssets,
   GeneratedRuntimeInputError,
   generateRuntimeAssets,
+  privateFfiAdapterGenerator,
+  privateFfiEntryGenerator,
+  privateStringHeaderName,
   readGeneratedInput,
   sameGeneratedInput,
   snapshotGeneratedInput,
@@ -447,8 +451,8 @@ const fileKey = ({
  * suffix, a symbolic link, or a hard link can name the same file under a
  * different ID. The guard therefore compares the file each module ID reads,
  * by device and inode when the host reports them and by path otherwise.
- * Bare `oseo:` specifiers never reach this loader, because the resolver
- * rejects them first.
+ * Virtual string intrinsics reach the ordinary loader's missing-module
+ * diagnostic without a filesystem read.
  */
 function guardPrivateRuntimeEntries(
   host: CompilerHost,
@@ -595,6 +599,7 @@ function guardPrivateRuntimeEntries(
  */
 function snapshotRuntimeInput(runtime: RuntimeInput): RuntimeInput {
   const generatedInputs = runtime.generatedInputs;
+  const intrinsic = runtime.privateIntrinsicModule;
   return Object.freeze({
     abiVersion: runtime.abiVersion,
     assets: Object.freeze(
@@ -609,6 +614,16 @@ function snapshotRuntimeInput(runtime: RuntimeInput): RuntimeInput {
             generatedInputs: Object.freeze(
               generatedInputs.map(snapshotGeneratedInput),
             ),
+          },
+    ),
+    ...includePropertiesWhen(() =>
+      intrinsic == null
+        ? undefined
+        : {
+            privateIntrinsicModule: Object.freeze({
+              canonicalId: intrinsic.canonicalId,
+              trustedImporters: Object.freeze([...intrinsic.trustedImporters]),
+            }),
           },
     ),
   });
@@ -1093,10 +1108,9 @@ export interface PreparedRuntimeAsset {
  * `assetDigest` records which asset contents the key was derived from; it
  * is provenance for a failure report, not a per-execution check.
  *
- * Passing a prepared runtime asserts that the runtime package's asset
- * contents are fixed for the lifetime of the process. Unlike the
- * per-execution path, a change written to those files after preparation is
- * not observed.
+ * Ordinary reviewed assets are fixed for the lifetime of the process.
+ * An authorized private string module also pins its header, which is
+ * rechecked alongside generated inputs before native build steps.
  */
 export interface PreparedNativeRuntime {
   readonly buildConfiguration: NativeBuildConfiguration;
@@ -1114,6 +1128,8 @@ export interface PreparedNativeRuntime {
    * means the runtime registered none.
    */
   readonly generatedInputs?: readonly GeneratedRuntimeInput[];
+  /** Trust record that admitted the prepared module entries. */
+  readonly privateIntrinsicModule?: RegisteredPrivateIntrinsicModule;
   /** The executable every build of this preparation invokes. */
   readonly compilerPath: string;
   readonly host: CompilerHost;
@@ -1274,6 +1290,20 @@ function requirePreparedNativeRuntime(
   ) {
     throw new PreparedNativeRuntimeMismatchError("generated runtime input");
   }
+  const heldIntrinsic = prepared.privateIntrinsicModule;
+  const activeIntrinsic = observed.runtime.privateIntrinsicModule;
+  if (
+    heldIntrinsic?.canonicalId !== activeIntrinsic?.canonicalId ||
+    heldIntrinsic?.trustedImporters.length !==
+      activeIntrinsic?.trustedImporters.length ||
+    heldIntrinsic?.trustedImporters.some(
+      (id, index) => id !== activeIntrinsic?.trustedImporters[index],
+    )
+  ) {
+    throw new PreparedNativeRuntimeMismatchError(
+      "private intrinsic registration",
+    );
+  }
   if (
     observed.toolchainEnvironment == null ||
     !sameToolchainEnvironment(
@@ -1296,6 +1326,21 @@ async function requirePreparedGeneratedInputs(
   prepared: PreparedNativeRuntime,
   host: CompilerHost,
 ): Promise<void> {
+  if (prepared.privateIntrinsicModule != null) {
+    const header = prepared.assets.find(
+      (asset) =>
+        asset.kind === "header" && asset.name === privateStringHeaderName,
+    );
+    const observed =
+      header == null
+        ? undefined
+        : await host
+            .readTextFile(new URL(header.location))
+            .catch(() => undefined);
+    if (header == null || observed !== header.contents) {
+      throw new PreparedNativeRuntimeMismatchError("private string header");
+    }
+  }
   for (const input of prepared.generatedInputs ?? []) {
     if (
       input.kind === "ffi-adapter" &&
@@ -1316,7 +1361,8 @@ async function requirePreparedGeneratedInputs(
         host,
         asset.location,
         asset.ffiInputDigest != null ||
-          asset.generated?.generator === "oseo-private-ffi/1",
+          asset.generated?.generator === privateFfiAdapterGenerator ||
+          asset.generated?.generator === privateFfiEntryGenerator,
       ));
     } catch {
       throw new PreparedNativeRuntimeMismatchError("generated runtime input");
@@ -1591,6 +1637,12 @@ export async function prepareNativeRuntime(
     ...includePropertiesWhen(() =>
       generatedInputs.length === 0 ? undefined : { generatedInputs },
     ),
+    ...includePropertiesWhen(() => {
+      const privateIntrinsicModule = runtime.privateIntrinsicModule;
+      return privateIntrinsicModule == null
+        ? undefined
+        : { privateIntrinsicModule };
+    }),
     host,
     pinnedFiles,
     runtimeAbiVersion,

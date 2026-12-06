@@ -17,6 +17,7 @@
  */
 
 import { ffiModuleSyntax } from "./internal-ffi.ts";
+import { privateStringModuleId } from "./private-intrinsics.ts";
 import type { ByteRange, Diagnostic } from "./source.ts";
 import { moduleNodeSyntax } from "./module-builtin.ts";
 import { jsonModuleSyntax } from "./module-json.ts";
@@ -346,6 +347,68 @@ async function discoverModules(
       );
     }
     if (loaded.diagnostics.length > 0) return;
+    const intrinsic = loaded.privateIntrinsicModule;
+    if (intrinsic != null) {
+      const site = request?.site.location ?? {
+        range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
+      };
+      const fail = (message: string) =>
+        diagnostics.push({
+          ...linkDiagnostic(referrer?.importerId ?? canonicalId, site, message),
+          code: "OSEO1001",
+        });
+      if (request?.site.edgeKind === "discovery") {
+        fail("Module absent from the closed source snapshot.");
+        return;
+      }
+      if (
+        canonicalId !== privateStringModuleId ||
+        intrinsic.canonicalId !== canonicalId ||
+        loaded.source != null ||
+        loaded.builtin != null ||
+        loaded.internalFfi != null ||
+        request?.origin.referrer.kind !== "module" ||
+        !intrinsic.trustedImporters.includes(request.origin.referrer.id)
+      ) {
+        fail(
+          "Only a registered trusted module may import this private intrinsic.",
+        );
+        return;
+      }
+      if (referrer?.specifier.attributes?.length) {
+        fail("A private intrinsic does not accept import attributes.");
+        return;
+      }
+      if (discovered.has(canonicalId)) return;
+      discovered.add(canonicalId);
+      origins.set(canonicalId, request.origin);
+      originSites.set(canonicalId, request.site);
+      // The placeholder gives the linker an identity for the import. A
+      // private call resolves that identity without reading a runtime cell.
+      modules.push({
+        canonicalId,
+        dependencies: [],
+        resolutions: [],
+        sourceHash: "codeUnitAt/1",
+        syntax: {
+          kind: "module",
+          sourceId: canonicalId,
+          range: site.range,
+          imports: [],
+          varNames: [],
+          body: [],
+          exports: [
+            {
+              kind: "local",
+              localName: "codeUnitAt",
+              exportedName: "codeUnitAt",
+              range: site.range,
+            },
+          ],
+        },
+      });
+      return;
+    }
     if (loaded.internalFfi != null) {
       const ffi = loaded.internalFfi;
       const site = request?.site.location ?? {

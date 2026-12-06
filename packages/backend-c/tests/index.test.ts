@@ -21,7 +21,89 @@ import test from "node:test";
 
 import type { MirProgram } from "@oseo/compiler";
 
-import { cBackend } from "../src/index.ts";
+import { cBackend, emitPrivateRuntimeEntry } from "../src/index.ts";
+
+test("includes the private string header for a direct code-unit read", () => {
+  const range = { start: { line: 1, column: 1 }, end: { line: 1, column: 2 } };
+  const emit = (intrinsic: boolean) => {
+    const fn = {
+      kind: "mir-function",
+      id: 0,
+      name: "read",
+      strict: true,
+      range,
+      parameterCount: 0,
+      functionLength: 0,
+      parameters: [],
+      rootSlotCount: 4,
+      blocks: [
+        {
+          id: 0,
+          operations: [
+            {
+              kind: "constant",
+              id: 0,
+              arguments: [],
+              detail: "string",
+              range,
+              constant: { kind: "string", value: "a" },
+            },
+            {
+              kind: "constant",
+              id: 1,
+              arguments: [],
+              detail: "number",
+              range,
+              constant: { kind: "number", value: 0 },
+            },
+            ...(intrinsic
+              ? ([
+                  {
+                    kind: "call",
+                    id: 2,
+                    arguments: [0, 1],
+                    detail: "codeUnitAt",
+                    range,
+                    target: { kind: "private-intrinsic", name: "codeUnitAt" },
+                  },
+                  {
+                    kind: "check-status",
+                    id: 3,
+                    arguments: [2],
+                    detail: "",
+                    range,
+                  },
+                ] as const)
+              : []),
+          ],
+          terminator: { kind: "return", value: intrinsic ? 2 : 1 },
+        },
+      ],
+    } as const;
+    return emitPrivateRuntimeEntry(
+      {
+        kind: "mir-program",
+        functions: [fn],
+        globalBindings: [],
+        globalObjectBindings: [],
+        script: fn,
+        sourceId: "read.ts",
+        specialization: "disabled",
+        observeSpecialization: false,
+      },
+      { symbol: "oseo_private_entry_read", provenance: "test" },
+    );
+  };
+  const source = emit(true);
+  assert.match(source, /^#include "runtime_private_string\.h"$/mu);
+  assert.equal(source.match(/oseo_private_string_code_unit\(/gu)?.length, 1);
+  const call = source.indexOf("result = oseo_private_string_code_unit(");
+  assert.match(
+    source.slice(call).split("\n")[2] ?? "",
+    /result\.status != OSEO_STATUS_NORMAL/u,
+  );
+  assert.doesNotMatch(emit(false), /runtime_private_string\.h/u);
+});
 
 test("emits deterministic generic C without executing a toolchain", () => {
   const range = {

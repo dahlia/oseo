@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type { RegisteredPrivateIntrinsicModule } from "./private-intrinsics.ts";
 import type { RegExpMatcherProgram } from "./regexp-matcher.ts";
 import type {
   ByteRange,
@@ -1383,6 +1384,7 @@ export interface LoadedBuiltinModule {
 /** Owned result of loading one canonical module identifier. */
 export interface ModuleLoadResult {
   readonly internalFfi?: import("./internal-ffi.ts").RegisteredFfiModule;
+  readonly privateIntrinsicModule?: RegisteredPrivateIntrinsicModule;
   readonly diagnostics: readonly Diagnostic[];
   readonly source?: LoadedModuleSource | LoadedJsonModule;
   readonly builtin?: LoadedBuiltinModule;

@@ -24,11 +24,12 @@ import type {
   FileFingerprint,
   NativeBuildInput,
   NativeToolchain,
+  PrivateFfiEntry,
   PrivateRuntimeEntry,
   RuntimeArchiveKeyInput,
   RuntimeInputProvider,
 } from "@oseo/compiler";
-import { describeTarget } from "@oseo/compiler";
+import { describeTarget, privateStringModuleId } from "@oseo/compiler";
 import { babelFrontend } from "@oseo/parser-babel";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -41,6 +42,7 @@ import {
 } from "../src/index.ts";
 import {
   generatePrivateRuntimeEntry,
+  GeneratedRuntimeInputError,
   privateRuntimeEntryGenerator,
 } from "../src/private-runtime.ts";
 
@@ -293,6 +295,180 @@ const units = {
   sources: [{ source: "int main(void) { return 0; }", sourceName: "main.c" }],
 } as const;
 const target = describeTarget("linux-x86_64-gnu");
+
+const stringReadSource =
+  'import { codeUnitAt as read } from "oseo:private/string";\n' +
+  "export function entry(text, index) { return read(text, index); }\n";
+const stringReadEntry: PrivateFfiEntry = {
+  ...entry,
+  kind: "private-ffi-entry",
+};
+const stringReadRuntime: RuntimeInputProvider = {
+  getRuntimeInput: () => ({
+    ...defaultComponents.runtime.getRuntimeInput(),
+    generatedInputs: [stringReadEntry],
+    privateIntrinsicModule: {
+      canonicalId: privateStringModuleId,
+      trustedImporters: [entryUrl.href],
+    },
+  }),
+};
+
+test("code-unit reads require an authorized entry", async () => {
+  const state = fixture(stringReadSource);
+  const prepare = (runtime: RuntimeInputProvider) =>
+    prepareNativeRuntime(state.host, state.toolchain, target, runtime);
+  const registered = stringReadRuntime.getRuntimeInput();
+  await assert.rejects(
+    prepare({
+      getRuntimeInput: () => ({
+        ...defaultComponents.runtime.getRuntimeInput(),
+        generatedInputs: [stringReadEntry],
+      }),
+    }),
+    { message: /Module absent from the closed source snapshot/u },
+  );
+  await assert.rejects(
+    prepare({
+      getRuntimeInput: () => ({
+        ...registered,
+        privateIntrinsicModule: {
+          canonicalId: privateStringModuleId,
+          trustedImporters: [],
+        },
+      }),
+    }),
+    { message: /trusted module may import this private intrinsic/u },
+  );
+  const prepared = await prepare(stringReadRuntime);
+  const generated = prepared.assets.at(-1);
+  assert.equal(generated?.generated?.generator, "oseo-private-ffi/2");
+  assert.match(generated?.contents ?? "", /oseo-private-runtime-entry\/2/u);
+  assert.match(generated?.contents ?? "", /oseo_private_string_code_unit\(/u);
+  const result = await runNativeUnits(
+    units,
+    "main.c",
+    state.host,
+    state.toolchain,
+    "enabled",
+    prepared,
+    "checked",
+    undefined,
+    stringReadRuntime,
+  );
+  assert.equal(result.stdout, "ran\n");
+  assert.ok(state.writes.has("/work/runtime_private_string.h"));
+});
+
+test("editing the string header invalidates a prepared archive", async () => {
+  const state = fixture(stringReadSource);
+  const header = stringReadRuntime
+    .getRuntimeInput()
+    .assets.find((asset) => asset.name === "runtime_private_string.h");
+  assert.ok(header);
+  const prepare = () =>
+    prepareNativeRuntime(
+      state.host,
+      state.toolchain,
+      target,
+      stringReadRuntime,
+    );
+  const prepared = await prepare();
+  state.hooks.onBuild = () => {
+    state.files.set(header.url.href, "/* edited header */");
+  };
+  await assert.rejects(
+    runNativeUnits(
+      units,
+      "main.c",
+      state.host,
+      state.toolchain,
+      "enabled",
+      prepared,
+      "checked",
+      undefined,
+      stringReadRuntime,
+    ),
+    {
+      name: "PreparedNativeRuntimeMismatchError",
+      message: /private string header/u,
+    },
+  );
+  assert.ok(state.runs.some((run) => run[1] === "build"));
+  assert.ok(state.runs.every((run) => run[1] !== "link"));
+  assert.notEqual((await prepare()).archiveKey, prepared.archiveKey);
+  assert.notDeepEqual(
+    state.keys[0]?.runtimeAssets,
+    state.keys[1]?.runtimeAssets,
+  );
+});
+
+test("private intrinsics require plain calls of the right arity", async () => {
+  const cases = [
+    ["return read;", /only be called directly/u],
+    ["return new read(text, index);", /only be called directly/u],
+    ["return read`unit`;", /only be called directly/u],
+    ["return read?.(text, index);", /only be called directly/u],
+    ["return read(...text);", /only be called directly/u],
+    ["return read(text);", /requires exactly 2 arguments/u],
+    ["return read(text, index, 0);", /requires exactly 2 arguments/u],
+    [
+      'return import("oseo:private/string");',
+      /absent from the closed source snapshot/u,
+    ],
+  ] as const;
+  for (const [body, message] of cases) {
+    const state = fixture(
+      stringReadSource.replace("return read(text, index);", body),
+    );
+    // eslint-disable-next-line no-await-in-loop -- Each refusal is independent.
+    await assert.rejects(
+      prepareNativeRuntime(
+        state.host,
+        state.toolchain,
+        target,
+        stringReadRuntime,
+      ),
+      (error) =>
+        error instanceof GeneratedRuntimeInputError &&
+        error.diagnostic?.code === "OSEO1001" &&
+        error.diagnostic.sourceId === entryUrl.href &&
+        error.diagnostic.range.start.line === 2 &&
+        message.test(error.message),
+    );
+  }
+});
+
+test("private intrinsics refuse unknown names and re-exports", async () => {
+  const cases = [
+    [
+      stringReadSource.replace("codeUnitAt", "finishString"),
+      /Unknown private/u,
+    ],
+    [stringReadSource + "export { read };", /one private entry function/u],
+    [
+      stringReadSource + 'export { codeUnitAt } from "oseo:private/string";',
+      /one private entry function/u,
+    ],
+  ] as const;
+  for (const [source, message] of cases) {
+    const state = fixture(source);
+    // eslint-disable-next-line no-await-in-loop -- Each refusal is independent.
+    await assert.rejects(
+      prepareNativeRuntime(
+        state.host,
+        state.toolchain,
+        target,
+        stringReadRuntime,
+      ),
+      (error) =>
+        error instanceof GeneratedRuntimeInputError &&
+        error.diagnostic?.sourceId === entryUrl.href &&
+        error.diagnostic.byteRange.start > 0 &&
+        message.test(error.message),
+    );
+  }
+});
 
 test("generated units are keyed and staged after reviewed ones", async () => {
   const state = fixture(entrySource);
@@ -618,6 +794,27 @@ function runModule(
     { runtime },
   );
 }
+
+test("user modules cannot import private intrinsics", async () => {
+  const state = fixture(stringReadSource);
+  const ordinaryRuntime = defaultComponents.runtime;
+  for (const runtime of [ordinaryRuntime, stringReadRuntime]) {
+    for (const source of [
+      'import { codeUnitAt } from "oseo:private/string";',
+      'await import("oseo:private/string");',
+      'import("oseo:private/string");',
+    ]) {
+      // eslint-disable-next-line no-await-in-loop -- Ordered import cases.
+      const result = await runModule(state, source, runtime);
+      assert.equal(result.exitStatus, 1);
+      assert.match(
+        result.stderr,
+        /error\[OSEO1001\]: Module absent from the closed source snapshot/u,
+      );
+    }
+  }
+  assert.deepEqual(state.plans, []);
+});
 
 const ffiRuntimeForUrl = (url: URL): RuntimeInputProvider => ({
   getRuntimeInput: () => ({

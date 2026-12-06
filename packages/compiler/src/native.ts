@@ -16,7 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { MirProgram } from "./mir.ts";
+import type { RegisteredPrivateIntrinsicModule } from "./private-intrinsics.ts";
+import type { MirProgram, SpecializationMode } from "./mir.ts";
 /** Architecture facts admitted by Oseo native targets. */
 export type NativeArchitecture = "aarch64" | "x86_64";
 
@@ -112,6 +113,8 @@ export type GeneratedRuntimeInput =
 /** One registered strict module with a private callable export. */
 export interface PrivateFfiEntry extends Omit<PrivateRuntimeEntry, "kind"> {
   readonly kind: "private-ffi-entry";
+  /** Lowering policy selected by the composing runtime. */
+  readonly specialization?: SpecializationMode;
 }
 
 /** A registered declaration, its target inventory and canonical importers. */
@@ -136,6 +139,8 @@ export interface RuntimeInput {
    * runtime is exactly its registered assets.
    */
   readonly generatedInputs?: readonly GeneratedRuntimeInput[];
+  /** Authorizes static intrinsic calls by registered private module entries. */
+  readonly privateIntrinsicModule?: RegisteredPrivateIntrinsicModule;
 }
 
 /** Provider boundary between runtime selection and backend emission. */

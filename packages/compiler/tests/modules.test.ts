@@ -21,14 +21,20 @@ import test from "node:test";
 
 import {
   buildModuleGraph,
+  compilePrivateFfiEntry,
   compileModuleGraph,
+  createFfiModuleLoader,
+  printHir,
   printMir,
+  privateStringModuleId,
   linkModuleGraph,
 } from "../src/index.ts";
 import type {
   Diagnostic,
   ModuleGraph,
+  RegisteredPrivateIntrinsicModule,
   SourceRange,
+  SyntaxExpression,
   SyntaxModule,
   SyntaxModuleSpecifier,
 } from "../src/index.ts";
@@ -59,6 +65,130 @@ const moduleRange: SourceRange = {
   end: { column: 1, line: 1 },
   start: { column: 1, line: 1 },
 };
+
+test("private calls resolve aliases and respect shadowing", async () => {
+  const sourceId = "file:///runtime/entry.ts";
+  const byteRange = { start: 12, end: 22 };
+  const identifier = (name: string): SyntaxExpression => ({
+    kind: "identifier",
+    name,
+    range,
+  });
+  const call: SyntaxExpression = {
+    kind: "call",
+    range,
+    byteRange,
+    target: { kind: "name", name: "read", range },
+    arguments: [identifier("text"), { kind: "number", range, value: 0 }],
+  };
+  const registration: RegisteredPrivateIntrinsicModule = {
+    canonicalId: privateStringModuleId,
+    trustedImporters: [sourceId],
+  };
+  const loader = createFfiModuleLoader(
+    new Map([
+      [
+        sourceId,
+        {
+          diagnostics: [],
+          source: { sourceId, source: "", sourceHash: "entry" },
+        },
+      ],
+    ]),
+    [],
+    registration,
+  );
+  const compile = async (parameters: readonly string[]) => {
+    const loaded = await buildModuleGraph(
+      {
+        parseModule: () => ({
+          parsed: true,
+          sourceId,
+          diagnostics: [],
+          module: {
+            ...testModule(sourceId, ""),
+            imports: [
+              {
+                importedName: "codeUnitAt",
+                localName: "read",
+                range,
+                byteRange,
+                specifier: { value: privateStringModuleId, range, byteRange },
+              },
+            ],
+            exports: [
+              {
+                kind: "local",
+                localName: "entry",
+                exportedName: "entry",
+                range,
+              },
+            ],
+            body: [
+              {
+                kind: "function",
+                name: "entry",
+                range,
+                strict: true,
+                returnHints: [],
+                parameters: parameters.map((name) => ({
+                  name,
+                  range,
+                  hints: [],
+                })),
+                body: [{ kind: "return", range, expression: call }],
+              },
+            ],
+          },
+        }),
+      },
+      loader,
+      {
+        resolve: (_, specifier) => ({
+          canonicalId: specifier.value,
+          diagnostics: [],
+        }),
+      },
+      sourceId,
+    );
+    assert.ok(loaded.graph);
+    return compilePrivateFfiEntry(
+      loaded.graph,
+      [],
+      new Map([["12:22", "read"]]),
+      {
+        privateIntrinsicModule: registration,
+      },
+    );
+  };
+  const direct = await compile(["text"]);
+  assert.deepEqual(direct.diagnostics, []);
+  assert.ok(direct.hir && direct.mir);
+  assert.match(printHir(direct.hir), /private-intrinsic codeUnitAt\(/u);
+  const operations = direct.mir.functions[0]?.blocks.flatMap(
+    (block) => block.operations,
+  );
+  const operation = operations?.find((op) => op.kind === "call");
+  assert.deepEqual(operation?.target, {
+    kind: "private-intrinsic",
+    name: "codeUnitAt",
+  });
+  assert.equal(operation?.tail, undefined);
+  assert.ok(
+    operations?.some(
+      (op) => op.kind === "check-status" && op.arguments[0] === operation?.id,
+    ),
+  );
+
+  const shadowed = await compile(["text", "read"]);
+  assert.deepEqual(shadowed.diagnostics, []);
+  assert.equal(
+    shadowed.mir?.functions[0]?.blocks
+      .flatMap((block) => block.operations)
+      .find((op) => op.kind === "call")?.target?.kind,
+    "dynamic",
+  );
+});
 
 function testModule(sourceId: string, source: string): SyntaxModule {
   return {

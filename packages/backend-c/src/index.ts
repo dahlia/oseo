@@ -1671,6 +1671,26 @@ function emitCall(state: EmitState, operation: MirOperation): void {
       : operation;
   location(state, operation.range);
   state.usesAbrupt = true;
+  if (target.kind === "private-intrinsic") {
+    if (
+      target.name !== "codeUnitAt" ||
+      operation.arguments.length !== 2 ||
+      operation.argumentListId != null ||
+      operation.tail === true ||
+      constructing
+    ) {
+      throw new Error("Invalid private intrinsic call target.");
+    }
+    const text = operationArgument(operation, 0);
+    const index = operationArgument(operation, 1);
+    line(
+      state,
+      `result = oseo_private_string_code_unit(context, ` +
+        `roots[${text}], roots[${index}]);`,
+    );
+    line(state, renderC(emittedC.common.rootAssignResultValue, operation.id));
+    return;
+  }
   const argumentsValue = emitArguments(state, callArguments);
   if (operation.tail === true) {
     emitTailCall(state, operation, argumentsValue);
@@ -5500,9 +5520,16 @@ export function emitPrivateRuntimeEntry(
     return [0xd800 + (offset >> 10), 0xdc00 + (offset & 0x3ff)];
   });
   const cost = `OSEO_CALLABLE_FRAME_COST(${count + 2}u)`;
+  const privateStringInclude = entry.blocks.some((block) =>
+    block.operations.some(
+      (operation) => operation.target?.kind === "private-intrinsic",
+    ),
+  )
+    ? '#include "runtime_private_string.h"\n'
+    : "";
   return `${emittedCNotice}/* ${emission.provenance} */
 #include "oseo_runtime.h"
-
+${privateStringInclude}
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>

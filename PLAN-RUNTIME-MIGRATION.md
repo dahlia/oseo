@@ -71,6 +71,23 @@ retains its ordinary behavior. The compiler rejects an imported FFI binding
 used as a value, constructor, tag, optional call, or spread call. User modules
 cannot register FFI declarations or import their bindings.
 
+A composing runtime can register `oseo:private/string` for specific private
+module entry URLs. Its `codeUnitAt()` binding is available only as a direct
+call with two arguments. It reads one UTF-16 unit from a String using an
+in-range integral Number and returns an immediate Number. The helper
+performs no coercion, allocation, or collection. The archive key includes
+*runtime\_private\_string.h*, and a prepared runtime rechecks the header
+alongside the generated entries before build steps.
+
+The emitted-C probe used a module entry that reads one code unit, then adds
+zero twenty times in each of two loop iterations. Node.js 24.22.3 and Deno
+2.9.8 emitted identical C for the same source path and Linux target. The
+private wrapper calls the file-local body, whose state carries the root
+frame and completion. One helper call takes two rooted operands, followed
+by the completion check. The outlined body runs six chunks and converges
+on one root release after the chunk loop. The wrapper then releases its
+own roots and frame before completing the call.
+
 Archive preparation captures each private entry, declaration, bundled header,
 and provider source. The archive key covers their generated or staged contents
 and the registration mapping. A prepared build checks the active inputs before
