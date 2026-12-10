@@ -1183,8 +1183,8 @@ function runtimeArchiveName(key: string): string {
 
 function isUriScanArchiveKey(key: string): boolean {
   return basename(runtimeArchiveName(key))
-    .toLowerCase()
-    .startsWith(`liboseo-runtime-${uriScanKeyPrefix}`);
+    .toUpperCase()
+    .startsWith(`liboseo-runtime-${uriScanKeyPrefix}`.toUpperCase());
 }
 
 /**
@@ -1255,6 +1255,7 @@ function sameToolchainEnvironment(
  */
 function requirePreparedNativeRuntime(
   prepared: PreparedNativeRuntime,
+  archiveKey: string,
   observed: {
     readonly buildConfiguration: NativeBuildConfiguration;
     readonly host: CompilerHost;
@@ -1319,7 +1320,7 @@ function requirePreparedNativeRuntime(
     (asset) => asset.name === privateUriScanHeaderName,
   );
   if (
-    selectedUri !== isUriScanArchiveKey(prepared.archiveKey) ||
+    selectedUri !== isUriScanArchiveKey(archiveKey) ||
     (selectedUri && !preparedUriScans.has(prepared))
   ) {
     throw new PreparedNativeRuntimeMismatchError("private URI scan snapshot");
@@ -2003,8 +2004,11 @@ async function executeNativeWorkflow(
       // An unavailable snapshot keeps compilation on ordinary inheritance.
     }
   }
+  let preparedKey: string | undefined;
   if (prepared != null) {
-    requirePreparedNativeRuntime(prepared, {
+    // Use the same key for validation and the later cache lookup.
+    preparedKey = prepared.archiveKey;
+    requirePreparedNativeRuntime(prepared, preparedKey, {
       buildConfiguration,
       host,
       runtime,
@@ -2075,25 +2079,19 @@ async function executeNativeWorkflow(
   }[] = [];
   if (cache != null && reuse != null && toolchainEnvironment != null) {
     const preparedAssets = prepared?.assets;
-    if (preparedAssets == null) {
-      loadedAssets = [];
-      for (const asset of runtime.assets) {
-        const contents =
-          bundled?.get(asset.name)?.source ??
-          // eslint-disable-next-line no-await-in-loop -- Reads settle in order.
-          (await host.readTextFile(asset.url));
-        if (!selectedUri && isSelectedUriConsumer(asset, contents)) {
-          return diagnosticResult(
-            hostDiagnostic(asset.url.href, missingUriScan),
-          );
-        }
-        loadedAssets.push({ asset, contents });
+    loadedAssets = [];
+    for (const [index, asset] of runtime.assets.entries()) {
+      const held = preparedAssets?.[index];
+      if (preparedAssets != null && held == null) continue;
+      const contents =
+        held?.contents ??
+        bundled?.get(asset.name)?.source ??
+        // eslint-disable-next-line no-await-in-loop -- Reads settle in order.
+        (await host.readTextFile(asset.url));
+      if (!selectedUri && isSelectedUriConsumer(asset, contents)) {
+        return diagnosticResult(hostDiagnostic(asset.url.href, missingUriScan));
       }
-    } else {
-      loadedAssets = runtime.assets.flatMap((asset, index) => {
-        const entry = preparedAssets[index];
-        return entry == null ? [] : [{ asset, contents: entry.contents }];
-      });
+      loadedAssets.push({ asset, contents });
     }
     loadedAssets.push(...generatedAssets);
     const readAssets = loadedAssets;
@@ -2109,7 +2107,7 @@ async function executeNativeWorkflow(
       if (identity == null) {
         throw new Error("The native toolchain identity is unavailable.");
       }
-      let key = prepared?.archiveKey;
+      let key = preparedKey;
       if (key == null) {
         const keyInput = {
           buildConfiguration,

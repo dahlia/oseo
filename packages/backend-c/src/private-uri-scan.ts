@@ -80,23 +80,22 @@ export function emitPrivateUriScan(scan: PrivateUriScan): string {
         const op = value.operator;
         const left = expression(value.left);
         const right = expression(value.right);
-        const ordered = op === "<" || op === "<=" || op === ">" || op === ">=";
         if (
-          (ordered || op === "===" || op === "!==") &&
-          value.left.kind === "binding" &&
-          value.right.kind === "binding" &&
-          value.left.bindingId === value.right.bindingId
+          op === "<" ||
+          op === "<=" ||
+          op === ">" ||
+          op === ">=" ||
+          op === "===" ||
+          op === "!=="
         ) {
-          // All admitted scalar values compare equal to themselves.
-          return String(op === "===" || op === "<=" || op === ">=");
+          // Both operands are in [0, INT32_MAX], including Boolean 0 or 1.
+          // Their difference fits int32_t and removes the syntactic cases
+          // that -Werror rejects for admissible unsigned comparisons.
+          const difference = `(int32_t)${left} - (int32_t)${right}`;
+          const operator = op === "===" ? "==" : op === "!==" ? "!=" : op;
+          return `((${difference}) ${operator} 0)`;
         }
-        if (ordered) {
-          // Both operands fit int32_t. Keep admitted comparisons against
-          // zero valid under the host compiler's unsigned-range warnings.
-          return `((int32_t)${left} ${op} (int32_t)${right})`;
-        }
-        const operator =
-          op === "===" ? "==" : op === "!==" ? "!=" : op === ">>>" ? ">>" : op;
+        const operator = op === ">>>" ? ">>" : op;
         return `(${left} ${operator} ${right})`;
       }
       case "logical":

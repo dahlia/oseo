@@ -312,6 +312,8 @@ for (const encode of [encodeURI, encodeURIComponent]) {
     try { encode("A".repeat(254) + last); }
     catch (error) { console.log(error.name, error.message); }
   }
+  try { encode(" " + "A".repeat(254)); }
+  catch (error) { console.log(error.name, error.message); }
 }
 `;
 
@@ -438,6 +440,13 @@ test(
         execute(ordinary.control, { ...base, archiveKey: chosen.archiveKey }),
         /private URI scan snapshot/u,
       );
+      await assert.rejects(
+        execute(ordinary.control, {
+          ...base,
+          archiveKey: chosen.archiveKey.replace("-scan-", "-ſcan-"),
+        }),
+        /private URI scan snapshot/u,
+      );
       const unregistered = {
         getRuntimeInput: () => ({
           ...ordinary.runtime.getRuntimeInput(),
@@ -494,12 +503,43 @@ test(
       assert.equal(warm.exitStatus, 0, warm.stderr);
       assert.equal(warm.stdout, result.stdout);
       assert.equal(compiledUri(), false, "the selected archive is reused");
+      let reads = 0;
+      const swapped = await execute(ordinary.control, {
+        ...base,
+        get archiveKey() {
+          return reads++ === 0 ? base.archiveKey : chosen.archiveKey;
+        },
+      });
+      assert.equal(swapped.exitStatus, 0, swapped.stderr);
+      assert.equal(swapped.stdout, result.stdout);
+      assert.equal(reads, 1);
+
+      const markedConsumer = chosen.assets.find(
+        (asset) => asset.name === privateUriScanConsumer,
+      );
+      assert.ok(markedConsumer);
+      const markedControl = {
+        ...baseConsumer,
+        contents: markedConsumer.contents,
+      };
+      const mismatched = await execute(ordinary.control, {
+        ...base,
+        assets: base.assets.map((asset) =>
+          asset === baseConsumer ? markedControl : asset,
+        ),
+      });
+      assert.equal(mismatched.exitStatus, 1);
+      assert.match(mismatched.stderr, /needs a registered private scan/u);
 
       const small = await execute(capped.control, cap);
       assert.equal(small.exitStatus, 0, small.stderr);
       assert.match(
         small.stdout,
         /256\nRangeError Invalid string length\.\nURIError/u,
+      );
+      assert.equal(
+        small.stdout.match(/RangeError Invalid string length\./gu)?.length,
+        4,
       );
       const candidate = await execute(capped.runtime, chosenCap);
       assert.equal(candidate.exitStatus, 0, candidate.stderr);
@@ -512,7 +552,8 @@ test(
           .replace("point < 0x80", "(point >> 7) === 0")
           .replace(
             "point < 0x800",
-            "point === point && point >= 0 && point < 0x800",
+            "point === point && point >= 0 && (point & 1) !== 2 && " +
+              "(point & 15) === (point & 15) && point < 0x800",
           ),
       );
       const assets = altered.runtime.getRuntimeInput().assets;

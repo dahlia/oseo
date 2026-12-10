@@ -76,11 +76,11 @@ export const privateStringHeaderName = "runtime_private_string.h";
 export const privateUriScanHeaderName = "runtime_uri_scan.generated.h";
 export const privateUriScanConsumer = "runtime_uri.c";
 export const privateUriScanInternalHeader = "runtime_internal.h";
-export const privateUriScanHeaders: readonly string[] = [
+export const privateUriScanHeaders: readonly string[] = Object.freeze([
   privateUriScanInternalHeader,
   "oseo_runtime.h",
   privateStringHeaderName,
-];
+]);
 export const privateUriScanGenerator = "oseo-private-uri-scan/1";
 export const privateUriScanSelectionPoint = "#include <string.h>\n";
 export const privateUriScanSelection: string =
