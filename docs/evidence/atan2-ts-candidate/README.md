@@ -89,3 +89,63 @@ Resume once a separately reviewed implementation preserves the public
 result at the frame boundary while accounting for every real native
 frame and live root. Replay the boundary test first, then repeat the full
 compatibility, target, archive, operation-count and timing comparison.
+
+
+Statement candidate
+-------------------
+
+The statement candidate embeds a generated body in the Math dispatcher
+and uses the registered `atan2()` adapter. Its review revision is
+`b83a93d6e844184705060c76c2984340c8049cfa` on
+`dahlia/atan2-statement-emitter`. Both compiler hosts passed the Linux
+x86-64 GNU resource matrix in checked and optimized builds. The statement
+body preserves the C result at the slot ceiling and charges zero wrapper
+slots. The paired archive tests also passed under both compiler hosts.
+
+In the checked build, the statement candidate increases physical stack use
+at the shared Math dispatcher. In matched Linux x86-64 GNU executables built
+with Node.js 24.22.3 and Zig 0.17.1, a call to `Math.abs()` coerces an object
+through a compiled `valueOf()` method. From dispatcher entry to callback
+entry, the C control uses 1,584 bytes of stack and the statement selection
+uses 1,600 bytes. Both call chains go through `math_operand()` and
+`oseo_internal_to_number()`. The selected dispatcher reserves 16 more
+bytes in its prologue, including on this path outside `atan2()`.
+Both executables return 1 for the same input.
+
+The linked binaries also show larger live stack prefixes at the
+`atan2()` provider entry. The C dispatcher calls the provider directly.
+In the statement selection, the adapter is still on the stack when it
+calls the provider. These figures span the dispatcher entry through the
+provider's incoming return slot.
+
+| Linux x86-64 GNU build |  C prefix | Statement prefix |
+| ---------------------- | --------: | ---------------: |
+| Checked                | 480 bytes |        592 bytes |
+| Optimized              | 496 bytes |        576 bytes |
+
+Replay the sibling case with the same source in both runtime selections:
+
+~~~~ js
+function valueOfForAbs() {
+  return -1;
+}
+const argument = {valueOf: valueOfForAbs};
+if (Math.abs(argument) !== 1) throw new Error("Math.abs result");
+~~~~
+
+Build in checked mode at the review revision with the C control and
+`atan2Statement` from `tests/atan2-candidate-runtime.ts`. Break at the
+first instructions of `oseo_internal_math_builtin_dispatch()` and
+`oseo_function_0()` in the linked executables. Subtract the callback's
+stack pointer from the dispatcher's entry stack pointer. The linked
+prologue and call instructions show the additional allocation.
+
+The checked callback-entry prefix fails the physical stack criterion, which
+requires no increase at matched reentry edges.
+Keep the C implementation. A successor must match the available stack
+at callbacks in sibling Math functions as well as at the migrated entry,
+and establish the terminal peak bound with the actual adapter and
+provider. Replay the checked `Math.abs()` case before extending that
+proof to the rest of the target matrix. Native macOS execution and the
+full qualification and cost measurements remain open. No timing samples
+were taken for this candidate.

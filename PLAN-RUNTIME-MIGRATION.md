@@ -6,9 +6,12 @@ Status
 
 This plan moves existing built-in behavior from handwritten C into the
 TypeScript subset that Oseo compiles. The first `Math.atan2()` candidate
-failed at the active native frame limit. The C implementation remains the
-default. The [candidate decision](./docs/evidence/atan2-ts-candidate/README.md)
-records the public-call replay and the condition for another attempt. See
+failed at the active native frame limit. The later statement candidate
+matched the logical limits but used more physical stack at a compiled
+`Math.abs()` conversion callback in the checked Linux build. The C
+implementation remains the default. The
+[candidate decision](./docs/evidence/atan2-ts-candidate/README.md) records
+both comparisons and the conditions for another attempt. See
 [*PLAN-M6.md*](./PLAN-M6.md) for the implementation guidance for new web APIs.
 
 The private build path from step 2 exists. A runtime provider lists each
