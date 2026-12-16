@@ -20,12 +20,9 @@ rules:
   # practice, because there is none left to write here.
   obfuscation: off
 
-  # The six actions this repository uses are all referenced by major tag,
-  # and there is no Dependabot configuration to raise a pinned digest. A
-  # single commit-pinned action among five tagged ones would be
-  # inconsistent without being safer, and pinning all six would mean
-  # bumping each one by hand. Revisit this together: adopt digests and
-  # Dependabot, or neither.
+  # The setup-mise wrapper pins the revision of its Windows extraction fix.
+  # Other action references still use major tags. Revisit repository-wide
+  # pinning when Dependabot can keep those revisions current.
   unpinned-uses: off
 
 self-hosted-runner:

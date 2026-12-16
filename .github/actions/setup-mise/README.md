@@ -25,32 +25,35 @@ The cache service and its key supply no checksum authority. These static
 downloads make no GitHub REST API requests.
 
 The data cache key includes the asset name and hash, runner image, configuration
-hash, install arguments, and `MISE_ENV`. Its path is a fixed job-temporary
-directory so Actions cache versions remain reusable. The directory starts
-empty. A prefix restore is discarded; an exact restore with missing or
-incorrect binary bytes fails before the binary executes. The upstream cache is
-disabled because the wrapper owns restore and save. As upstream does, the
-wrapper saves after successful installation, before payload tests, and only
-when tool installation was requested. Upstream still verifies
-signed archives on misses; the `sha256` input is deliberately omitted because
-it disables upstream archive signature checks.
+hash, install arguments, and `MISE_ENV`. The `oseo-mise-v2-` prefix
+starts with v5 caches, which store the signed checksum files v5 uses to
+verify a restored binary. The job starts with an empty cache directory
+under `runner.temp`. The wrapper discards prefix restores and fails an
+exact restore with missing or incorrect binary bytes before mise runs.
+The wrapper owns restores and saves and disables the upstream cache. It
+saves on a miss after tool installation succeeds, before payload tests.
+On misses, the upstream action verifies release archive signatures. The
+upstream `sha256` input would disable that verification.
 
 `MISE_DATA_DIR` points subsequent job steps at the restored tools.
 `CURL_HOME` applies only to upstream setup and contains no credentials.
-That step also sets `TMPDIR`, `TMP`, and `TEMP` to `runner.temp`, the parent
-of the installation directory. Upstream downloads and extracts under
-`os.tmpdir()`, then renames the executable and Windows shim into place.
-Keeping both paths on the same file system avoids `EXDEV` when the Windows
-system temp directory and runner temp directory use different drives. The
-three temp overrides apply only to upstream setup; later steps retain their
-inherited temp environment.
-Each curl transfer has two retries, a five-second delay, a ten-second
-connection timeout, a thirty-second transfer timeout, and a seventy-second
-retry window. Upstream also makes up to five retries, with randomized
-delays capped at two, four, eight, sixteen, and thirty seconds. Metadata
-has four attempts with ten-second deadlines and delays of two, four, and
-eight seconds. Exhausted retries and integrity failures
-fail the job; the existing job timeouts remain in force.
+Upstream stages downloads and extraction under `RUNNER_TEMP`, falling
+back to `os.tmpdir()`, and moves the executable and Windows shim into
+place. The wrapper also sets `TMPDIR`, `TMP`, and `TEMP` to `runner.temp`
+for child processes of the setup step. This keeps their temporary files
+on the same drive as the install directory when the Windows system temp
+directory uses a different drive. Later steps retain their inherited temp
+environment.
+The curl configuration adds two retries with a five-second delay and
+a seventy-second window for starting retries. The action sets a
+thirty-second connection timeout. Its download limit is two minutes for
+text and twenty minutes for archives and binaries. It stops a transfer
+that stays below 1 KiB/s for a minute. The action retries a failed
+download up to five times, with randomized delays capped at two, four,
+eight, sixteen, and thirty seconds. The wrapper downloads metadata in
+four attempts with ten-second deadlines and delays of two, four, and
+eight seconds. Exhausted retries and integrity failures fail the job.
+The existing job timeouts still apply.
 
 Checksum selection covers Linux glibc, macOS, and Windows, each on x64 or
 arm64.
@@ -102,14 +105,12 @@ rejection. The authoritative matching implementation is
 Source contract
 ---------------
 
-The reviewed [action metadata] and [implementation] are from
-`c2a87611a18de5b3828c5652fe268e992400cb5c`, the v4 revision in use when the
-original download failures occurred. Its default cache already includes mise and
-installed tools. Its unversioned cache hit skips fresh version resolution;
-with an explicit version, the action executes the cached binary to inspect
-its version before the optional binary checksum check. Its download loop has
-five
-retries at two-second intervals and exposes no retry input.
+The [action metadata] and [implementation] describe the pinned v5.6.2
+revision. With an explicit version, the action verifies a restored binary
+against the signed checksums for that release before running it. On a
+cache miss, archive verification also fetches Sigstore trust metadata
+through the action's Node.js client. The curl configuration does not
+control those requests.
 
-[action metadata]: https://github.com/jdx/mise-action/blob/c2a87611a18de5b3828c5652fe268e992400cb5c/action.yml
-[implementation]: https://github.com/jdx/mise-action/blob/c2a87611a18de5b3828c5652fe268e992400cb5c/src/index.ts
+[action metadata]: https://github.com/jdx/mise-action/blob/409a78585f16b1cb5a75497118d8054c35839b01/action.yml
+[implementation]: https://github.com/jdx/mise-action/blob/409a78585f16b1cb5a75497118d8054c35839b01/src/index.ts

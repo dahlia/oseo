@@ -32,13 +32,11 @@ import { setTimeout } from "node:timers/promises";
 const releaseRoot = "https://github.com/jdx/mise/releases/download";
 const publicKey = "RWTC3g8W3z4RZK3V3qv7fa1QY4JEWyBtqIHW+85QlJpZc5yG+uNYNBSZ";
 
-/** Each curl call still participates in mise-action's five-retry loop. */
+/** Curl retries within the upstream action's transfer deadlines. */
 export const curlPolicy: string = [
   "retry = 2",
   "retry-delay = 5",
   "retry-all-errors",
-  "connect-timeout = 10",
-  "max-time = 30",
   "retry-max-time = 70",
   "",
 ].join("\n");
@@ -308,7 +306,7 @@ export function miseCacheKey(
       ]),
     )
     .digest("hex");
-  return `oseo-mise-v1-${asset}-${identity}`;
+  return `oseo-mise-v2-${asset}-${identity}`;
 }
 
 /** A prefix restore is not an exact hit; never execute any of its contents. */

@@ -410,7 +410,7 @@ test("mise wrapper preserves setup and archive verification", async () => {
   assert.ok(action.indexOf("phase: restore") < action.indexOf(upstream));
   assert.match(curlPolicy, /^retry = 2$/mu);
   assert.match(curlPolicy, /^retry-all-errors$/mu);
-  assert.match(curlPolicy, /^max-time = 30$/mu);
+  assert.match(curlPolicy, /^retry-delay = 5$/mu);
   assert.match(curlPolicy, /^retry-max-time = 70$/mu);
 });
 
@@ -444,6 +444,7 @@ test("mise cache accepts valid bytes and rejects stale restores", async () => {
 test("mise cache identity separates release, target, image and config", () => {
   const identity = ["asset", "hash", "image", "config", "args"] as const;
   const original = miseCacheKey(...identity);
+  assert.match(original, /^oseo-mise-v2-/u);
   assert.equal(original, miseCacheKey(...identity));
   assert.notEqual(original, miseCacheKey(...identity, "production"));
   for (let index = 0; index < identity.length; index += 1) {
