@@ -216,8 +216,19 @@ test(
           ?.length,
         2,
       );
-      assert.equal(header.contents.match(/span\[1\] =/gu)?.length, 1);
-      assert.equal(header.contents.match(/span\[3\] =/gu)?.length, 10);
+      assert.equal(
+        header.contents.match(/uint16_t scan_span\[3\];/gu)?.length,
+        1,
+      );
+      assert.equal(
+        header.contents.match(/builder, scan_span, 1u\)/gu)?.length,
+        1,
+      );
+      assert.equal(
+        header.contents.match(/builder, scan_span, 3u\)/gu)?.length,
+        10,
+      );
+      assert.equal(header.contents.match(/scan_span\[2\] =/gu)?.length, 10);
       assert.equal(header.contents.match(/return appended;/gu)?.length, 11);
       assert.equal(header.contents.match(/return uri_error\(/gu)?.length, 3);
       assert.match(header.contents, /return normal\(oseo_undefined\(\)\);\n$/u);

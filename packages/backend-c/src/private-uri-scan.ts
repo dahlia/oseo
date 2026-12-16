@@ -31,7 +31,7 @@ import {
 import { emittedCNotice } from "./emitted-c.ts";
 
 /** Version of the mapping from the proved operations to the URI C site. */
-export const privateUriScanMapping = "oseo-private-uri-scan-mapping/1";
+export const privateUriScanMapping = "oseo-private-uri-scan-mapping/2";
 
 /**
  * Emit the body of uri_encode(). The C caller owns the input root and
@@ -61,6 +61,9 @@ export function emitPrivateUriScan(scan: PrivateUriScan): string {
     '    "The URI scan needs the proved String index range."',
     ");",
     "(void)escape_reserved;",
+    // The builder copies the initialized prefix before returning. Reuse
+    // the same storage so sanitizer redzones do not accumulate per site.
+    "uint16_t scan_span[3];",
   ];
 
   function expression(value: HirExpression): string {
@@ -180,14 +183,12 @@ export function emitPrivateUriScan(scan: PrivateUriScan): string {
         if (operation !== "appendKept" && operation !== "appendTriplet") break;
         const width = operation === "appendKept" ? 1 : 3;
         line("{");
-        line(`    const uint16_t span[${width}] = {`);
-        for (const unit of expr.arguments) {
+        for (const [index, unit] of expr.arguments.entries()) {
           if (unit.kind === "spread") throw new Error("Unexpected spread.");
-          line(`        (uint16_t)${expression(unit)},`);
+          line(`    scan_span[${index}] = (uint16_t)${expression(unit)};`);
         }
-        line("    };");
         line("    OseoResult appended = oseo_internal_string_builder_append(");
-        line(`        context, builder, span, ${width}u);`);
+        line(`        context, builder, scan_span, ${width}u);`);
         line("    if (appended.status != OSEO_STATUS_NORMAL) return appended;");
         line("}");
         return;
