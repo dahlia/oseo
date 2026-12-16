@@ -75,7 +75,7 @@ runs:
         directory: ${{ steps.policy.outputs.data-dir }}
         cache-hit: ${{ steps.cache.outputs.cache-hit }}
         sha256: ${{ steps.policy.outputs.sha256 }}
-    - uses: jdx/mise-action@v4
+    - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       with:
         version: ${{ steps.policy.outputs.version }}
         mise_dir: ${{ steps.policy.outputs.data-dir }}

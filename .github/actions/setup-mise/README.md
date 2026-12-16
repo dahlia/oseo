@@ -1,11 +1,11 @@
 CI bootstrap with mise
 ======================
 
-This wrapper keeps tool installation, environment export, Windows shims,
-and archive signature verification in `jdx/mise-action@v4`. It adds bounded
+This wrapper delegates tool installation, environment export, Windows shims,
+and archive signature verification to `jdx/mise-action` v5.6.2. The action
+extracts Windows archives with PowerShell. The wrapper adds bounded
 transport retries and checks restored mise binaries before upstream setup
-can execute them. It uses the same whole-data cache boundary as upstream;
-there is no second binary cache.
+can execute them. The cache covers mise's entire data directory.
 
 The wrapper resolves `https://mise.jdx.dev/VERSION` once per job, then restores
 a separate metadata cache for that exact release and target. This cache holds
@@ -46,9 +46,10 @@ three temp overrides apply only to upstream setup; later steps retain their
 inherited temp environment.
 Each curl transfer has two retries, a five-second delay, a ten-second
 connection timeout, a thirty-second transfer timeout, and a seventy-second
-retry window. Upstream also retains its five retries at two-second
-intervals. Metadata has four attempts with ten-second deadlines and delays
-of two, four, and eight seconds. Exhausted retries and integrity failures
+retry window. Upstream also makes up to five retries, with randomized
+delays capped at two, four, eight, sixteen, and thirty seconds. Metadata
+has four attempts with ten-second deadlines and delays of two, four, and
+eight seconds. Exhausted retries and integrity failures
 fail the job; the existing job timeouts remain in force.
 
 Checksum selection covers Linux glibc, macOS, and Windows, each on x64 or

@@ -41,6 +41,9 @@ import {
   verifyMiseBinary,
 } from "../tools/ci/mise-bootstrap.ts";
 
+const upstreamMiseAction =
+  "jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01";
+
 function isTcpAddress(
   address: AddressInfo | string | null,
 ): address is AddressInfo {
@@ -391,7 +394,8 @@ test("mise wrapper preserves setup and archive verification", async () => {
     new URL("../.github/actions/setup-mise/action.yaml", import.meta.url),
     "utf8",
   );
-  assert.match(action, /uses: jdx\/mise-action@v4/u);
+  const upstreamStart = action.indexOf(`uses: ${upstreamMiseAction}`);
+  assert.ok(upstreamStart >= 0);
   assert.match(action, /version: \$\{\{ steps.policy.outputs.version \}\}/u);
   assert.match(action, /sha256: \$\{\{ steps.policy.outputs.sha256 \}\}/u);
   assert.match(action, /install: \$\{\{ inputs.install \}\}/u);
@@ -401,7 +405,7 @@ test("mise wrapper preserves setup and archive verification", async () => {
   assert.match(action, /uses: actions\/cache\/save@v5/u);
   assert.match(action, /inputs.install == 'true'/u);
   assert.doesNotMatch(action, /continue-on-error/u);
-  const upstream = action.slice(action.indexOf("uses: jdx/mise-action@v4"));
+  const upstream = action.slice(upstreamStart);
   assert.doesNotMatch(upstream, /sha256:/u);
   assert.ok(action.indexOf("phase: restore") < action.indexOf(upstream));
   assert.match(curlPolicy, /^retry = 2$/mu);
@@ -592,7 +596,7 @@ test("metadata verification precedes saves and data restores", async () => {
 
 test("mise temp overrides belong only to upstream setup", async () => {
   const steps = await bootstrapSteps();
-  const upstream = steps.filter((step) => step.uses === "jdx/mise-action@v4");
+  const upstream = steps.filter((step) => step.uses === upstreamMiseAction);
   assert.equal(upstream.length, 1);
   for (const step of steps) {
     for (const name of ["TMPDIR", "TMP", "TEMP"]) {
@@ -611,7 +615,7 @@ test("mise temp overrides belong only to upstream setup", async () => {
 
 test("mise extraction and both Windows binaries use runner temp", async () => {
   const steps = await bootstrapSteps();
-  const upstream = steps.find((step) => step.uses === "jdx/mise-action@v4");
+  const upstream = steps.find((step) => step.uses === upstreamMiseAction);
   assert.ok(upstream?.env);
   // On hosted Windows, the inherited temp is on C: and RUNNER_TEMP on D:.
   // Locally this proves the process contract, not a Windows execution pass.
@@ -715,7 +719,7 @@ function fixtureUrlReplacement(
 
 test("Deno routing is exact and confined to upstream setup", async () => {
   const steps = await bootstrapSteps();
-  const upstream = steps.find((step) => step.uses === "jdx/mise-action@v4");
+  const upstream = steps.find((step) => step.uses === upstreamMiseAction);
   assert.ok(upstream?.env?.MISE_URL_REPLACEMENTS);
   // SAFETY: This repository-owned JSON object is compared in full below.
   const rules = JSON.parse(upstream.env.MISE_URL_REPLACEMENTS) as Readonly<
