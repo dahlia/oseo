@@ -46,8 +46,13 @@ reuse disabled, edits the input in place, and checks mismatched preparations,
 import refusal, and the `--emit-c` output linked on its own against the
 prepared runtime. An optimized `linux-aarch64-musl` cross-link is inspected
 for the static profile. It passes under both the Node.js and
-Deno compiler hosts on `linux-x86_64-gnu`. Native execution on
-`macos-aarch64` waits for CI.
+Deno compiler hosts on `linux-x86_64-gnu`. The Node.js fixture also
+passed natively on `macos-aarch64` in the [macOS Node.js CI job].
+
+The Deno test task runs this fixture after the package and demonstration
+tests. It covers the private runtime and the composed FFI archive
+through the Deno host. Native execution with the Deno host on
+`macos-aarch64` waits for the macOS Deno CI job.
 
 The original private entry form is a strict Script that declares one
 ordinary function and nothing else. That function may use only its own
@@ -85,6 +90,8 @@ limit where ordinary wrapper dispatch reports `OSEO2001`. Exhausting the
 private entry's own frame budget stops the call before the provider runs.
 The first candidate comparison reached the active-frame limit at the public
 built-in boundary. A future candidate must also preserve call-depth behavior.
+
+[macOS Node.js CI job]: https://github.com/dahlia/oseo/actions/runs/48640587119/job/149582373285
 
 
 Motivation
