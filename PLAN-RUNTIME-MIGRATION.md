@@ -273,3 +273,10 @@ designed together with an unobservable code-unit read. The generated wrapper
 charged 1,268 frame slots before conversion, while both C functions succeed at
 the 65,536-slot ceiling. Retain the C implementation until the prerequisites in
 the baseline record exist.
+
+A registered scan candidate moved source operations into generated C inside
+the URI dispatcher. The public fixture groups matched, but the checked GCC
+sanitizer build used 240 more bytes of stack at a compiled conversion
+callback. The candidate remains on its review branch. The replay and
+remaining gates are in the
+[registered scan decision](./docs/evidence/uri-encode-c-baseline/registered-scan.md).
