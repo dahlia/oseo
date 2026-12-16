@@ -110,7 +110,7 @@ entry, the C control uses 1,584 bytes of stack and the statement selection
 uses 1,600 bytes. Both call chains go through `math_operand()` and
 `oseo_internal_to_number()`. The selected dispatcher reserves 16 more
 bytes in its prologue, including on this path outside `atan2()`.
-Both executables return 1 for the same input.
+`Math.abs(argument)` returns 1 in both executables.
 
 The linked binaries also show larger live stack prefixes at the
 `atan2()` provider entry. The C dispatcher calls the provider directly.
