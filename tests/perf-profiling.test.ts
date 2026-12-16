@@ -579,13 +579,28 @@ test(
     const oraclePath = resolve("tests/perf-profiling.test.ts");
     writeFileSync(
       source,
-      "setTimeout(() => {\n" +
-        "console.log('checksum=' + process.argv[2] + ' elapsed=' + " +
-        "Date.now());\n" +
-        "if (process.argv[3] === 'stderr') " +
-        "process.stderr.write('unexpected');\n" +
-        "if (process.argv[3] === 'exit') process.exitCode = 3;\n" +
-        "}, 3000);\n",
+      `
+const { existsSync, statSync } = require("node:fs");
+const { join } = require("node:path");
+const [, , output, checksum, result] = process.argv;
+function finish() {
+  console.log("checksum=" + checksum + " elapsed=" + Date.now());
+  if (result === "stderr") process.stderr.write("unexpected");
+  if (result === "exit") process.exitCode = 3;
+}
+if (existsSync(join(output, "preflight-check.json"))) {
+  // Keep the target alive through the simulated profiler's eight samples.
+  const samples = "samples." + process.pid;
+  const timer = setInterval(() => {
+    if (statSync(samples, { throwIfNoEntry: false })?.size === 8) {
+      clearInterval(timer);
+      finish();
+    }
+  }, 10);
+} else {
+  finish();
+}
+`,
     );
     const bin = join(directory, "bin");
     mkdirSync(bin);
@@ -595,7 +610,8 @@ test(
       "#!/bin/sh\npid=0\nwhile [ $# -gt 0 ]; do\n" +
         'if [ "$1" = -p ]; then shift; pid=$1; fi\nshift\ndone\n' +
         "printf '#0 oseo_cell_get ()\\n#1 oseo_function_script ()\\n'\n" +
-        "printf '[Inferior 1 (process %s) detached]\\n' \"$pid\"\n",
+        "printf '[Inferior 1 (process %s) detached]\\n' \"$pid\"\n" +
+        'if [ "$pid" -ne 0 ]; then printf . >> "${0%/*}/../samples.$pid"; fi\n',
       { mode: 0o700 },
     );
     const originalPath = process.env.PATH;
@@ -608,7 +624,7 @@ test(
         path,
         sha256: fileIdentity(path).sha256,
       })),
-      argv: [source, "42"],
+      argv: [source, join(directory, "default-exact"), "42"],
       env: {},
       cwd: directory,
       stdinBase64: "",
@@ -660,7 +676,7 @@ test(
         const output = join(directory, entry.name);
         // eslint-disable-next-line no-await-in-loop -- Isolated serial probes.
         const accepted = await captureArtifact(
-          { ...request, argv: [source, ...entry.args] },
+          { ...request, argv: [source, output, ...entry.args] },
           output,
           { ...description, check: entry.check },
         );
