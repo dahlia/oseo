@@ -265,7 +265,8 @@ probe compiled the operand conversion, but the body read code units through
 the replaceable `String.prototype.charCodeAt` and could not throw the called
 function's realm `URIError`. Each concatenation copies the accumulated output,
 so total copying grows with the square of the output length. A balanced variant
-that merges fixed chunks in levels. On the 3,584-unit input, its modeled
+merges fixed chunks in levels and produces the expected output. On the
+3,584-unit input, its modeled
 allocation before interning savings is 15.4 times the C builder's units.
 Ordinary runs retain the allocated units until the context is destroyed.
 The next unit is a trusted string-construction primitive for private code,

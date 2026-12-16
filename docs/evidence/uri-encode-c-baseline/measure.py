@@ -1,11 +1,13 @@
 """Record the Linux URI Encode baseline or candidate using a fixed procedure."""
 
+import ctypes
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import statistics
+import struct
 import subprocess
 import tempfile
 import time
@@ -36,6 +38,37 @@ def timed(args, env):
         args, cwd=ROOT, check=True, env=env, stdout=subprocess.PIPE
     )
     return time.perf_counter_ns() - start, result.stdout
+
+
+def timed_warm_build(args, env, archive):
+    # Only the timed child uses this private cache while the watch is active.
+    # Install the watch before timing and inspect it before hashing the file.
+    in_open = 0x20
+    libc = ctypes.CDLL(None, use_errno=True)
+    watcher = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+    if watcher < 0:
+        raise OSError(ctypes.get_errno(), "could not create archive watch")
+    try:
+        watch = libc.inotify_add_watch(watcher, os.fsencode(archive), in_open)
+        if watch < 0:
+            raise OSError(ctypes.get_errno(), "could not watch archive", archive)
+        elapsed, _ = timed(args, env)
+        try:
+            events = os.read(watcher, 4096)
+        except BlockingIOError as error:
+            raise RuntimeError(
+                "warm build did not open the cached archive"
+            ) from error
+        # A watch on one file carries no name field. Reject an incomplete
+        # observation rather than treating a removal or overflow as an open.
+        records = list(struct.iter_unpack("=iIII", events))
+        if not records or any(
+            event != (watch, in_open, 0, 0) for event in records
+        ):
+            raise RuntimeError("warm build did not keep a valid archive watch")
+        return elapsed
+    finally:
+        os.close(watcher)
 
 
 def sha256(path):
@@ -78,6 +111,7 @@ def main():
     sizes = {}
     call_costs = {role: [] for role in ROLES}
     archive_hashes = []
+    warm_archives_opened = []
     traced = {}
     command = [
         "node", "packages/cli/dist/main.js", "build",
@@ -112,11 +146,15 @@ def main():
             elapsed, _ = timed([*command, primitive, "-o", cold], env)
             samples["cold_build_ns"].append(elapsed)
             record = archive_record(cache)
-            elapsed, _ = timed([*command, primitive, "-o", warm], env)
-            samples["warm_build_ns"].append(elapsed)
+            archive = cache / "oseo" / "runtime-archives" / record[0]
+            elapsed = timed_warm_build(
+                [*command, primitive, "-o", warm], env, archive
+            )
             if archive_record(cache) != record:
                 raise RuntimeError("warm build changed the runtime archive")
+            samples["warm_build_ns"].append(elapsed)
             archive_hashes.append(record[3])
+            warm_archives_opened.append(record[0])
 
         binaries = {"primitive": warm}
         # The remaining inputs link against the last pair's archive outside
@@ -169,6 +207,7 @@ def main():
             role: sha256(INPUTS / f"{role}.js") for role in ROLES
         },
         "archive_sha256": archive_hashes,
+        "warm_archives_opened": warm_archives_opened,
         "traced_warm_links": traced,
         "build_ns": samples,
         "median_build_ns": {

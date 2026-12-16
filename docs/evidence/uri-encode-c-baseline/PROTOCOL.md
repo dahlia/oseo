@@ -148,8 +148,11 @@ The runner follows the `Math.atan2()` procedure. It uses a temporary
 directory for build outputs and both Zig caches and primes Zig's target
 toolchain by linking a trivial C program. Each of three primitive build
 pairs starts with a new Oseo archive cache. With the same cache, the warm
-build links to a new output path. The archive name, inode, modification time
-and SHA-256 must survive the warm build. The cold sample includes runtime
+build links to a new output path. A Linux inotify watch on the private cache
+archive must observe an open during the timed build. The runner installs the
+watch before timing starts and reads its events after the child exits.
+The archive name, inode, modification time and SHA-256 must survive the
+warm build. The cold sample includes runtime
 archive construction and publication. Zig caches and operating system caches
 can be warm in either case.
 
