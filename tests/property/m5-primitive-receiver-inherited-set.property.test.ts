@@ -107,42 +107,40 @@ async function observe(
       );
       assert.deepEqual(compiled.diagnostics, []);
       assert.ok(compiled.mir != null);
-      const previous = process.env.OSEO_GC_EVERY_SAFEPOINT;
-      process.env.OSEO_GC_EVERY_SAFEPOINT = "1";
-      try {
-        await withNativeFixture(
-          {
-            backend: cBackend,
-            host,
-            input: compiled.mir,
-            operation: "execute",
-            runtime: cRuntimeProvider,
-            target: nativeTarget,
-            toolchain: nativeToolchain,
+      await withNativeFixture(
+        {
+          backend: cBackend,
+          // An interrupted predicate can finish while the next test runs.
+          // Give each child its own GC setting.
+          execution: {
+            environment: { variables: { OSEO_GC_EVERY_SAFEPOINT: "1" } },
           },
-          (native) => {
-            assert.equal(native.stdout, expected);
-            assert.equal(native.stderr, "");
-            assert.ok((native.counters?.collections ?? 0) > 0);
-            // Retain each original/generated subject and actual observation.
-            // A successful assertion alone does not reveal numeric counters.
-            process.stderr.write(
-              JSON.stringify({
-                kind: "primitive-set-native-observation",
-                sourceSha256: createHash("sha256").update(source).digest("hex"),
-                source,
-                specialization,
-                stdout: native.stdout,
-                stderr: native.stderr,
-                counters: native.counters,
-              }) + "\n",
-            );
-          },
-        );
-      } finally {
-        if (previous == null) delete process.env.OSEO_GC_EVERY_SAFEPOINT;
-        else process.env.OSEO_GC_EVERY_SAFEPOINT = previous;
-      }
+          host,
+          input: compiled.mir,
+          operation: "execute",
+          runtime: cRuntimeProvider,
+          target: nativeTarget,
+          toolchain: nativeToolchain,
+        },
+        (native) => {
+          assert.equal(native.stdout, expected);
+          assert.equal(native.stderr, "");
+          assert.ok((native.counters?.collections ?? 0) > 0);
+          // Retain each original/generated subject and actual observation.
+          // A successful assertion alone does not reveal numeric counters.
+          process.stderr.write(
+            JSON.stringify({
+              kind: "primitive-set-native-observation",
+              sourceSha256: createHash("sha256").update(source).digest("hex"),
+              source,
+              specialization,
+              stdout: native.stdout,
+              stderr: native.stderr,
+              counters: native.counters,
+            }) + "\n",
+          );
+        },
+      );
     }
   } finally {
     await host.remove(directory);
