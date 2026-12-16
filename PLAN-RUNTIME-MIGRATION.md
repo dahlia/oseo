@@ -197,6 +197,11 @@ Work plan
     available sanitizer lane. Run the repository check, test, and extended
     property gates before submitting the native change.
 
+    Preserve at least the C control's available native stack at each
+    conversion callback, including callbacks in siblings that share a
+    dispatcher. Check linked code at the same targets and flags. A successor
+    must also bound its terminal stack peaks along the corresponding paths.
+
     Once both implementations can build, exercise cold and warm builds
     with both selections in one cache. Before linking, compare prepared
     inputs with the active build's expected key and test rejection of a

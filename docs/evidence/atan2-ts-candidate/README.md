@@ -133,19 +133,20 @@ const argument = {valueOf: valueOfForAbs};
 if (Math.abs(argument) !== 1) throw new Error("Math.abs result");
 ~~~~
 
-Build in checked mode at the review revision with the C control and
-`atan2Statement` from `tests/atan2-candidate-runtime.ts`. Break at the
+Build in checked mode at the review revision with `--test262-host` and
+`--target linux-x86_64-gnu`. Use the C control and `atan2Statement` from
+`tests/atan2-candidate-runtime.ts`. Break at the
 first instructions of `oseo_internal_math_builtin_dispatch()` and
 `oseo_function_0()` in the linked executables. Subtract the callback's
 stack pointer from the dispatcher's entry stack pointer. The linked
 prologue and call instructions show the additional allocation.
 
-The checked callback-entry prefix fails the physical stack criterion, which
-requires no increase at matched reentry edges.
-Keep the C implementation. A successor must match the available stack
-at callbacks in sibling Math functions as well as at the migrated entry,
-and establish the terminal peak bound with the actual adapter and
-provider. Replay the checked `Math.abs()` case before extending that
-proof to the rest of the target matrix. Native macOS execution and the
+The checked callback uses 16 additional bytes. The physical admission
+rule preserves available stack at matched reentry edges, including those
+in sibling Math functions. Keep the C implementation and replay the checked
+`Math.abs()` case for any successor. The
+[work plan](../../../PLAN-RUNTIME-MIGRATION.md#work-plan) also requires
+a bound on terminal peaks with the actual adapter and provider. Native
+macOS execution and the
 full qualification and cost measurements remain open. No timing samples
 were taken for this candidate.
