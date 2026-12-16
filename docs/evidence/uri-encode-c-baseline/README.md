@@ -35,10 +35,12 @@ covers U+D7FF, U+E000, U+FFFE, U+FFFF, eight unpaired-surrogate layouts, a
 methods.
 
 The realm fixture confirmed that another realm's functions throw that
-realm's `URIError` and `TypeError`. The frame driver called both public
-functions with the active native frame counter at 65,536 slots.
-`encodeURI()` returned `%C3%A9%20/` and `encodeURIComponent()` returned
-`%C3%A9%20%2F`, matching their results at zero slots.
+realm's `URIError` and `TypeError`. Both public encoders returned the same
+primitive result at zero and 65,536 active slots. The resource driver
+crosses depths 254 through 256 with 65,535 and 65,536 active slots.
+It measures a compiled coercion hook's frame charge and then varies
+the available depth and slots around reentry. The driver checks
+diagnostics and caller-state restoration after each call.
 
 The
 [URI family fixture](../../../tests/native/fixtures/uri-handling-functions.ts)
@@ -137,15 +139,19 @@ construction's copying and allocation. It builds no native code. The model
 follows the current C runtime: `oseo_add()` copies both operands into a
 temporary buffer, and `oseo_internal_allocate_string()` copies that buffer
 again into the new String. Every join, including those that build each
-escape, counts as a new allocation. A result of 32 units or fewer is
-interned, and the runtime reuses a live identical String instead, so the
-allocation counts are upper bounds for short results. Both bodies matched the
-host on 4,022 operand and flag pairs, including every boundary and
-unpaired-surrogate case above and a deterministic set of generated strings.
+escape, counts as a new allocation. The runtime can reuse an interned
+result of 32 units or fewer. The model skips that reuse, so both totals
+for the concatenation strategies include work and storage that interning
+can save, including short joins within a long call. The C builder model
+appends one unescaped unit or one three-unit escape per step and charges
+a copy of all populated units at each growth. The C copy count assumes
+that every reallocation moves the buffer. Both bodies matched the host on
+4,026 operand and flag pairs, including the boundary and unpaired-surrogate
+cases above and a deterministic set of generated strings.
 
 | Construction (3,584-unit input, 17,408-unit output) | Units copied | Units allocated |
 | --------------------------------------------------- | -----------: | --------------: |
-| C growing builder                                   |       67,515 |          17,408 |
+| C growing builder                                   |       67,557 |          17,408 |
 | Flat, one join per character (*encode-entry.js*)    |  303,055,872 |     151,527,936 |
 | Flat, one join per finished piece                   |   53,561,344 |      26,780,672 |
 | 32-unit chunks joined onto a flat result            |    9,118,720 |       4,559,360 |
@@ -170,12 +176,14 @@ address-space limit and a ten-minute deadline. In the same run a replaced
 `encodeURIComponent()` returned `%C3%A9%20%2F`.
 
 Balanced assembly adds no handwritten C and turns operations 7, 11 and 17
-through 19 into generated concatenation. It still copies 7.9 times and
-allocates 15.4 times as many units as the C builder on the long input. Under
-the current runtime, the protocol's 10,001 long calls would keep about
-5.4 GB of String units alive, against 348 MB for the C results. Each call
-also allocates the level array. Bounded chunks without levels stay
-quadratic.
+through 19 into generated concatenation. In the long-input model,
+balanced assembly copies 7.9 times the C count when each reallocation
+moves the C buffer. Its String allocation reaches at most 15.4 times
+the C count. Over the protocol's 10,001 calls, these totals correspond
+to up to 5.4 GB of String units before interning savings for the balanced
+body and 348 MB of C result units. These figures omit headers and
+temporary storage. Each balanced call also allocates the level array.
+Bounded chunks without levels stay quadratic.
 
 A two-pass construction could count the output length first and then fill
 a String of exactly that size, matching the C allocation. The private entry

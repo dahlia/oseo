@@ -46,6 +46,8 @@ function* cases(): Generator<string> {
     "\ud800",
     "\udc00",
     "a\ud800",
+    "\udfffa",
+    "𐀀\udc00",
     "\udc00\ud800",
     "\ud800𐀀",
     "ok\ud83d",
@@ -202,22 +204,25 @@ function balanced(parts: readonly string[], size: number): Cost {
   return cost;
 }
 
-// The C growing builder: each unit is copied in once, a doubling realloc
-// may move the existing units, and the final String copies the builder.
-// The builder's host memory is freed before the call returns.
+// The C builder appends one unescaped unit or one three-unit escape at
+// a time. Charge the populated units if realloc moves the buffer. The
+// final String copies the builder, which is freed before return.
 function builder(parts: readonly string[]): Cost {
   let length = 0;
   let capacity = 0;
   let copied = 0;
   for (const part of parts) {
-    const required = length + part.length;
-    if (required > capacity) {
-      copied += length;
-      capacity = capacity === 0 ? 16 : capacity;
-      while (capacity < required) capacity *= 2;
+    const width = part.length === 1 ? 1 : 3;
+    for (let index = 0; index < part.length; index += width) {
+      const required = length + width;
+      if (required > capacity) {
+        copied += length;
+        capacity = capacity === 0 ? 16 : capacity;
+        while (capacity < required) capacity *= 2;
+      }
+      copied += width;
+      length = required;
     }
-    copied += part.length;
-    length = required;
   }
   return { copied: copied + length, allocated: length };
 }
