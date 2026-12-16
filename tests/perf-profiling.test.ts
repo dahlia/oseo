@@ -575,7 +575,7 @@ test(
   },
   async () => {
     const directory = mkdtempSync(join(tmpdir(), "oseo-profile-checker-"));
-    const source = join(directory, "target.js");
+    const source = join(directory, "target.cjs");
     const oraclePath = resolve("tests/perf-profiling.test.ts");
     writeFileSync(
       source,
