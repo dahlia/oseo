@@ -47,3 +47,42 @@ execution and the frozen cost comparison remain unverified.
 Keep the C implementation. A successor must preserve the stack available
 at the GCC callback entry and meet the stack bounds throughout the full
 target matrix before taking cost samples.
+
+
+Shared-span successor
+---------------------
+
+The successor at `878d9928d5694520941e0adc2df2d98e465008c9` reuses
+one three-unit array for the generated append operations. In the
+GCC 16.2.1 checked build, the scan reaches the original fixture's
+compiled conversion callback with 2,368 bytes of live stack, compared
+with 2,448 for C. The full call's stack peak was also 80 bytes lower
+under ordinary and forced collection. The checked Zig builds matched,
+and the optimized scan build used 16 bytes less at the stack peak.
+
+A wider public fixture exposes a different failure. Both executables
+completed 78 top-level URI dispatches. With ordinary collection, the
+scan build used 3,240 bytes in each of seven dispatches. The C build
+used 3,160 bytes in each corresponding dispatch. The first 16
+dispatches showed no increase. The largest peak across the entire
+fixture fell from 10,960 to 10,880 bytes. The dispatch figures measure
+stack-pointer movement from dispatch entry to return and include
+nested calls, but exclude accesses to an unadjusted red zone.
+
+Both GCC 16.2.1 executables used the same user C source and the flags
+`-O2`, `-fno-omit-frame-pointer`, `-fsanitize=address,undefined`, and
+`-fno-sanitize-recover=all`. A replay at dispatch index 21 reproduced
+both stack figures with the same `libasan` build. Both builds entered
+`realloc()` from the builder's reserve path after a three-unit append.
+The C build reused a stack record. The scan build reached
+`StackStore::Alloc()` to store a new record. In each of the seven
+comparisons, the scan build's allocation stack differed from an earlier
+recorded trace only in the return address of the append call. The C loop
+has one triplet append site. The selected scan emits separate sites in
+its branches.
+
+The C implementation remains the default. A successor must match or
+reduce the C build's stack prefixes at conversion callbacks and its
+per-dispatch peaks through the allocator. Compare repeated calls with
+the same sanitizer settings and call history. Native macOS execution
+and cost measurements for this successor remain open.
