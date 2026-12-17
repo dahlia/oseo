@@ -86,3 +86,41 @@ reduce the C build's stack prefixes at conversion callbacks and its
 per-dispatch peaks through the allocator. Compare repeated calls with
 the same sanitizer settings and call history. Native macOS execution
 and cost measurements for this successor remain open.
+
+
+Staged-triplet successor
+------------------------
+
+The successor at `228621d051550239e26d06647369465b5d78fc7a` stages
+two uppercase digits per triplet and appends each row through one
+generated call site. The compiler admits only pure calculations in
+the staging arm and bounds it to four rows. The loop submits the
+three-unit spans in source order and returns the first failed append.
+It uses the existing builder with no new native helper.
+
+The paired Linux x86-64 Encode tests matched 120 seeded cases under
+both specialization policies and collection modes. The failure
+comparison matched 52 observations, including 28 injected allocation
+failures and 16 failed reservations. In a separate comparison with a
+256-unit cap, a supplementary scalar reached the cap on its second
+triplet. Both public encoders returned the same realm's `RangeError`
+and stopped at the first failed reservation, then released the builder
+once. The tests ran with checked Node.js and optimized Deno builds,
+under ordinary and forced collection.
+
+For each collection mode, all 78 complete paired dispatches used less
+stack-pointer movement with the selected scan in the checked GCC
+sanitizer build and the optimized Zig build. The checked and optimized
+AArch64 Linux musl and arm64 Mach-O cross-links provide static target
+evidence. The Linux full suite passed for the candidate implementation.
+The final commit also passes the focused Node.js and Deno regression
+for the second-triplet failure.
+
+Ten of the twenty boundary operations move, four to generated code.
+Ten stay in handwritten C, and the scan adds four handwritten
+operations for registration, routing, and cache identity. This counts
+14 handwritten operations after the change. The native macOS
+comparison and the frozen cost measurements are the remaining
+adoption requirements. Keep the C implementation while these
+requirements are open. Compare both selections natively on
+`macos-aarch64` before taking samples with the existing protocol.

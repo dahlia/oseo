@@ -53,9 +53,9 @@ Deno compiler hosts on `linux-x86_64-gnu`. The Node.js fixture also
 passed natively on `macos-aarch64` in the [macOS Node.js CI job].
 
 The Deno test task runs this fixture after the package and demonstration
-tests. It covers the private runtime and the composed FFI archive
-through the Deno host. Native execution with the Deno host on
-`macos-aarch64` waits for the macOS Deno CI job.
+tests. The [macOS Deno CI job] passed the private runtime and composed
+FFI tests through the Deno host on `macos-aarch64`. Its AArch64 Linux test
+cross-links the private runtime and inspects the executable.
 
 The original private entry form is a strict Script that declares one
 ordinary function and nothing else. That function may use only its own
@@ -94,7 +94,8 @@ private entry's own frame budget stops the call before the provider runs.
 The first candidate comparison reached the active-frame limit at the public
 built-in boundary. A future candidate must also preserve call-depth behavior.
 
-[macOS Node.js CI job]: https://github.com/dahlia/oseo/actions/runs/48640587119/job/149582373285
+[macOS Node.js CI job]: https://github.com/dahlia/oseo/actions/runs/49977586800/job/154070059774
+[macOS Deno CI job]: https://github.com/dahlia/oseo/actions/runs/49977586800/job/154087553805
 
 
 Motivation
@@ -291,8 +292,11 @@ the 65,536-slot ceiling. Retain the C implementation until the prerequisites in
 the baseline record exist.
 
 A registered scan candidate moved source operations into generated C inside
-the URI dispatcher. The public fixture groups matched, but the checked GCC
-sanitizer build used 240 more bytes of stack at a compiled conversion
-callback. The candidate remains on its review branch. The replay and
-remaining gates are in the
-[registered scan decision](./docs/evidence/uri-encode-c-baseline/registered-scan.md).
+the URI dispatcher. The checked GCC sanitizer build used 240 more bytes of
+stack at a compiled conversion callback. A later shared-span build passed
+that callback and used 80 more bytes in seven paired dispatches. The staged
+triplet successor reduced stack-pointer movement in all measured Linux
+dispatches in both configurations. The C scan remains the default while
+native macOS comparison and frozen cost measurements are pending. The
+[registered scan decision](./docs/evidence/uri-encode-c-baseline/registered-scan.md)
+records the attempts and the evidence still needed.
