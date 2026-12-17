@@ -49,8 +49,13 @@ reuse disabled, edits the input in place, and checks mismatched preparations,
 import refusal, and the `--emit-c` output linked on its own against the
 prepared runtime. An optimized `linux-aarch64-musl` cross-link is inspected
 for the static profile. It passes under both the Node.js and
-Deno compiler hosts on `linux-x86_64-gnu`. Native execution on
-`macos-aarch64` waits for CI.
+Deno compiler hosts on `linux-x86_64-gnu`. The Node.js fixture also
+passed natively on `macos-aarch64` in the [macOS Node.js CI job].
+
+The Deno test task runs this fixture after the package and demonstration
+tests. It covers the private runtime and the composed FFI archive
+through the Deno host. Native execution with the Deno host on
+`macos-aarch64` waits for the macOS Deno CI job.
 
 The original private entry form is a strict Script that declares one
 ordinary function and nothing else. That function may use only its own
@@ -88,6 +93,8 @@ limit where ordinary wrapper dispatch reports `OSEO2001`. Exhausting the
 private entry's own frame budget stops the call before the provider runs.
 The first candidate comparison reached the active-frame limit at the public
 built-in boundary. A future candidate must also preserve call-depth behavior.
+
+[macOS Node.js CI job]: https://github.com/dahlia/oseo/actions/runs/48640587119/job/149582373285
 
 
 Motivation
@@ -263,3 +270,29 @@ the contract, reduces the handwritten work including newly introduced
 helpers, and meets the limits set for that unit. Retain the C implementation
 when a prerequisite is missing and record what would make the next attempt
 possible.
+
+The URI family's first unit is Encode, reached through `encodeURI()` and
+`encodeURIComponent()`. Its
+[baseline record](./docs/evidence/uri-encode-c-baseline/README.md) fixes
+twenty handwritten boundary operations and the comparison limits. URI
+benchmarking is suspended, and protocol samples are pending. A private-entry
+probe compiled the operand conversion, but the body read code units through
+the replaceable `String.prototype.charCodeAt` and could not throw the called
+function's realm `URIError`. Each concatenation copies the accumulated output,
+so total copying grows with the square of the output length. A balanced variant
+merges fixed chunks in levels and produces the expected output. On the
+3,584-unit input, its modeled
+allocation before interning savings is 15.4 times the C builder's units.
+Ordinary runs retain the allocated units until the context is destroyed.
+The next unit is a trusted string-construction primitive for private code,
+designed together with an unobservable code-unit read. The generated wrapper
+charged 1,268 frame slots before conversion, while both C functions succeed at
+the 65,536-slot ceiling. Retain the C implementation until the prerequisites in
+the baseline record exist.
+
+A registered scan candidate moved source operations into generated C inside
+the URI dispatcher. The public fixture groups matched, but the checked GCC
+sanitizer build used 240 more bytes of stack at a compiled conversion
+callback. The candidate remains on its review branch. The replay and
+remaining gates are in the
+[registered scan decision](./docs/evidence/uri-encode-c-baseline/registered-scan.md).

@@ -239,6 +239,13 @@ and ownership contract. Keep platform-specific strings, aggregate layouts,
 and callback types in native bridges. Define and test
 layout and calling convention before admitting compound types by value.
 
+A compiled URI Encode needs to read a String's UTF-16 code units without a
+property lookup that user code can replace, as its
+[baseline record](./docs/evidence/uri-encode-c-baseline/README.md#code-unit-reads)
+shows. The pilot has no descriptor that reads a String. A read-only UTF-16
+descriptor or a compiler intrinsic could provide that access. Either needs
+rules for how long the read stays valid and how it interacts with collection.
+
 [windows-data-types]: https://learn.microsoft.com/en-us/windows/win32/winprog/windows-data-types
 [windows-iocp]: https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getqueuedcompletionstatus
 [openssl-evp]: https://docs.openssl.org/3.5/man3/EVP_DigestInit/#synopsis

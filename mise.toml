@@ -320,9 +320,12 @@ depends = [
 ]
 
 [tasks."test:deno"]
-description = "Run package source and demonstration tests under Deno"
+description = "Run package, demonstration, and private runtime tests in Deno"
 depends = ["build"]
-run = "deno test -A packages tests/preview-demos.test.ts"
+run = [
+  "deno test -A packages tests/preview-demos.test.ts",
+  "deno test -A tests/private-runtime-native.test.ts",
+]
 
 [tasks."test:native"]
 description = "Run host-native fixtures and cross-target structural checks"
