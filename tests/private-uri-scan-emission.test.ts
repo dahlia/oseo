@@ -344,6 +344,11 @@ for (const encode of [encodeURI, encodeURIComponent]) {
   }
   try { encode(" " + "A".repeat(254)); }
   catch (error) { console.log(error.name, error.message); }
+  console.log(encode("A".repeat(244) + "\\u{1F600}").length);
+  try { encode("A".repeat(251) + "\\u{1F600}"); }
+  catch (error) {
+    console.log("supplementary", error.name, error.message);
+  }
 }
 `;
 
@@ -569,7 +574,13 @@ test(
       );
       assert.equal(
         small.stdout.match(/RangeError Invalid string length\./gu)?.length,
-        4,
+        6,
+      );
+      assert.equal(
+        small.stdout.match(
+          /256\nsupplementary RangeError Invalid string length\./gu,
+        )?.length,
+        2,
       );
       const candidate = await execute(capped.runtime, chosenCap);
       assert.equal(candidate.exitStatus, 0, candidate.stderr);

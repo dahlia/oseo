@@ -158,11 +158,15 @@ calculations during staging. The append loop restores the percent
 prefix and submits one three-unit span per row in source order. A
 failed append returns its completion before the next append.
 
-The paired Linux x86-64 tests preserved the first failed reservation
-in 52 allocation-failure observations. The 120 seeded cases matched
-under both specialization policies and collection modes. Across the
-78 paired dispatches in each checked GCC and optimized Zig build,
-the observed stack-pointer movement fell in both collection modes.
+The paired Linux x86-64 tests matched 52 observations, including 28
+injected allocation failures and 16 failed reservations. With a
+256-unit cap, both public encoders accepted the first triplet of a
+supplementary character and returned `RangeError` on the second.
+The builder stopped at that reservation in both collection modes.
+The 120 seeded cases matched under both specialization policies and
+collection modes. The observed stack-pointer movement fell in all
+78 paired dispatches per collection mode, in both checked GCC and
+optimized Zig builds.
 The AArch64 Linux musl and arm64 Mach-O cross-links provide static
 coverage. The C scan remains the default while native macOS comparison
 and the frozen cost measurements are pending.
