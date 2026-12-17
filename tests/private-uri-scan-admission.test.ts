@@ -371,6 +371,8 @@ const mutations = [
   ["captures state", "unit === 65", "(() => unit)() === 65"],
   ["previous successor", "unit === 65", "next === 65"],
   ["missing kept guard", "unit <= 0x7f && ", ""],
+  ["multiple kept appends", "keep(unit);", "keep(unit); keep(unit);"],
+  ["kept append in the escape branch", triplet("point"), "keep(unit);"],
   ["unreachable effect", "  return;\n}", "  return; consume();\n}"],
   ["unreachable branch", "point < 0x80", "point < 0x80 && (true || consume())"],
   [

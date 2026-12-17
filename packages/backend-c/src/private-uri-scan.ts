@@ -31,7 +31,7 @@ import {
 import { emittedCNotice } from "./emitted-c.ts";
 
 /** Version of the mapping from the proved operations to the URI C site. */
-export const privateUriScanMapping = "oseo-private-uri-scan-mapping/2";
+export const privateUriScanMapping = "oseo-private-uri-scan-mapping/5";
 
 /**
  * Emit the body of uri_encode(). The C caller owns the input root and
@@ -61,9 +61,14 @@ export function emitPrivateUriScan(scan: PrivateUriScan): string {
     '    "The URI scan needs the proved String index range."',
     ");",
     "(void)escape_reserved;",
-    // The builder copies the initialized prefix before returning. Reuse
-    // the same storage so sanitizer redzones do not accumulate per site.
-    "uint16_t scan_span[3];",
+    // The kept and escaped arms can reuse the same span. Only the two
+    // proved ASCII digits vary across the rows of escaped triplets.
+    "struct {",
+    "    uint16_t units[3];",
+    // Separate byte accesses keep the staged writes observable. The
+    // builder only ever borrows the ordinary UTF-16 array above.
+    `    volatile uint8_t digits[${scan.maximumTriplets}][2];`,
+    "} scan_span;",
   ];
 
   function expression(value: HirExpression): string {
@@ -180,27 +185,57 @@ export function emitPrivateUriScan(scan: PrivateUriScan): string {
           return;
         }
         const operation = sites.get(expr);
-        if (operation !== "appendKept" && operation !== "appendTriplet") break;
-        const width = operation === "appendKept" ? 1 : 3;
-        line("{");
-        for (const [index, unit] of expr.arguments.entries()) {
-          if (unit.kind === "spread") throw new Error("Unexpected spread.");
-          line(`    scan_span[${index}] = (uint16_t)${expression(unit)};`);
+        if (operation === "appendKept") {
+          const unit = expr.arguments[0]!;
+          if (unit.kind === "spread") break;
+          line(`scan_span.units[0] = (uint16_t)${expression(unit)};`);
+          line("OseoResult appended = oseo_internal_string_builder_append(");
+          line("    context, builder, scan_span.units, 1u);");
+          line("if (appended.status != OSEO_STATUS_NORMAL) return appended;");
+          return;
         }
-        line("    OseoResult appended = oseo_internal_string_builder_append(");
-        line(`        context, builder, scan_span, ${width}u);`);
-        line("    if (appended.status != OSEO_STATUS_NORMAL) return appended;");
-        line("}");
-        return;
+        if (operation === "appendTriplet") {
+          // The proof fixes the first argument to percent. Store the two
+          // ASCII digits, which fit in uint8_t without truncation.
+          for (const [index, unit] of expr.arguments.slice(1).entries()) {
+            if (unit.kind === "spread") throw new Error("Unexpected spread.");
+            line(`scan_span.digits[scan_count][${index}] =`);
+            line(`    (uint8_t)${expression(unit)};`);
+          }
+          line("++scan_count;");
+          return;
+        }
+        break;
       }
     }
     throw new Error("Unexpected statement in the proved URI scan.");
   }
 
   function body(value: HirStatement, indent: string): void {
+    const inner = indent + "    ";
+    const escape = value === scan.escapeBody;
     lines.push(indent + "{");
+    if (escape) lines.push(inner + "size_t scan_count = 0u;");
     for (const child of value.kind === "block" ? value.body : [value]) {
-      statement(child, indent + "    ");
+      statement(child, inner);
+    }
+    if (escape) {
+      // The proof admits only pure calculations before each staged triplet.
+      // Keep their appends ordered and stop at the first failed reservation.
+      lines.push(
+        inner + "for (size_t scan_octet = 0u;",
+        inner + "     scan_octet < scan_count; ++scan_octet) {",
+        inner + "    scan_span.units[0] = UINT16_C(37);",
+        inner + "    scan_span.units[1] = scan_span.digits[scan_octet][0];",
+        inner + "    scan_span.units[2] = scan_span.digits[scan_octet][1];",
+        inner + "    OseoResult appended =",
+        inner + "        oseo_internal_string_builder_append(",
+        inner + "            context, builder, scan_span.units, 3u);",
+        inner + "    if (appended.status != OSEO_STATUS_NORMAL) {",
+        inner + "        return appended;",
+        inner + "    }",
+        inner + "}",
+      );
     }
     lines.push(indent + "}");
   }

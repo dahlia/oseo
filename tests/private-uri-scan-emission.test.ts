@@ -216,20 +216,39 @@ test(
           ?.length,
         2,
       );
+      assert.match(
+        header.contents,
+        /struct \{\s+uint16_t units\[3\];\s+volatile uint8_t digits\[4\]\[2\]/u,
+      );
+      assert.match(
+        header.contents,
+        /scan_span\.units\[0\] = [^;]+;\s+OseoResult appended/u,
+      );
       assert.equal(
-        header.contents.match(/uint16_t scan_span\[3\];/gu)?.length,
+        header.contents.match(/builder, scan_span\.units, 1u\)/gu)?.length,
         1,
       );
+      assert.match(header.contents, /else\s*\{\s*size_t scan_count = 0u;/u);
+      for (const digit of [0, 1]) {
+        const assignment = new RegExp(
+          `scan_span\\.digits\\[scan_count\\]\\[${digit}\\] =\\s*\\(uint8_t\\)`,
+          "gu",
+        );
+        assert.equal(header.contents.match(assignment)?.length, 10);
+      }
+      assert.equal(header.contents.match(/\+\+scan_count;/gu)?.length, 10);
+      assert.match(header.contents, /scan_octet < scan_count/u);
+      assert.match(header.contents, /scan_span\.units\[0\] = UINT16_C\(37\);/u);
+      for (const digit of [0, 1]) {
+        const digitAccess = `scan_span.digits[scan_octet][${digit}]`;
+        const unitAccess = `scan_span.units[${digit + 1}]`;
+        assert.ok(header.contents.includes(`${unitAccess} = ${digitAccess};`));
+      }
       assert.equal(
-        header.contents.match(/builder, scan_span, 1u\)/gu)?.length,
+        header.contents.match(/builder, scan_span\.units, 3u\)/gu)?.length,
         1,
       );
-      assert.equal(
-        header.contents.match(/builder, scan_span, 3u\)/gu)?.length,
-        10,
-      );
-      assert.equal(header.contents.match(/scan_span\[2\] =/gu)?.length, 10);
-      assert.equal(header.contents.match(/return appended;/gu)?.length, 11);
+      assert.equal(header.contents.match(/return appended;/gu)?.length, 2);
       assert.equal(header.contents.match(/return uri_error\(/gu)?.length, 3);
       assert.match(header.contents, /return normal\(oseo_undefined\(\)\);\n$/u);
       assert.doesNotMatch(

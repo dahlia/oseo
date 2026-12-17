@@ -24,7 +24,13 @@ import { cRuntimeProvider } from "../src/index.ts";
 test("provides the reviewed C runtime inputs", () => {
   const runtime = cRuntimeProvider.getRuntimeInput();
   assert.equal(runtime.abiVersion, "m5-160");
-  assert.equal(runtime.assets.length, 51);
+  assert.equal(runtime.assets.length, 52);
+  assert.ok(
+    runtime.assets.some(
+      (asset) =>
+        asset.kind === "header" && asset.name === "runtime_private_string.h",
+    ),
+  );
   assert.ok(
     runtime.assets.some((asset) =>
       asset.url.pathname.endsWith("/runtime_realm.c"),

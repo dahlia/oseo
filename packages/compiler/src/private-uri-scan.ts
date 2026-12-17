@@ -60,6 +60,10 @@ export interface PrivateUriScan {
   readonly function: HirFunction;
   readonly length: HirExpression;
   readonly maximumStringLength: number;
+  /** The output arm whose pure scalar operations stage percent escapes. */
+  readonly escapeBody: HirStatement;
+  /** The proved maximum number of staged triplets on any escape path. */
+  readonly maximumTriplets: number;
   readonly booleanLocals: readonly number[];
   readonly sites: readonly {
     readonly operation: Operation;
@@ -658,9 +662,10 @@ function proveBody(
     append,
     "Only the current code unit may be appended at the kept site.",
   );
-  const escaped = triplets(proof, block(output.alternate), state);
+  const escapeBody = output.alternate;
+  const escaped = triplets(proof, block(escapeBody), state);
   requireProof(
-    escaped.min >= 1,
+    escapeBody != null && escaped.min >= 1,
     output,
     "Every escape path must append an octet.",
   );
@@ -669,6 +674,8 @@ function proveBody(
     function: fn,
     length: length.initializer,
     maximumStringLength: stringLimit,
+    escapeBody,
+    maximumTriplets: escaped.max,
     booleanLocals,
     sites: proof.sites,
   };

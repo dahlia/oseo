@@ -152,6 +152,21 @@ arithmetic uses the proved nonnegative signed 32-bit domain. The
 generated assertion checks the C String cap against the proof bound, and
 the fixed spans hold one or three unsigned 16-bit code units.
 
+The generated escape arm stages each triplet's two uppercase ASCII
+digits. The proof bounds the number of rows and admits only pure
+calculations during staging. The append loop restores the percent
+prefix and submits one three-unit span per row in source order. A
+failed append returns its completion before the next append.
+
+The paired Linux x86-64 tests preserved the first failed reservation
+in 52 allocation-failure observations. The 120 seeded cases matched
+under both specialization policies and collection modes. Across the
+78 paired dispatches in each checked GCC and optimized Zig build,
+the observed stack-pointer movement fell in both collection modes.
+The AArch64 Linux musl and arm64 Mach-O cross-links provide static
+coverage. The C scan remains the default while native macOS comparison
+and the frozen cost measurements are pending.
+
 The private entry charges its actual frame. A direct synchronous adapter call
 creates no virtual JavaScript activation, so it can succeed at a call-depth
 limit where ordinary wrapper dispatch reports `OSEO2001`. Exhausting the

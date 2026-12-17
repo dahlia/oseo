@@ -161,10 +161,22 @@ test("keeps the internal header out of the generated-code boundary", () => {
     "oseo_runtime.h",
   ]);
   for (const source of sources) {
-    const expected =
-      source.name === "runtime_string.c"
-        ? ["runtime_internal.h", "runtime_unicode_tables.h"]
-        : ["runtime_internal.h"];
+    const expected = ["runtime_internal.h"];
+    if (source.name === "runtime_string.c") {
+      expected.push("runtime_unicode_tables.h");
+    }
+    if (source.name === "runtime_uri.c") {
+      expected.push("runtime_uri_scan.generated.h");
+      assert.ok(
+        source.source.includes(
+          [
+            "#ifdef OSEO_PRIVATE_URI_SCAN",
+            '#include "runtime_uri_scan.generated.h"',
+            "#else",
+          ].join("\n"),
+        ),
+      );
+    }
     assert.deepEqual(
       quotedIncludes(source.source),
       expected,

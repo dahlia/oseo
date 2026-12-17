@@ -220,18 +220,12 @@ export async function runNativeScenario0(
     // the specified 34447360 to 34448384. The component pins contraction
     // off, so no target may emit a fused multiply-add for it.
     {
-      const dateSource = cRuntimeProvider
-        .getRuntimeInput()
-        .assets.find((asset) => asset.name === "runtime_date.c");
+      const { assets } = cRuntimeProvider.getRuntimeInput();
+      const dateSource = assets.find(
+        (asset) => asset.name === "runtime_date.c",
+      );
       assert(dateSource != null, "Date runtime component");
-      const internalHeader = cRuntimeProvider
-        .getRuntimeInput()
-        .assets.find((asset) => asset.name === "runtime_internal.h");
-      assert(internalHeader != null, "internal runtime header");
-      const publicHeader = cRuntimeProvider
-        .getRuntimeInput()
-        .assets.find((asset) => asset.name === "oseo_runtime.h");
-      assert(publicHeader != null, "public runtime header");
+      const runtimeHeaders = assets.filter((asset) => asset.kind === "header");
       for (const [target, zigTarget] of [
         ["linux-x86_64-gnu", "x86_64-linux-gnu"],
         ["macos-aarch64", "aarch64-macos"],
@@ -239,7 +233,7 @@ export async function runNativeScenario0(
       ] as const) {
         const directory = await host.makeTemporaryDirectory("oseo-date-fp-");
         try {
-          for (const asset of [publicHeader, internalHeader, dateSource]) {
+          for (const asset of [...runtimeHeaders, dateSource]) {
             await host.writeTextFile(
               `${directory}/${asset.name}`,
               await host.readTextFile(asset.url),
