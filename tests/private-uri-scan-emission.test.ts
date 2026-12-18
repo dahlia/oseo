@@ -21,7 +21,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { cBackend } from "../packages/backend-c/src/index.ts";
 import {
   prepareNativeRuntime,
   runNativeUnits,
@@ -40,7 +41,10 @@ import {
   registerPrivateUriScanInput,
   sha256Hex,
 } from "../packages/cli/src/private-runtime.ts";
-import { targetForExecutionHost } from "../packages/compiler/src/index.ts";
+import {
+  compileSource,
+  targetForExecutionHost,
+} from "../packages/compiler/src/index.ts";
 import type {
   CompilerHost,
   ProcessRequest,
@@ -52,6 +56,7 @@ import {
   createNodeHost,
   normalizeExecutionHost,
 } from "../packages/host/src/index.ts";
+import { babelFrontend } from "../packages/parser-babel/src/index.ts";
 import { cRuntimeProvider } from "../packages/runtime-c/src/index.ts";
 import { runNativeCli } from "./native-cli.ts";
 import {
@@ -68,6 +73,11 @@ const fixture = new URL(
   "fixtures/private-uri-scan/encode.ts.txt",
   import.meta.url,
 );
+const baseline = (name: string) =>
+  readFile(
+    new URL(`fixtures/uri-encode-baseline/${name}`, import.meta.url),
+    "utf8",
+  );
 
 async function headerDigest(assets: readonly RuntimeAsset[]) {
   const headers = await Promise.all(
@@ -80,8 +90,12 @@ async function headerDigest(assets: readonly RuntimeAsset[]) {
   return privateUriScanHeaderDigest(headers);
 }
 
-async function compose(directory: URL, source: string, small = false) {
-  const original = cRuntimeProvider.getRuntimeInput();
+async function compose(
+  directory: URL,
+  source: string,
+  small = false,
+  original = cRuntimeProvider.getRuntimeInput(),
+) {
   const url = new URL("encode.ts", directory);
   const consumer = original.assets.find(
     (a) => a.name === privateUriScanConsumer,
@@ -367,6 +381,248 @@ async function emitUser(
   assert.equal(emitted.exitStatus, 0, emitted.stderr);
   return emitted.stdout;
 }
+
+test(
+  "URI native qualification compares public behavior and limits",
+  { skip },
+  async (t) => {
+    assert.ok(nativeTarget);
+    const target = nativeTarget;
+    await withWorkspace(async (directory, host) => {
+      const pair = await compose(directory, await readFile(fixture, "utf8"));
+      const compare = await nativeComparison(
+        host,
+        target,
+        pair,
+        t.diagnostic.bind(t),
+      );
+      const path = new URL("behavior.js", directory);
+      const behavior = await baseline("behavior.js");
+      await writeFile(path, behavior);
+      const [node, deno] = await Promise.all([
+        host.run({
+          command: "node",
+          args: [fileURLToPath(path)],
+          cwd: process.cwd(),
+        }),
+        host.run({
+          command: "deno",
+          args: ["run", "--quiet", fileURLToPath(path)],
+          cwd: process.cwd(),
+        }),
+      ]);
+      assert.equal(node.exitStatus, 0, node.stderr);
+      assert.equal(deno.exitStatus, 0, deno.stderr);
+      assert.equal(node.stdout, deno.stdout);
+      for (const specialization of ["enabled", "disabled"] as const) {
+        const source = compileFixture(behavior, "behavior.js", {
+          specialization,
+        });
+        // eslint-disable-next-line no-await-in-loop -- Serial builds.
+        await compare(
+          `behavior (${specialization})`,
+          source,
+          (stdout, stderr) => {
+            assert.equal(stdout, node.stdout);
+            assert.equal(stderr, "");
+          },
+        );
+      }
+
+      const [driver, hook] = await Promise.all([
+        baseline("resource.c"),
+        baseline("hook.js"),
+      ]);
+      await compare(
+        "resource limits",
+        driver + "\n" + compileFixture(hook, "hook.js"),
+        (stdout, stderr) => {
+          assert.match(
+            stdout,
+            /^primitive smoke and combined limits passed$/mu,
+          );
+          assert.match(stdout, /^hook charge [1-9]\d*$/mu);
+          assert.equal(
+            stderr,
+            "hook.js:11:18: error[OSEO2001]: " +
+              "Maximum active native frame budget exceeded.\n" +
+              "hook.js:6:23: error[OSEO2001]: Maximum call depth exceeded.\n" +
+              "hook.js:11:18: error[OSEO2001]: Maximum call depth exceeded.\n" +
+              "hook.js:11:18: error[OSEO2001]: Maximum call depth exceeded.\n",
+          );
+        },
+      );
+    });
+  },
+);
+
+function compileFixture(
+  source: string,
+  sourceId: string,
+  options?: Parameters<typeof compileSource>[2],
+): string {
+  const compiled = compileSource(babelFrontend, { source, sourceId }, options);
+  assert.deepEqual(compiled.diagnostics, [], sourceId);
+  assert.ok(compiled.mir);
+  return cBackend.emit(compiled.mir).source;
+}
+
+async function nativeComparison(
+  host: CompilerHost,
+  target: NonNullable<typeof nativeTarget>,
+  pair: Awaited<ReturnType<typeof compose>>,
+  diagnostic: (message: string) => void,
+) {
+  const [control, selected] = await Promise.all([
+    prepareNativeRuntime(host, nativeToolchain, target, pair.control),
+    prepareNativeRuntime(host, nativeToolchain, target, pair.runtime),
+  ]);
+  assert.equal(
+    control.assets.some((asset) => asset.generated != null),
+    false,
+  );
+  const header = include(selected);
+  assert.notEqual(selected.archiveKey, control.archiveKey);
+  const compilerHost = process.versions.deno ? "Deno" : "Node.js";
+  diagnostic(`${compilerHost} / ${target.name} / ${nativeBuildConfiguration}`);
+  diagnostic(`C assets ${control.assetDigest}`);
+  diagnostic(`selected assets ${selected.assetDigest}`);
+  diagnostic(`generated header ${header.generated?.digest}`);
+  return async (
+    label: string,
+    source: string,
+    verify: (stdout: string, stderr: string) => void,
+  ) => {
+    for (const forced of [false, true]) {
+      const run = (
+        runtime: RuntimeInputProvider,
+        prepared: PreparedNativeRuntime,
+      ) =>
+        runNativeUnits(
+          {
+            sources: [{ source, sourceName: "program.c" }],
+            prebuiltObjectPaths: [],
+          },
+          label,
+          host,
+          nativeToolchain,
+          "enabled",
+          prepared,
+          nativeBuildConfiguration,
+          {
+            environment: {
+              variables: forced ? { OSEO_GC_EVERY_SAFEPOINT: "1" } : {},
+            },
+          },
+          runtime,
+        );
+      // eslint-disable-next-line no-await-in-loop -- Serial builds.
+      const base = await run(pair.control, control);
+      // eslint-disable-next-line no-await-in-loop -- Serial builds.
+      const candidate = await run(pair.runtime, selected);
+      assert.equal(base.exitStatus, 0, `${label} C: ${base.stderr}`);
+      assert.equal(
+        candidate.exitStatus,
+        0,
+        `${label} selected: ${candidate.stderr}`,
+      );
+      assert.equal(base.executed, true);
+      assert.equal(candidate.executed, true);
+      assert.equal(candidate.stdout, base.stdout, label);
+      assert.equal(candidate.stderr, base.stderr, label);
+      verify(base.stdout, base.stderr);
+      diagnostic(
+        `${label}: matched with ${forced ? "forced" : "ordinary"} collection`,
+      );
+    }
+  };
+}
+
+test(
+  "URI native qualification stops at the first failed append",
+  { skip },
+  async (t) => {
+    assert.ok(nativeTarget);
+    const target = nativeTarget;
+    await withWorkspace(async (directory, host) => {
+      const original = cRuntimeProvider.getRuntimeInput();
+      const asset = original.assets.find(
+        (entry) => entry.name === "runtime_string.c",
+      );
+      assert.equal(asset?.kind, "source");
+      const before =
+        "    if (length == 0u) return normal(oseo_undefined());\n" +
+        "    OseoResult result = " +
+        "string_builder_reserve(context, builder, length);\n";
+      const release =
+        "void oseo_internal_string_builder_release" +
+        "(OseoStringBuilder *builder) {\n";
+      const code = await readFile(asset.url, "utf8");
+      for (const needle of [before, release])
+        assert.equal(code.split(needle).length, 2);
+      const url = new URL(asset.name, directory);
+      await writeFile(
+        url,
+        code
+          .replace(
+            before,
+            "    extern void uri_test_before_append(" +
+              "OseoContext *, const OseoStringBuilder *, size_t);\n" +
+              "    extern void uri_test_after_reserve(OseoResult);\n" +
+              "    uri_test_before_append(context, builder, length);\n" +
+              before +
+              "    uri_test_after_reserve(result);\n",
+          )
+          .replace(
+            release,
+            release +
+              "    extern void uri_test_release(const OseoStringBuilder *);\n" +
+              "    uri_test_release(builder);\n",
+          ),
+      );
+      const scan = await readFile(fixture, "utf8");
+      const pair = await compose(directory, scan, true, {
+        ...original,
+        assets: original.assets.map((entry) =>
+          entry === asset ? { name: asset.name, kind: asset.kind, url } : entry,
+        ),
+      });
+      const compare = await nativeComparison(
+        host,
+        target,
+        pair,
+        t.diagnostic.bind(t),
+      );
+      const driver = await readFile(
+        new URL("fixtures/private-uri-scan/failed-append.c", import.meta.url),
+        "utf8",
+      );
+      const [realm, errors] = await Promise.all([
+        baseline("realm.js"),
+        baseline("errors.js"),
+      ]);
+      const source = compileFixture(`${realm}\n${errors}`, "uri-errors.js", {
+        test262Host: true,
+      });
+      await compare(
+        "capped errors and append failures",
+        `${driver}\n${source}`,
+        (stdout, stderr) => {
+          assert.equal(stderr, "");
+          assert.equal(
+            stdout,
+            "append 253 failed at length 254 " +
+              "and released once (both encoders)\n" +
+              "append 15 failed at length 14 " +
+              "and released once (both encoders)\n" +
+              "foreign URIError true true\nforeign TypeError true true\n" +
+              "identity true true\nprivate cap 256 passed\n",
+          );
+        },
+      );
+    });
+  },
+);
 
 test(
   "private URI archives isolate the selected scan and String cap",

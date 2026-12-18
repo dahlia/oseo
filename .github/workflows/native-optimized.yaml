@@ -19,10 +19,16 @@ name: optimized native semantics
 on:
   schedule:
     - cron: "23 3 * * 0"
+  push:
+    branches: [verify/uri-triplet-macos-228621d0]
   workflow_dispatch:
     inputs:
       mac_discovery:
         description: Read-only Mac preparation diagnostics
+        type: boolean
+        default: false
+      uri_qualification:
+        description: Compare the staged URI scan and C on hosted macOS ARM64
         type: boolean
         default: false
 
@@ -41,8 +47,9 @@ concurrency:
 jobs:
   test262:
     if: >-
-      github.event_name != 'workflow_dispatch' ||
-      !inputs.mac_discovery
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' &&
+      !inputs.mac_discovery && !inputs.uri_qualification)
     name: optimized test262 (${{ matrix.os }}, ${{ matrix.shard }}/12)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -71,8 +78,9 @@ jobs:
 
   properties:
     if: >-
-      github.event_name != 'workflow_dispatch' ||
-      !inputs.mac_discovery
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' &&
+      !inputs.mac_discovery && !inputs.uri_qualification)
     name: optimized properties (${{ matrix.os }}, ${{ matrix.shard }}/7)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -105,8 +113,9 @@ jobs:
 
   dedicated-properties:
     if: >-
-      github.event_name != 'workflow_dispatch' ||
-      !inputs.mac_discovery
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' &&
+      !inputs.mac_discovery && !inputs.uri_qualification)
     name: optimized property (${{ matrix.os }}, ${{ matrix.file }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -139,10 +148,77 @@ jobs:
           path: ${{ runner.temp }}/oseo-*
           if-no-files-found: warn
 
+  uri-qualification:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.uri_qualification)
+    name: URI qualification (macOS ARM64, ${{ matrix.config }})
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [checked, optimized]
+    env:
+      OSEO_NATIVE_BUILD_CONFIG: ${{ matrix.config }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify revision and native runner
+        shell: bash
+        run: |
+          candidate=228621d051550239e26d06647369465b5d78fc7a
+          test "$(git rev-parse HEAD^)" = "$candidate"
+          git diff --exit-code "$candidate" -- . \
+            ':(exclude).github/workflows/main.yaml' \
+            ':(exclude).github/workflows/native-optimized.yaml' \
+            ':(exclude)tests/private-uri-scan-emission.test.ts' \
+            ':(exclude)tests/fixtures/private-uri-scan/failed-append.c' \
+            ':(exclude)tests/perf-mac-discovery.test.ts' \
+            ':(exclude)tools/main-workflow.template.yaml'
+          printf 'Candidate %s, qualification harness %s\n' \
+            "$candidate" "$(git rev-parse HEAD)"
+          test "$(uname -sm)" = 'Darwin arm64'
+          sw_vers
+      - uses: ./.github/actions/setup-mise
+        with:
+          install_args: node deno zig pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build compiler packages
+        run: |
+          node_host=$(node -p 'process.platform + "/" + process.arch')
+          deno_host=$(deno eval \
+            'console.log(Deno.build.os + "/" + Deno.build.arch)')
+          test "$node_host" = darwin/arm64
+          test "$deno_host" = darwin/aarch64
+          node --version
+          deno --version
+          zig version
+          pnpm exec tsdown
+      - name: Node.js compiler host
+        id: node-host
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: >-
+          node --test --test-name-pattern 'URI native qualification'
+          tests/private-uri-scan-emission.test.ts
+      - name: Deno compiler host
+        if: >-
+          !cancelled() &&
+          (steps.node-host.outcome == 'success' ||
+          steps.node-host.outcome == 'failure')
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: >-
+          deno test -A --filter 'URI native qualification'
+          tests/private-uri-scan-emission.test.ts
+
   mac-discovery-1:
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      inputs.mac_discovery
+      inputs.mac_discovery && !inputs.uri_qualification
     name: Mac preparation discovery 1
     runs-on: [self-hosted, macOS, ARM64, oseo-mac-1]
     timeout-minutes: 10
@@ -177,7 +253,7 @@ jobs:
   mac-discovery-2:
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      inputs.mac_discovery
+      inputs.mac_discovery && !inputs.uri_qualification
     name: Mac preparation discovery 2
     runs-on: [self-hosted, macOS, ARM64, oseo-mac-2]
     timeout-minutes: 10

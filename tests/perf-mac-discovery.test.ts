@@ -889,11 +889,13 @@ test("workflow preserves defaults and bounds diagnostics", async () => {
   );
   assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), [
     "mac_discovery",
+    "uri_qualification",
   ]);
   assert.deepEqual(Object.keys(workflow.jobs), [
     "test262",
     "properties",
     "dedicated-properties",
+    "uri-qualification",
     "mac-discovery-1",
     "mac-discovery-2",
   ]);
@@ -904,7 +906,9 @@ test("workflow preserves defaults and bounds diagnostics", async () => {
     const job = workflow.jobs[name];
     assert.equal(
       job.if,
-      "github.event_name != 'workflow_dispatch' || !inputs.mac_discovery",
+      "github.event_name == 'schedule' || " +
+        "(github.event_name == 'workflow_dispatch' && " +
+        "!inputs.mac_discovery && !inputs.uri_qualification)",
     );
     assert.equal(job["timeout-minutes"], 90);
     assert.deepEqual(job.strategy.matrix.os, ["ubuntu-latest", "macos-15"]);
@@ -923,7 +927,8 @@ test("workflow preserves defaults and bounds diagnostics", async () => {
     const job = workflow.jobs[`mac-discovery-${n}`];
     assert.equal(
       job.if,
-      "github.event_name == 'workflow_dispatch' && inputs.mac_discovery",
+      "github.event_name == 'workflow_dispatch' && inputs.mac_discovery && " +
+        "!inputs.uri_qualification",
     );
     assert.deepEqual(job["runs-on"], [
       "self-hosted",
@@ -952,4 +957,28 @@ test("workflow preserves defaults and bounds diagnostics", async () => {
     assert(!JSON.stringify(job).includes("continue-on-error"));
     assert(!job.steps[4].with.path.includes("private"));
   }
+  const verificationRef = "verify/uri-triplet-macos-228621d0";
+  const main = parse(
+    await readFile(
+      new URL("../.github/workflows/main.yaml", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(workflow.on.push.branches, [verificationRef]);
+  assert.deepEqual(main.on.push["branches-ignore"], [verificationRef]);
+  assert.equal(
+    workflow.on.workflow_dispatch.inputs.uri_qualification.default,
+    false,
+  );
+  const qualification = workflow.jobs["uri-qualification"];
+  assert.equal(
+    qualification.if,
+    "github.event_name == 'push' || " +
+      "(github.event_name == 'workflow_dispatch' && inputs.uri_qualification)",
+  );
+  assert.equal(qualification["runs-on"], "macos-15");
+  assert.deepEqual(qualification.strategy.matrix.config, [
+    "checked",
+    "optimized",
+  ]);
 });

@@ -20,6 +20,7 @@ name: main
 on:
   pull_request:
   push:
+    branches-ignore: [verify/uri-triplet-macos-228621d0]
     # The generator keeps only artifact jobs on release-rehearsal pushes.
   workflow_dispatch:
     inputs:
