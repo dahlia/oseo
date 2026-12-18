@@ -296,7 +296,8 @@ the URI dispatcher. The checked GCC sanitizer build used 240 more bytes of
 stack at a compiled conversion callback. A later shared-span build passed
 that callback and used 80 more bytes in seven paired dispatches. The staged
 triplet successor reduced stack-pointer movement in all measured Linux
-dispatches in both configurations. The C scan remains the default while
-native macOS comparison and frozen cost measurements are pending. The
+dispatches in both configurations. Its focused native macOS comparison
+passed with Node.js and Deno in checked and optimized builds. The C scan
+remains the default while the frozen cost measurements are pending. The
 [registered scan decision](./docs/evidence/uri-encode-c-baseline/registered-scan.md)
 records the attempts and the evidence still needed.

@@ -116,11 +116,26 @@ evidence. The Linux full suite passed for the candidate implementation.
 The final commit also passes the focused Node.js and Deno regression
 for the second-triplet failure.
 
+The macOS AArch64 jobs verified the same candidate tree with qualification
+harness `8e1e0a6966a173d83d203bd4c6452fa616399827`. Node.js and Deno both
+passed the paired public behavior and resource-limit tests and the
+first failed append test in checked and optimized Zig builds. The
+runner verified native AArch64 execution before running either host.
+[GitHub Actions run 50312379232]
+records all four results.
+
+The untimed Linux builds reused the original archives and opened each
+warm archive without changing its identity. The candidate executables
+were 1,272 to 1,288 bytes smaller than C across the four frozen inputs.
+One execution per input and implementation produced the expected
+checksum under a 4 GiB cgroup ceiling. The largest observed cgroup
+peak was 459,661,312 bytes. The preflight collected no timing samples.
+
 Ten of the twenty boundary operations move, four to generated code.
 Ten stay in handwritten C, and the scan adds four handwritten
 operations for registration, routing, and cache identity. This counts
-14 handwritten operations after the change. The native macOS
-comparison and the frozen cost measurements are the remaining
-adoption requirements. Keep the C implementation while these
-requirements are open. Compare both selections natively on
-`macos-aarch64` before taking samples with the existing protocol.
+14 handwritten operations after the change. The C implementation remains
+the default pending the frozen call and build time measurements in an
+exclusive Linux window.
+
+[GitHub Actions run 50312379232]: https://github.com/dahlia/oseo/actions/runs/50312379232
