@@ -300,7 +300,8 @@ test("private String cap separates prepared C archives", { skip }, async () => {
   assert.ok(nativeTarget != null);
   const path = await host.makeTemporaryDirectory("oseo-uri-cap-");
   try {
-    const runtime = await shortStringRuntime(pathToFileURL(`${path}/`));
+    const directory = pathToFileURL(`${path}/`);
+    const runtime = await shortStringRuntime(directory);
     const ordinary = await prepareNativeRuntime(
       host,
       nativeToolchain,
@@ -332,8 +333,24 @@ test("private String cap separates prepared C archives", { skip }, async () => {
     assert.notEqual(ordinary.assetDigest, capped.assetDigest);
     assert.notEqual(ordinary.archiveKey, capped.archiveKey);
 
+    const entry = new URL("prepared-cap.js", directory);
+    const realm = await readFile(fixture("realm.js"), "utf8");
+    await writeFile(
+      entry,
+      `${realm}
+const capPrefix = "A".repeat(253);
+console.log(encodeURI(capPrefix + " ").length);
+try {
+  encodeURI(capPrefix + "A ");
+  throw new Error("Encode used the ordinary String limit");
+} catch (error) {
+  if (!(error instanceof RangeError)) throw error;
+  console.log(error.name);
+}
+`,
+    );
     const request = {
-      args: ["run", "--test262-host", fixture("realm.js")],
+      args: ["run", "--test262-host", fileURLToPath(entry)],
       // Process startup imports environment strings under the private cap.
       execution: { environment: { variables: {} } },
       version: "0.2.0",
@@ -362,7 +379,7 @@ test("private String cap separates prepared C archives", { skip }, async () => {
     });
     assert.equal(boot.exitStatus, 0, boot.stderr);
     assert.equal(boot.stderr, "");
-    assert.equal(boot.stdout, realmOutput);
+    assert.equal(boot.stdout, realmOutput + "256\nRangeError\n");
   } finally {
     await host.remove(path);
   }
