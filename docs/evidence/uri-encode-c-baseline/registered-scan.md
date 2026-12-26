@@ -134,8 +134,30 @@ peak was 459,661,312 bytes. The preflight collected no timing samples.
 Ten of the twenty boundary operations move, four to generated code.
 Ten stay in handwritten C, and the scan adds four handwritten
 operations for registration, routing, and cache identity. This counts
-14 handwritten operations after the change. The C implementation remains
-the default pending the frozen call and build time measurements in an
-exclusive Linux window.
+14 handwritten operations after the change.
+
+On December 26, 2026, the complete pair ran on one Linux EC2 `c7i.2xlarge`
+with an Intel Xeon Platinum 8488C. Native executions used CPU 2 and kept
+its sibling, CPU 6, free of competing tests and builds. Both sides used
+optimized builds, Node.js 24.22.3 and Zig 0.17.1. All 84 phases completed.
+The warm build opened its unchanged archive in each of the six pairs.
+The [raw samples](./paired-ec2.json.txt) record the archive and executable
+identities, the measured medians, and the candidate/C ratios.
+
+| Metric                        | Candidate/C | Limit |
+| ----------------------------- | ----------: | ----: |
+| Primitive call                |       0.998 |  1.10 |
+| Coercion call                 |       0.998 |  1.10 |
+| Long call                     |       0.969 |  1.10 |
+| Error call                    |       0.998 |  1.10 |
+| Cold build                    |       0.976 |  1.15 |
+| Warm build                    |       0.970 |  1.10 |
+| Largest executable size ratio |    0.999714 |  1.01 |
+
+The largest median absolute deviation divided by the median was 0.39% for
+calls and 3.04% for builds. Both are below the protocol limits. Keep these
+cost observations tied to this environment. The candidate qualifies for
+integration. Verify the shipped selection, distribution, and revert before
+switching the default.
 
 [GitHub Actions run 50312379232]: https://github.com/dahlia/oseo/actions/runs/50312379232

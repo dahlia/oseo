@@ -1,0 +1,295 @@
+{
+  "revision": "228621d051550239e26d06647369465b5d78fc7a",
+  "protocol_revision": "a5e53232",
+  "measured_on": "2026-12-26",
+  "target": "linux-x86_64-gnu",
+  "instance_type": "c7i.2xlarge",
+  "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+  "kernel": "7.3.11-300.fc45.x86_64",
+  "measurement_cpu": 2,
+  "cpu_thread_siblings": [
+    2,
+    6
+  ],
+  "node": "v24.22.3",
+  "zig": "0.17.1",
+  "receipts_sha256": "d08b88d33f97c23d9912eb83d7032a7b39cd62f7f28d8096fbd0dde0dd45378e",
+  "unit": "nanoseconds",
+  "measurements": {
+    "c": {
+      "cold": [
+        20687241059,
+        17538824684,
+        17408808956
+      ],
+      "warm": [
+        801945140,
+        902970136,
+        912492189
+      ],
+      "bytes": {
+        "primitive": 4443480,
+        "coercion": 4450032,
+        "long": 4441024,
+        "error": 4441168
+      },
+      "calls": {
+        "primitive": [
+          1180103716,
+          1182350213,
+          1181412733,
+          1186514191,
+          1185694756,
+          1182120565,
+          1181637806
+        ],
+        "coercion": [
+          1635421993,
+          1640220898,
+          1641735122,
+          1648199740,
+          1643421247,
+          1636528749,
+          1638549063
+        ],
+        "long": [
+          786879923,
+          784905811,
+          783121977,
+          796290528,
+          784383220,
+          782968367,
+          783059628
+        ],
+        "error": [
+          1104085738,
+          1106559358,
+          1109380027,
+          1107370220,
+          1105619904,
+          1111591356,
+          1107485833
+        ]
+      },
+      "archives": [
+        {
+          "open_events": 1,
+          "name": "liboseo-runtime-33d0fb45728d441870774ab9751ffd6512147b6073f1e0bd772243ab5aae8fb1.a",
+          "bytes": 7982578,
+          "sha256": "05f6dfa1c9082f2b59a6a87c9651c78b7711493d2fabd0ac5b38c2e548e5e506"
+        },
+        {
+          "open_events": 1,
+          "name": "liboseo-runtime-5526de6ff2430e85a98c42a3f1b8f4916cb377d629d8f6d7773a253f63722483.a",
+          "bytes": 7982578,
+          "sha256": "05f6dfa1c9082f2b59a6a87c9651c78b7711493d2fabd0ac5b38c2e548e5e506"
+        },
+        {
+          "open_events": 1,
+          "name": "liboseo-runtime-d41cae3b64e325254b16f7b29fe239befd7abfed6df732dfed26b05189c6cf72.a",
+          "bytes": 7982578,
+          "sha256": "05f6dfa1c9082f2b59a6a87c9651c78b7711493d2fabd0ac5b38c2e548e5e506"
+        }
+      ],
+      "executables": {
+        "primitive": "84b5e102600394635c5c743da34c38e469401a13797cd7fc64930cd7ec441d26",
+        "coercion": "5c593d2011c8d28917db2bb3517df218a882212714b4cb38771f0f476b81dda1",
+        "long": "9422a003d3d3e53ca2a57f51add8ba3b97a7ed3be51353b7806e6910f186d556",
+        "error": "46c1177d7d55fc1fba6631c1daf433d36a12f05bbd1410972fab1b98998e1fc0"
+      }
+    },
+    "candidate": {
+      "cold": [
+        20122822085,
+        17072977364,
+        17115457081
+      ],
+      "warm": [
+        905697201,
+        875848994,
+        849275901
+      ],
+      "bytes": {
+        "primitive": 4442200,
+        "coercion": 4448752,
+        "long": 4439744,
+        "error": 4439896
+      },
+      "calls": {
+        "primitive": [
+          1175526134,
+          1177629661,
+          1183087399,
+          1179551025,
+          1180193157,
+          1179555345,
+          1182383453
+        ],
+        "coercion": [
+          1637467840,
+          1635198798,
+          1631262842,
+          1637545143,
+          1637752792,
+          1635331136,
+          1640615079
+        ],
+        "long": [
+          753779832,
+          757169078,
+          754179225,
+          760124941,
+          773020059,
+          760422102,
+          762391173
+        ],
+        "error": [
+          1102074240,
+          1104715074,
+          1099301111,
+          1105009654,
+          1098031143,
+          1110433300,
+          1106076919
+        ]
+      },
+      "archives": [
+        {
+          "open_events": 1,
+          "name": "liboseo-runtime-private-uri-scan-92e510287d483b9b021a36e129ea87d87dd9ba1cde3fe994cd77473093d369e1.a",
+          "bytes": 7980474,
+          "sha256": "4d4ef18ce32576a689e8c1a0cfdd886c942add99499672163558ba335db06182"
+        },
+        {
+          "open_events": 1,
+          "name": "liboseo-runtime-private-uri-scan-498754135029343ffb9f514df088f4ec47a1842468ac92f62e18d14f196cf4af.a",
+          "bytes": 7980474,
+          "sha256": "4d4ef18ce32576a689e8c1a0cfdd886c942add99499672163558ba335db06182"
+        },
+        {
+          "open_events": 1,
+          "name": "liboseo-runtime-private-uri-scan-b14a055226fbadb75dce98af4a1f52389cb6915fabd5433703f615a3a0326487.a",
+          "bytes": 7980474,
+          "sha256": "4d4ef18ce32576a689e8c1a0cfdd886c942add99499672163558ba335db06182"
+        }
+      ],
+      "executables": {
+        "primitive": "720d7ce391ff3ad5bd97870c07d9562f0a42d902c2da08d327477e800b8a035d",
+        "coercion": "a9e5a976236089d6d8f4bb85890b4168e31ececb3bc4a585b7ae1a417df8630d",
+        "long": "895dd684adf11f9c2ccc081f5e48ced50782501d16eb8e01edc9ef44bfd2640d",
+        "error": "ccf0ef118228ca19a7d6f425a285cce4a192dde0222477919f025387b786cdeb"
+      }
+    }
+  },
+  "comparison": {
+    "metrics": {
+      "cold": {
+        "medians_ns": [
+          17538824684,
+          17115457081
+        ],
+        "mad_over_median": [
+          0.0074130239820806455,
+          0.002481950484813932
+        ],
+        "ratio": 0.975861118938818,
+        "passes": true
+      },
+      "warm": {
+        "medians_ns": [
+          902970136,
+          875848994
+        ],
+        "mad_over_median": [
+          0.010545257944167491,
+          0.030339811065650434
+        ],
+        "ratio": 0.9699645194024445,
+        "passes": true
+      },
+      "primitive": {
+        "medians_ns": [
+          1182120565,
+          1179555345
+        ],
+        "mad_over_median": [
+          0.0005987815633678617,
+          0.0016325507812437576
+        ],
+        "median_ns_per_call": [
+          1182.1193828806172,
+          1179.5541654458345
+        ],
+        "ratio": 0.9978299844567885,
+        "passes": true
+      },
+      "coercion": {
+        "medians_ns": [
+          1640220898,
+          1637467840
+        ],
+        "mad_over_median": [
+          0.0019511695064380287,
+          0.0013048830320844652
+        ],
+        "median_ns_per_call": [
+          1640.2192577807423,
+          1637.4662025337975
+        ],
+        "ratio": 0.9983215321769422,
+        "passes": true
+      },
+      "long": {
+        "medians_ns": [
+          784383220,
+          760124941
+        ],
+        "mad_over_median": [
+          0.001687430284395936,
+          0.003888654141661693
+        ],
+        "median_ns_per_call": [
+          78430.4789521048,
+          76004.89361063893
+        ],
+        "ratio": 0.969073434538796,
+        "passes": true
+      },
+      "error": {
+        "medians_ns": [
+          1107370220,
+          1104715074
+        ],
+        "mad_over_median": [
+          0.0015806059873995889,
+          0.0023905114197799024
+        ],
+        "median_ns_per_call": [
+          2214.736010527979,
+          2209.425729148542
+        ],
+        "ratio": 0.9976022960053955,
+        "passes": true
+      }
+    },
+    "executable_bytes": {
+      "primitive": {
+        "ratio": 0.9997119374904354,
+        "pass": true
+      },
+      "coercion": {
+        "ratio": 0.9997123616189726,
+        "pass": true
+      },
+      "long": {
+        "ratio": 0.9997117781844908,
+        "pass": true
+      },
+      "error": {
+        "ratio": 0.9997135888577059,
+        "pass": true
+      }
+    },
+    "noisy": []
+  }
+}

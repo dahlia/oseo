@@ -275,21 +275,20 @@ possible.
 The URI family's first unit is Encode, reached through `encodeURI()` and
 `encodeURIComponent()`. Its
 [baseline record](./docs/evidence/uri-encode-c-baseline/README.md) fixes
-twenty handwritten boundary operations and the comparison limits. URI
-benchmarking is suspended, and protocol samples are pending. A private-entry
-probe compiled the operand conversion, but the body read code units through
-the replaceable `String.prototype.charCodeAt` and could not throw the called
-function's realm `URIError`. Each concatenation copies the accumulated output,
-so total copying grows with the square of the output length. A balanced variant
-merges fixed chunks in levels and produces the expected output. On the
-3,584-unit input, its modeled
-allocation before interning savings is 15.4 times the C builder's units.
-Ordinary runs retain the allocated units until the context is destroyed.
-The next unit is a trusted string-construction primitive for private code,
-designed together with an unobservable code-unit read. The generated wrapper
-charged 1,268 frame slots before conversion, while both C functions succeed at
-the 65,536-slot ceiling. Retain the C implementation until the prerequisites in
-the baseline record exist.
+twenty handwritten boundary operations and the comparison limits. A
+private-entry probe compiled the operand conversion, but the body read code
+units through the replaceable `String.prototype.charCodeAt` and could not throw
+the called function's realm `URIError`. Each concatenation copies the
+accumulated output, so total copying grows with the square of the output
+length. A balanced variant merges fixed chunks in levels and produces the
+expected output. On the 3,584-unit input, its modeled allocation before
+interning savings is 15.4 times the C builder's units. Ordinary runs retain the
+allocated units until the context is destroyed. The next unit is a trusted
+string-construction primitive for private code, designed together with an
+unobservable code-unit read. The generated wrapper charged 1,268 frame slots
+before conversion, while both C functions succeed at the 65,536-slot ceiling.
+Retain the C implementation until the prerequisites in the baseline record
+exist.
 
 A registered scan candidate moved source operations into generated C inside
 the URI dispatcher. The checked GCC sanitizer build used 240 more bytes of
@@ -297,7 +296,9 @@ stack at a compiled conversion callback. A later shared-span build passed
 that callback and used 80 more bytes in seven paired dispatches. The staged
 triplet successor reduced stack-pointer movement in all measured Linux
 dispatches in both configurations. Its focused native macOS comparison
-passed with Node.js and Deno in checked and optimized builds. The C scan
-remains the default while the frozen cost measurements are pending. The
+passed with Node.js and Deno in checked and optimized builds. The paired
+Linux comparison passed the frozen call, build, and executable size limits.
+The staged-triplet scan is ready for adoption after integration and
+validation of the shipped runtime and its C fallback during revert. The
 [registered scan decision](./docs/evidence/uri-encode-c-baseline/registered-scan.md)
 records the attempts and the evidence still needed.
