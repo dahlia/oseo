@@ -25,7 +25,6 @@ ITERATIONS = {
     "error": 500_001,
 }
 ROLES = tuple(ITERATIONS)
-CPU = 2
 
 
 def capture(args):
@@ -104,8 +103,19 @@ def main():
     zig_version = capture([zig, "version"])
     if (node, zig_version) != ("v24.22.3", "0.17.1"):
         raise RuntimeError("expected Node.js v24.22.3 and Zig 0.17.1")
-    if CPU not in os.sched_getaffinity(0):
-        raise RuntimeError(f"logical CPU {CPU} is unavailable")
+    available_cpus = os.sched_getaffinity(0)
+    cpu_value = os.environ.get("OSEO_URI_BENCHMARK_CPU")
+    cpu = min(available_cpus) if cpu_value is None else int(cpu_value)
+    if cpu not in available_cpus:
+        raise RuntimeError(f"logical CPU {cpu} is unavailable")
+    cpu_model = next(
+        value.partition(":")[2].strip()
+        for value in Path("/proc/cpuinfo").read_text().splitlines()
+        if value.partition(":")[0].strip() == "model name"
+    )
+    siblings = Path(
+        f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"
+    ).read_text().strip()
 
     samples = {"cold_build_ns": [], "warm_build_ns": []}
     sizes = {}
@@ -187,7 +197,7 @@ def main():
             order = ROLES if index % 2 == 0 else tuple(reversed(ROLES))
             for role in order:
                 elapsed, stdout = timed(
-                    ["taskset", "-c", str(CPU), binaries[role]], env
+                    ["taskset", "-c", str(cpu), binaries[role]], env
                 )
                 if stdout != b"true\n":
                     raise RuntimeError(f"{role} checksum failed: {stdout!r}")
@@ -197,6 +207,10 @@ def main():
     print(json.dumps({
         "revision": capture(["git", "rev-parse", "HEAD"]),
         "kernel": capture(["uname", "-sr"]),
+        "cpu_model": cpu_model,
+        "logical_cpu": cpu,
+        "thread_siblings": siblings,
+        "available_cpus": sorted(available_cpus),
         "node": node,
         "zig": zig_version,
         "target": TARGET,

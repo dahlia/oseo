@@ -127,12 +127,15 @@ because they convert it without charging a callable frame.
 Measurement procedure
 ---------------------
 
-Use Linux on the AMD Ryzen 7 7700X baseline host with explicit target
-`linux-x86_64-gnu`, Node.js `v24.22.3` and Zig `0.17.1` from the repository's
-mise environment. Build with `--build-config optimized` and the default
-specialization policy. Zig uses C11 and `-O2`, disables sanitizer insertion
-and floating-point contraction, and links against the Oseo runtime archive
-for that target. Keep tracing and forced collection off.
+Use one Linux x86-64 host for the full C and candidate pair, including the
+archive builds. A workstation or a non-burstable cloud instance is suitable.
+Record the CPU model, kernel, CPU affinity and sibling topology, and the
+instance type for a cloud run. Compare measurements within that environment.
+Use explicit target `linux-x86_64-gnu`, Node.js `v24.22.3` and Zig `0.17.1`
+from the repository's mise environment. Use `--build-config optimized` and
+the default specialization policy. Zig uses C11 and `-O2`, disables both
+sanitizer insertion and floating-point contraction, and links against the
+Oseo runtime archive for that target. Keep tracing and forced collection off.
 
 Build the CLI before entering the measurement window. From the repository
 root, run the following commands. When collecting a candidate, use the same
@@ -164,10 +167,12 @@ is the file length in bytes as linked, with no post-link processing.
 
 Run each executable once before recording samples. Then collect seven
 wall-clock samples for each workload, running the four workloads in
-protocol order and in reverse order on alternate rounds. Pin every run
-to logical CPU 2 and keep both that CPU and its sibling, CPU 10, free of
-other test or build activity. Reserve the host for the full measurement
-window so the archive builds also run without other repository gates.
+protocol order and in reverse order on alternate rounds. Pin every run to
+the same available logical CPU and keep it and any exposed hardware thread
+siblings free of other test or build activity. Set `OSEO_URI_BENCHMARK_CPU`
+to select that CPU. The standalone driver defaults to the lowest available
+CPU. Reserve the host for the full measurement window so the archive builds
+also run without other repository gates.
 
 The samples include startup, the loop and its checksum. Divide each median
 by the workload's call count. The primitive and coercion workloads make
