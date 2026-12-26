@@ -1411,6 +1411,53 @@ test("native units share the existing build and cleanup workflow", async () => {
   assert.match(invalid.stderr, /OSEO3001/u);
   assert.equal(inputs.length, 1);
   assert.equal(cleaned, 2);
+
+  let nameReads = 0;
+  let unitListReads = 0;
+  let sourceListReads = 0;
+  const composed = await runNativeUnits(
+    {
+      get sources() {
+        sourceListReads += 1;
+        if (sourceListReads > 1) {
+          return [
+            { sourceName: "ignored.c", source: "ignored" },
+            { sourceName: "mixed.c", source: "mixed" },
+          ];
+        }
+        return [
+          {
+            sourceName: "composed.c",
+            source: "composed",
+            get compilationUnits() {
+              unitListReads += 1;
+              return [
+                {
+                  get sourceName() {
+                    nameReads += 1;
+                    return nameReads === 1 ? "member.c" : "../changed.c";
+                  },
+                  source: "member",
+                },
+              ];
+            },
+          },
+        ];
+      },
+      prebuiltObjectPaths: [],
+    },
+    "original.js",
+    host,
+    toolchain,
+  );
+  assert.equal(composed.exitStatus, 0);
+  assert.equal(sourceListReads, 1);
+  assert.equal(writes.has("/work/mixed.c"), false);
+  assert.equal(unitListReads, 1);
+  assert.equal(nameReads, 1);
+  assert.equal(writes.get("/work/member.c"), "member");
+  assert.equal(inputs[1]?.generatedSourcePath, "/work/member.c");
+  assert.equal(cleaned, 3);
 });
 
 test("native unit setup and cleanup failures match the CLI", async () => {

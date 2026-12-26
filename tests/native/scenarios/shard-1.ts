@@ -1175,12 +1175,15 @@ throw boom;
           "String builder ceiling injected",
         );
         const allocationInjected = lengthInjected.replace(
-          "uint16_t *units = realloc(builder->units, capacity * " +
-            "sizeof(uint16_t));",
+          "uint16_t *units = oseo_internal_reallocate_work_bytes(\n" +
+            "        context, builder->units, capacity * sizeof(uint16_t)\n" +
+            "    );",
           "uint16_t *units = required > OSEO_MAX_STRING_LENGTH\n" +
             "        ? NULL\n" +
-            "        : realloc(builder->units, capacity * " +
-            "sizeof(uint16_t));",
+            "        : oseo_internal_reallocate_work_bytes(\n" +
+            "            context, builder->units, " +
+            "capacity * sizeof(uint16_t)\n" +
+            "        );",
         );
         assert.notEqual(
           allocationInjected,
@@ -1226,7 +1229,7 @@ throw boom;
     },
     stagingCeilingHost,
   );
-  assert.equal(stagingCeiling.exitStatus, 0);
+  assert.equal(stagingCeiling.exitStatus, 0, stagingCeiling.stderr);
   assert.equal(
     stagingCeiling.stdout,
     "concat RangeError Invalid string length.\n" +

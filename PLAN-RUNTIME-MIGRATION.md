@@ -298,7 +298,9 @@ triplet successor reduced stack-pointer movement in all measured Linux
 dispatches in both configurations. Its focused native macOS comparison
 passed with Node.js and Deno in checked and optimized builds. The paired
 Linux comparison passed the frozen call, build, and executable size limits.
-The staged-triplet scan is ready for adoption after integration and
-validation of the shipped runtime and its C fallback during revert. The
+The default runtime stages the generated scan header as a regular asset.
+`runtime:uri-scan:update` regenerates it from the TypeScript scan during
+development, and `check:uri-scan` verifies the bytes. The public build
+paths consume the same header with the rest of the native assets. The
 [registered scan decision](./docs/evidence/uri-encode-c-baseline/registered-scan.md)
-records the attempts and the evidence still needed.
+records the qualification attempts and the checks for the shipped runtime.

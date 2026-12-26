@@ -60,9 +60,10 @@ import type {
   HirGlobalReference,
   HirStatement,
   HirSwitchCase,
-  PrivateFfiCalls,
+  PrivateImportedCalls,
   ResolveState,
 } from "./hir.ts";
+import { privateStringArities } from "./private-intrinsics.ts";
 import type { ByteRange, Diagnostic, SourceRange } from "./source.ts";
 import type {
   BindingPatternMode,
@@ -109,13 +110,16 @@ export function sourceDiagnostic(
 
 function recordReference(state: ResolveState, binding: Binding): void {
   state.referencedBindingIds.add(binding.id);
-  const ffi = state.privateFfi;
-  if (ffi?.adapters.has(binding.id)) {
+  const imports = state.privateImports;
+  const target = imports?.targets.get(binding.id);
+  if (imports != null && target != null) {
     state.diagnostics.push(
       sourceDiagnostic(
         state.sourceId,
-        ffi.location,
-        "A raw private FFI binding may only be called directly.",
+        imports.location,
+        target.kind === "internal-ffi"
+          ? "A raw private FFI binding may only be called directly."
+          : "A private intrinsic binding may only be called directly.",
       ),
     );
   }
@@ -1103,14 +1107,14 @@ function resolveExpression(
   scopes: readonly Map<string, Binding>[],
   state: ResolveState,
 ): HirExpression | undefined {
-  const ffi = state.privateFfi;
-  if (ffi == null) return resolveExpressionBody(expression, scopes, state);
-  const previous = ffi.location;
-  ffi.location = expression;
+  const imports = state.privateImports;
+  if (imports == null) return resolveExpressionBody(expression, scopes, state);
+  const previous = imports.location;
+  imports.location = expression;
   try {
     return resolveExpressionBody(expression, scopes, state);
   } finally {
-    ffi.location = previous;
+    imports.location = previous;
   }
 }
 
@@ -1119,16 +1123,30 @@ function resolveExpressionBody(
   scopes: readonly Map<string, Binding>[],
   state: ResolveState,
 ): HirExpression | undefined {
-  const ffi = state.privateFfi;
-  if (ffi != null) {
+  const imports = state.privateImports;
+  if (imports != null) {
     const span = expression.byteRange;
     const name =
-      span == null ? undefined : ffi.sites.get(`${span.start}:${span.end}`);
+      span == null ? undefined : imports.sites.get(`${span.start}:${span.end}`);
     if (expression.kind === "call" && name != null) {
       const binding = findBinding(scopes, state, name, true);
-      const adapter =
-        binding == null ? undefined : ffi.adapters.get(binding.id);
-      if (adapter != null) {
+      const target =
+        binding == null ? undefined : imports.targets.get(binding.id);
+      if (target != null) {
+        if (target.kind === "private-intrinsic") {
+          const arity = privateStringArities[target.name];
+          if (expression.arguments.length !== arity) {
+            state.diagnostics.push(
+              sourceDiagnostic(
+                state.sourceId,
+                expression,
+                `Private intrinsic ${target.name} requires exactly ${arity} ` +
+                  (arity === 1 ? "argument." : "arguments."),
+              ),
+            );
+            return undefined;
+          }
+        }
         const args: HirCallArgument[] = [];
         for (const argument of expression.arguments) {
           const value = resolveCallArgument(argument, scopes, state);
@@ -1138,7 +1156,7 @@ function resolveExpressionBody(
         return {
           ...expression,
           arguments: args,
-          target: { kind: "internal-ffi", adapter },
+          target,
         };
       }
     }
@@ -4061,7 +4079,7 @@ function resolveStatement(
   loopDepth = 0,
   breakDepth = 0,
 ): HirStatement | undefined {
-  if (state.privateFfi != null) state.privateFfi.location = statement;
+  if (state.privateImports != null) state.privateImports.location = statement;
   if (statement.kind === "declaration-list") {
     // ECMAScript admits a lexical declaration only where a StatementList
     // is admitted, so a list that reaches a single-statement position
@@ -4994,7 +5012,7 @@ export interface HirHostOptions {
 }
 
 interface HirSeed extends HirHostOptions {
-  readonly privateFfi?: PrivateFfiCalls;
+  readonly privateImports?: PrivateImportedCalls;
   readonly fragmentMetadata?: true;
   /** Record actual Script/global lookups without traversing lowered IR. */
   readonly globalReferences?: Set<string>;
@@ -5040,7 +5058,7 @@ export function buildSeededHir(
   const diagnostics: Diagnostic[] = [];
   const scriptScope = new Map(seed.bindings);
   const state: ResolveState = {
-    privateFfi: seed.privateFfi,
+    privateImports: seed.privateImports,
     diagnostics,
     hostScriptBindings: seed.hostScriptBindings,
     hostScriptSources: seed.hostScriptBindings === true ? new Set() : undefined,

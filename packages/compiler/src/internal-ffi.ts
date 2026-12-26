@@ -16,6 +16,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import {
+  privateStringModuleId,
+  type RegisteredPrivateIntrinsicModule,
+} from "./private-intrinsics.ts";
 import type { ByteRange, SourceRange } from "./source.ts";
 import type { ModuleLoader, ModuleLoadResult, SyntaxModule } from "./syntax.ts";
 
@@ -132,6 +136,7 @@ export function ffiModuleSyntax(module: RegisteredFfiModule): SyntaxModule {
 export function createFfiModuleLoader(
   sources: ReadonlyMap<string, ModuleLoadResult>,
   modules: readonly RegisteredFfiModule[],
+  privateIntrinsicModule?: RegisteredPrivateIntrinsicModule,
 ): ModuleLoader {
   const records = new Map(sources);
   const indexes = new Set<number>();
@@ -155,16 +160,29 @@ export function createFfiModuleLoader(
     indexes.add(module.moduleIndex);
     records.set(id, { diagnostics: [], internalFfi: module });
   }
+  if (privateIntrinsicModule != null) {
+    if (
+      privateIntrinsicModule.canonicalId !== privateStringModuleId ||
+      records.has(privateStringModuleId)
+    ) {
+      throw new Error("Invalid or duplicated private intrinsic registration.");
+    }
+    records.set(privateStringModuleId, {
+      diagnostics: [],
+      privateIntrinsicModule,
+    });
+  }
   return {
-    async load(id) {
+    async load(id, referrer) {
+      const site = id === privateStringModuleId ? referrer : undefined;
       return (
         records.get(id) ?? {
           diagnostics: [
             {
               code: "OSEO1001",
-              sourceId: id,
-              byteRange: { start: 0, end: 0 },
-              range: {
+              sourceId: site?.importerId ?? id,
+              byteRange: site?.specifier.byteRange ?? { start: 0, end: 0 },
+              range: site?.specifier.range ?? {
                 start: { line: 1, column: 1 },
                 end: { line: 1, column: 1 },
               },

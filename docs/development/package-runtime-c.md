@@ -49,6 +49,16 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-161`
+--------------------
+
+The private String ABI adds UTF-16 unit reads and checked builder append,
+finish, and release operations for trusted generated runtime entries.
+`runtime_private_string.h` holds the builder layout and declarations. The
+default runtime also supplies the generated URI Encode header as a regular
+asset. The public C header and ordinary call convention stay the same.
+
+
 Runtime ABI changes through `m5-145`
 ------------------------------------
 

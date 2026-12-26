@@ -19,7 +19,7 @@
 import type { RuntimeInput, RuntimeInputProvider } from "@oseo/compiler";
 
 const runtimeInput: RuntimeInput = {
-  abiVersion: "m5-160",
+  abiVersion: "m5-161",
   assets: [
     {
       kind: "header",
@@ -30,6 +30,16 @@ const runtimeInput: RuntimeInput = {
       kind: "header",
       name: "runtime_internal.h",
       url: new URL("../native/runtime_internal.h", import.meta.url),
+    },
+    {
+      kind: "header",
+      name: "runtime_private_string.h",
+      url: new URL("../native/runtime_private_string.h", import.meta.url),
+    },
+    {
+      kind: "header",
+      name: "runtime_uri_scan.generated.h",
+      url: new URL("../native/runtime_uri_scan.generated.h", import.meta.url),
     },
     {
       kind: "header",

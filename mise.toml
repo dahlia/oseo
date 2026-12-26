@@ -124,6 +124,7 @@ depends = [
   "check:selfhosted-mac-shell",
   "check:types",
   "check:unicode-tables",
+  "check:uri-scan",
   "check:versions",
 ]
 
@@ -242,6 +243,11 @@ pnpm exec tsc --project tsconfig.json
 description = "Reject Unicode tables the pinned inputs do not produce"
 run = "node tools/unicode-tables.ts"
 
+[tasks."check:uri-scan"]
+description = "Verify the generated URI runtime header"
+depends = ["build"]
+run = "node packages/cli/tools/generate-uri-scan.ts"
+
 [tasks."check:versions"]
 description = "Validate the Sacho version and the lockstep package manifests"
 run = '''
@@ -325,6 +331,10 @@ depends = ["build"]
 run = [
   "deno test -A packages tests/preview-demos.test.ts",
   "deno test -A tests/private-runtime-native.test.ts",
+  """
+  deno test -A --filter='Deno reads the staged URI runtime' \
+    tests/private-uri-scan-emission.test.ts
+  """,
 ]
 
 [tasks."test:native"]
@@ -481,6 +491,11 @@ run = "node tools/m5c-observation-batches.ts --plan"
 [tasks."unicode:update"]
 description = "Regenerate the pinned Unicode tables from the reviewed inputs"
 run = "node tools/unicode-tables.ts --update"
+
+[tasks."runtime:uri-scan:update"]
+description = "Regenerate the private URI scan runtime header"
+depends = ["build"]
+run = "node packages/cli/tools/generate-uri-scan.ts --update"
 
 [tasks."test:sanitizer:self"]
 description = "Verify host C sanitizer instrumentation in both code locations"

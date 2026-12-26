@@ -2245,6 +2245,7 @@ test("populates the realm-owned String intrinsic cluster", () => {
 
 test("routes the RegExp symbol methods and String dispatch", () => {
   const internalHeader = sources.get("runtime_internal.h") ?? "";
+  const privateStringHeader = sources.get("runtime_private_string.h") ?? "";
   const matchSource = sources.get("runtime_string_match.c") ?? "";
   const regexpSource = sources.get("runtime_regexp.c") ?? "";
   const symbolSource = sources.get("runtime_regexp_symbol.c") ?? "";
@@ -2310,7 +2311,7 @@ test("routes the RegExp symbol methods and String dispatch", () => {
   // One UTF-16 accumulator serves every component that assembles a
   // result in pieces.
   assert.match(stringSource, /OseoResult oseo_internal_string_builder_append/u);
-  assert.match(internalHeader, /\} OseoStringBuilder;/u);
+  assert.match(privateStringHeader, /\} OseoStringBuilder;/u);
   assert.equal((symbolSource.match(/typedef struct \{/gu) ?? []).length, 0);
 });
 

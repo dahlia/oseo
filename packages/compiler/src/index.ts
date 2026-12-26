@@ -28,6 +28,15 @@ export type {
   RegisteredFfiModule,
 } from "./internal-ffi.ts";
 export { createFfiModuleLoader, ffiAdapterName } from "./internal-ffi.ts";
+export type {
+  PrivateIntrinsicName,
+  RegisteredPrivateIntrinsicModule,
+} from "./private-intrinsics.ts";
+export {
+  isPrivateStringIntrinsic,
+  privateStringArities,
+  privateStringModuleId,
+} from "./private-intrinsics.ts";
 export type { DiagnosticCode } from "./source.ts";
 export type { ByteRange } from "./source.ts";
 export type { Position } from "./source.ts";
@@ -103,6 +112,7 @@ export type { SyntaxExportEntry } from "./syntax.ts";
 export type { SyntaxModule } from "./syntax.ts";
 export type { ModuleFrontendResult } from "./syntax.ts";
 export type { ModuleSourceFrontend } from "./syntax.ts";
+export type { ModuleSourceObserver } from "./syntax.ts";
 export type { LoadedModuleSource } from "./syntax.ts";
 export type { LoadedJsonModule } from "./syntax.ts";
 export type { ModuleLoadResult } from "./syntax.ts";
@@ -198,6 +208,9 @@ export type { NativeSourceFile } from "./native.ts";
 export type { NativeBackend } from "./native.ts";
 export type { RuntimeAsset } from "./native.ts";
 export type { GeneratedRuntimeInput } from "./native.ts";
+export type { PrivateUriScan } from "./private-uri-scan.ts";
+export { isProvedPrivateUriScan } from "./private-uri-scan.ts";
+export { createPrivateUriScanRegistry } from "./private-uri-scan-registry.ts";
 export type {
   PrivateFfiAdapter,
   PrivateFfiEntry,

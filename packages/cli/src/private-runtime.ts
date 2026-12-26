@@ -25,6 +25,7 @@ import type {
   MirProgram,
   Diagnostic,
   RegisteredFfiModule,
+  RegisteredPrivateIntrinsicModule,
   PrivateFfiAdapter,
   RuntimeInput,
   SourceFrontend,
@@ -36,6 +37,8 @@ import {
   compileSource,
   createFfiModuleLoader,
   ffiAdapterName,
+  isPrivateStringIntrinsic,
+  privateStringModuleId,
 } from "@oseo/compiler";
 import { fileModuleResolver } from "@oseo/host";
 import {
@@ -51,7 +54,16 @@ import { fileURLToPath } from "node:url";
  * generated unit, so changing the generator's contract changes the bytes
  * the runtime archive key covers even when the emitted body does not.
  */
-export const privateRuntimeEntryGenerator = "oseo-private-runtime-entry/1";
+export const privateRuntimeEntryGenerator = "oseo-private-runtime-entry/3";
+
+/** Module entry provenance also identifies the source-reading policy. */
+export const privateFfiEntryGenerator = "oseo-private-ffi/3";
+
+/** Provenance of a generated FFI adapter. */
+export const privateFfiAdapterGenerator = "oseo-private-ffi/1";
+
+/** Header staged and rechecked with the entries that consume it. */
+export const privateStringHeaderName = "runtime_private_string.h";
 
 /**
  * Where one generated runtime unit came from. `inputDigest` is the SHA-256
@@ -147,7 +159,10 @@ export function sameGeneratedInput(
     left.kind !== "ffi-adapter" &&
     right.kind !== "ffi-adapter" &&
     left.symbol === right.symbol &&
-    left.exportName === right.exportName
+    left.exportName === right.exportName &&
+    (left.kind !== "private-ffi-entry" ||
+      (right.kind === "private-ffi-entry" &&
+        left.specialization === right.specialization))
   );
 }
 
@@ -236,6 +251,7 @@ export function emitCheckedPrivateEntry(
   mir: MirProgram,
   inputDigest: string,
   allowedAdapters: ReadonlySet<string> = new Set(),
+  privateIntrinsicModule?: RegisteredPrivateIntrinsicModule,
 ): string {
   const refuse = (reason: string): never => {
     throw new GeneratedRuntimeInputError(entry.url.href, reason);
@@ -274,6 +290,13 @@ export function emitCheckedPrivateEntry(
           !(
             operation.target.kind === "internal-ffi" &&
             allowedAdapters.has(operation.target.adapter)
+          ) &&
+          !(
+            operation.target.kind === "private-intrinsic" &&
+            isPrivateStringIntrinsic(operation.target.name) &&
+            entry.kind === "private-ffi-entry" &&
+            privateIntrinsicModule?.canonicalId === privateStringModuleId &&
+            privateIntrinsicModule.trustedImporters.includes(entry.url.href)
           )),
     ),
   );
@@ -352,6 +375,18 @@ export async function readGeneratedInput(
   return { inputDigest: await sha256Hex(`${size}\n${source}`), source };
 }
 
+/** Capture the private header as staged text and a size-aware local digest. */
+export async function readPrivateStringHeader(
+  host: CompilerHost,
+  url: URL,
+): ReturnType<typeof readGeneratedInput> {
+  if (url.protocol === "file:") {
+    return await readGeneratedInput(host, url.href, true);
+  }
+  const source = await host.readTextFile(url);
+  return { source, inputDigest: await sha256Hex(source) };
+}
+
 /** Capture nested importer lists along with all generated input URLs. */
 export function snapshotGeneratedInput(
   input: GeneratedRuntimeInput,
@@ -365,6 +400,11 @@ export function snapshotGeneratedInput(
     });
   }
   return Object.freeze({ ...input, url });
+}
+
+interface GeneratedInputText {
+  readonly source: string;
+  readonly inputDigest: string;
 }
 
 /** Canonical virtual sibling of a registered declaration. */
@@ -392,6 +432,7 @@ async function generatePrivateModule(
   source: string,
   digest: string,
   modules: readonly RegisteredFfiModule[],
+  privateIntrinsicModule: RegisteredPrivateIntrinsicModule | undefined,
 ): Promise<string> {
   const sourceId = entry.url.href;
   const admission = inspectPrivateFfiEntry(
@@ -403,7 +444,11 @@ async function generatePrivateModule(
     diagnostics: [],
     source: { source, sourceId, sourceHash: digest },
   };
-  const loader = createFfiModuleLoader(new Map([[sourceId, record]]), modules);
+  const loader = createFfiModuleLoader(
+    new Map([[sourceId, record]]),
+    modules,
+    privateIntrinsicModule,
+  );
   const loaded = await buildModuleGraph(
     babelModuleFrontend,
     loader,
@@ -415,6 +460,10 @@ async function generatePrivateModule(
     loaded.graph,
     modules,
     admission.calls,
+    {
+      privateIntrinsicModule,
+      specialization: entry.specialization,
+    },
   );
   if (!compiled.mir) return refuseDiagnostic(compiled.diagnostics[0]!);
   const adapters = new Set(
@@ -426,7 +475,13 @@ async function generatePrivateModule(
         ),
       ),
   );
-  return emitCheckedPrivateEntry(entry, compiled.mir, digest, adapters);
+  return emitCheckedPrivateEntry(
+    entry,
+    compiled.mir,
+    digest,
+    adapters,
+    privateIntrinsicModule,
+  );
 }
 
 /** Compile all generated members against a single closed registration. */
@@ -435,7 +490,7 @@ export async function generateRuntimeAssets(
   frontend: SourceFrontend,
   runtime: RuntimeInput,
   target: TargetName,
-  bundledDigests: ReadonlyMap<string, string>,
+  bundled: ReadonlyMap<string, GeneratedInputText>,
 ): Promise<readonly GeneratedRuntimeAsset[]> {
   const inputs = runtime.generatedInputs ?? [];
   const compiler = compilerHostName();
@@ -457,6 +512,39 @@ export async function generateRuntimeAssets(
       .filter((i) => i.kind === "private-ffi-entry")
       .map((input) => input.url.href),
   );
+  const privateIntrinsicModule = runtime.privateIntrinsicModule;
+  if (privateIntrinsicModule != null) {
+    if (
+      privateIntrinsicModule.canonicalId !== privateStringModuleId ||
+      !privateIntrinsicModule.trustedImporters.every((id) => entries.has(id))
+    ) {
+      throw new GeneratedRuntimeInputError(
+        privateStringModuleId,
+        "Invalid private intrinsic registration.",
+      );
+    }
+    if (
+      !runtime.assets.some(
+        (asset) =>
+          asset.kind === "header" && asset.name === privateStringHeaderName,
+      )
+    ) {
+      throw new GeneratedRuntimeInputError(
+        privateStringModuleId,
+        "The private string header is unregistered.",
+      );
+    }
+  }
+  const intrinsicDigest =
+    privateIntrinsicModule == null
+      ? undefined
+      : await sha256Hex(
+          JSON.stringify([
+            privateIntrinsicModule.canonicalId,
+            privateIntrinsicModule.trustedImporters,
+            bundled.get(privateStringHeaderName)?.inputDigest,
+          ]),
+        );
   for (const input of inputs) {
     const location = input.url.href;
     const fail = (reason: string): never => {
@@ -565,7 +653,9 @@ export async function generateRuntimeAssets(
       const generator =
         input.kind === "private-entry"
           ? privateRuntimeEntryGenerator
-          : "oseo-private-ffi/1";
+          : input.kind === "private-ffi-entry"
+            ? privateFfiEntryGenerator
+            : privateFfiAdapterGenerator;
       if (input.kind === "ffi-adapter") {
         const mapping = [
           input.moduleIndex,
@@ -573,8 +663,10 @@ export async function generateRuntimeAssets(
           input.header,
           input.provider,
           input.trustedEntries,
-          bundledDigests.get(input.header),
-          input.provider == null ? null : bundledDigests.get(input.provider),
+          bundled.get(input.header)?.inputDigest,
+          input.provider == null
+            ? null
+            : bundled.get(input.provider)?.inputDigest,
         ];
         const digest = await sha256Hex(JSON.stringify([mapping, inputDigest]));
         const emitted = emitFfiAdapter(
@@ -591,8 +683,13 @@ export async function generateRuntimeAssets(
           source,
           inputDigest,
           registered,
+          privateIntrinsicModule,
         );
-        contents = `/* ${generator} */\n${contents}`;
+        const registration =
+          intrinsicDigest == null
+            ? ""
+            : `; private string registration sha256 ${intrinsicDigest}`;
+        contents = `/* ${generator}${registration} */\n${contents}`;
       } else {
         contents = generatePrivateRuntimeEntry(
           frontend,

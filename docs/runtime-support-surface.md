@@ -66,6 +66,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_object.c`
  -  `runtime_object_builtin.c`
  -  `runtime_primitive.c`
+ -  `runtime_private_string.h`
  -  `runtime_process.c`
  -  `runtime_promise.c`
  -  `runtime_property.c`
@@ -81,7 +82,18 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_symbol.c`
  -  `runtime_typed_array.c`
  -  `runtime_uri.c`
+ -  `runtime_uri_scan.generated.h`
  -  `runtime_weak_collection.c`
+
+*runtime\_private\_string.h* carries the runtime's MIT notice and defines the
+shared UTF-16 builder layout and the helpers used by trusted generated
+entries. Its contents participate in the runtime archive key.
+
+`runtime_uri.c` includes the reviewed `runtime_uri_scan.generated.h` from
+the ordinary runtime assets. The header and its input at
+`packages/runtime-c/runtime-src/uri-encode.ts.txt` carry the MIT notice.
+The fixed C templates in `packages/backend-c/src/private-uri-scan.ts` are
+also MIT. The compiler and development generator stay under GPL.
 
 `packages/runtime-c/native/runtime_unicode_tables.h` contains MIT-licensed
 Oseo-authored C layout and tables derived from Unicode data under
@@ -97,9 +109,9 @@ compiles into runtime C before it assembles the runtime archive. The
 generator in *packages/cli/src/private-runtime.ts* is compiler logic and stays
 under GPL. Each generated unit carries the full MIT notice, and a registered
 Oseo-authored entry joins the MIT surface under the rule above. The default
-runtime registers no entry, so no distributed package or archive contains one
-yet. The only entry is the test input
-*tests/fixtures/private-runtime/test-entry.ts*, which no package ships.
+runtime registers no entry. Only tests compose entries, such as the checked-in
+*tests/fixtures/private-runtime/test-entry.ts* and the private string builder
+sources assembled by their test driver.
 
 Compiler executables, including a future self-hosted Oseo, keep the GPL on the
 compiler itself. Examples, tests, fixtures, and arbitrary source compiled by

@@ -1583,10 +1583,8 @@ export const emittedC = {
   },
 } as const;
 
-// Keep both embedded texts in sync with the checked-in notices.
-export const emittedCNotice = `/*
-Oseo-authored output support only (SPDX-License-Identifier: MIT).
-MIT License
+/** MIT notice for generated C support shared by the runtime and programs. */
+export const emittedCMitLicense = `MIT License
 
 Copyright (c) 2026 Hong Minhee <https://hongminhee.org/>
 
@@ -1606,7 +1604,12 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+SOFTWARE.`;
+
+// Keep both embedded texts in sync with the checked-in notices.
+export const emittedCNotice: string = `/*
+Oseo-authored output support only (SPDX-License-Identifier: MIT).
+${emittedCMitLicense}
 
 Unicode-derived tables, where present (SPDX-License-Identifier: Unicode-3.0).
 UNICODE LICENSE V3

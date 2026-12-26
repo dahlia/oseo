@@ -121,7 +121,8 @@ async function smoke(archive: string, version: string, zig?: string) {
     const source = join(cwd, "demo.ts");
     await writeFile(
       source,
-      "const answer: number = 6 * 7; console.log(answer);\n",
+      "const answer: number = 6 * 7; console.log(answer);\n" +
+        'console.log(encodeURI("# 💡"), encodeURIComponent("# 💡"));\n',
     );
     assert.match(offline(["build", "--emit-c", source]), /#include/u);
     assert.deepEqual(await readdir(cache), []);
@@ -134,7 +135,10 @@ async function smoke(archive: string, version: string, zig?: string) {
       source,
     ];
     const verify = (name: string) =>
-      assert.equal(run(environment, join(cwd, name), []), "42\n");
+      assert.equal(
+        run(environment, join(cwd, name), []),
+        "42\n#%20%F0%9F%92%A1 %23%20%F0%9F%92%A1\n",
+      );
     let override = zig;
     if (override == null) {
       run(environment, oseo, compile("first"));

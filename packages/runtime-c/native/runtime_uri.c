@@ -82,12 +82,6 @@ _Static_assert(
 static const char uri_reserved_units[] = ";/?:@&=+$,#";
 
 /*
- * The eight marks 19.2.6.5 leaves unescaped beside the ASCII word
- * characters, which are the letters, the digits, and the underscore.
- */
-static const char uri_unreserved_marks[] = "-.!~*'()";
-
-/*
  * True when `unit` is one of the ASCII units `set` lists. A unit outside
  * ASCII can never be one, so the comparison never truncates a code unit
  * into a char.
@@ -100,19 +94,6 @@ static bool uri_member(const char *set, uint16_t unit) {
     return false;
 }
 
-/*
- * The unreserved set every Encode leaves alone: the ASCII word
- * characters and the eight marks 19.2.6.5 names. `encodeURIComponent`
- * escapes everything else.
- */
-static bool uri_always_unescaped(uint16_t unit) {
-    if (unit >= (uint16_t)'A' && unit <= (uint16_t)'Z') return true;
-    if (unit >= (uint16_t)'a' && unit <= (uint16_t)'z') return true;
-    if (unit >= (uint16_t)'0' && unit <= (uint16_t)'9') return true;
-    if (unit == (uint16_t)'_') return true;
-    return uri_member(uri_unreserved_marks, unit);
-}
-
 /* True when `unit` is one of the reserved units listed above. */
 static bool uri_reserved(uint16_t unit) {
     return uri_member(uri_reserved_units, unit);
@@ -121,34 +102,6 @@ static bool uri_reserved(uint16_t unit) {
 /* The URIError every malformed operand raises, 19.2.6.5 and 19.2.6.6. */
 static OseoResult uri_error(OseoContext *context, const char *message) {
     return oseo_internal_throw_error(context, OSEO_ERROR_URI, message);
-}
-
-/*
- * The UTF-8 octets of one Unicode code point, written into `octets` and
- * counted by the return value. The code point is already known to be a
- * scalar value, so the encoding is between one and four octets.
- */
-static size_t uri_utf8_octets(uint32_t code_point, uint8_t octets[4]) {
-    if (code_point <= 0x7fu) {
-        octets[0] = (uint8_t)code_point;
-        return 1u;
-    }
-    if (code_point <= 0x7ffu) {
-        octets[0] = (uint8_t)(0xc0u | (code_point >> 6u));
-        octets[1] = (uint8_t)(0x80u | (code_point & 0x3fu));
-        return 2u;
-    }
-    if (code_point <= 0xffffu) {
-        octets[0] = (uint8_t)(0xe0u | (code_point >> 12u));
-        octets[1] = (uint8_t)(0x80u | ((code_point >> 6u) & 0x3fu));
-        octets[2] = (uint8_t)(0x80u | (code_point & 0x3fu));
-        return 3u;
-    }
-    octets[0] = (uint8_t)(0xf0u | (code_point >> 18u));
-    octets[1] = (uint8_t)(0x80u | ((code_point >> 12u) & 0x3fu));
-    octets[2] = (uint8_t)(0x80u | ((code_point >> 6u) & 0x3fu));
-    octets[3] = (uint8_t)(0x80u | (code_point & 0x3fu));
-    return 4u;
 }
 
 /*
@@ -227,60 +180,7 @@ static OseoResult uri_encode(
     bool escape_reserved,
     OseoStringBuilder *builder
 ) {
-    static const char hex_digits[] = "0123456789ABCDEF";
-    const OseoString *string = string_object(string_value);
-    size_t length = string->length;
-    size_t index = 0u;
-    OseoResult result = normal(oseo_undefined());
-    while (index < length) {
-        uint16_t unit = string->units[index];
-        if (uri_always_unescaped(unit) ||
-            (!escape_reserved && uri_reserved(unit))) {
-            result = oseo_internal_string_builder_append(
-                context,
-                builder,
-                &unit,
-                1u
-            );
-            if (result.status != OSEO_STATUS_NORMAL) return result;
-            index += 1u;
-            continue;
-        }
-        /* CodePointAt(string, index), 11.1.4. */
-        uint32_t code_point = (uint32_t)unit;
-        size_t consumed = 1u;
-        if (unit >= 0xd800u && unit <= 0xdbffu && index + 1u < length &&
-            string->units[index + 1u] >= 0xdc00u &&
-            string->units[index + 1u] <= 0xdfffu) {
-            code_point = 0x10000u +
-                (((uint32_t)unit - 0xd800u) << 10u) +
-                ((uint32_t)string->units[index + 1u] - 0xdc00u);
-            consumed = 2u;
-        } else if (unit >= 0xd800u && unit <= 0xdfffu) {
-            return uri_error(
-                context,
-                "URI encoding received an unpaired surrogate."
-            );
-        }
-        index += consumed;
-        uint8_t octets[4];
-        size_t octet_count = uri_utf8_octets(code_point, octets);
-        for (size_t octet = 0u; octet < octet_count; octet += 1u) {
-            uint16_t escape[3] = {
-                (uint16_t)'%',
-                (uint16_t)hex_digits[octets[octet] >> 4u],
-                (uint16_t)hex_digits[octets[octet] & 0x0fu],
-            };
-            result = oseo_internal_string_builder_append(
-                context,
-                builder,
-                escape,
-                3u
-            );
-            if (result.status != OSEO_STATUS_NORMAL) return result;
-        }
-    }
-    return result;
+#include "runtime_uri_scan.generated.h"
 }
 
 /* Decode(string, preserveEscapeSet), 19.2.6.6, appended into `builder`. */

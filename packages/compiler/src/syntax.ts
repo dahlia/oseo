@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type { RegisteredPrivateIntrinsicModule } from "./private-intrinsics.ts";
 import type { RegExpMatcherProgram } from "./regexp-matcher.ts";
 import type {
   ByteRange,
@@ -1354,9 +1355,26 @@ export interface ModuleFrontendResult {
   readonly sourceId: string;
 }
 
+/** Raw source facts alongside the corresponding converted syntax. */
+export interface ModuleSourceReceipt {
+  readonly source: string;
+  readonly module: SyntaxModule;
+  /** First item outside the imports plus directly exported function form. */
+  readonly privateEntryIssue: LocatedSyntax | undefined;
+}
+
+/**
+ * Report syntax synchronously during a fresh conversion, before returning
+ * it to the caller. A cached parse result cannot issue an observation.
+ */
+export type ModuleSourceObserver = (receipt: ModuleSourceReceipt) => void;
+
 /** Replaceable module frontend boundary owned by compiler core. */
 export interface ModuleSourceFrontend {
-  parseModule(input: SourceInput): ModuleFrontendResult;
+  parseModule(
+    input: SourceInput,
+    observeSource?: ModuleSourceObserver,
+  ): ModuleFrontendResult;
 }
 
 /** Source and stable content identity supplied by a compiler host. */
@@ -1385,6 +1403,7 @@ export interface LoadedBuiltinModule {
 /** Owned result of loading one canonical module identifier. */
 export interface ModuleLoadResult {
   readonly internalFfi?: import("./internal-ffi.ts").RegisteredFfiModule;
+  readonly privateIntrinsicModule?: RegisteredPrivateIntrinsicModule;
   readonly diagnostics: readonly Diagnostic[];
   readonly source?: LoadedModuleSource | LoadedJsonModule;
   readonly builtin?: LoadedBuiltinModule;

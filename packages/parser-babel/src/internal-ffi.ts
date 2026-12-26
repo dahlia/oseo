@@ -17,6 +17,7 @@
  */
 
 import { parse } from "@babel/parser";
+import { privateStringModuleId } from "@oseo/compiler";
 import type {
   Diagnostic,
   FfiBinding,
@@ -25,6 +26,7 @@ import type {
   SourceInput,
 } from "@oseo/compiler";
 import { isNumber, isString, node, nodes, type BabelNode } from "./babel.ts";
+import { staticImportSpecifier } from "./import-calls.ts";
 import {
   bytes,
   createSourceIndex,
@@ -181,14 +183,17 @@ export function parseFfiDeclaration(input: SourceInput): FfiParseResult {
   return { diagnostics: [], declaration: { header, bindings } };
 }
 
+/** The source spans of plain calls in an admitted private module entry. */
+interface PrivateEntryAdmission {
+  readonly calls: ReadonlyMap<string, string>;
+  readonly diagnostics: readonly Diagnostic[];
+}
+
 /** Private module admission retains call syntax before frontend rewrites. */
 export function inspectPrivateFfiEntry(
   input: SourceInput,
   exportName: string,
-): {
-  readonly calls: ReadonlyMap<string, string>;
-  readonly diagnostics: readonly Diagnostic[];
-} {
+): PrivateEntryAdmission {
   const index = createSourceIndex(input.source);
   const calls = new Map<string, string>();
   const refuse = (offset: number) => ({
@@ -203,6 +208,7 @@ export function inspectPrivateFfiEntry(
   let file;
   try {
     file = parse(input.source, {
+      createImportExpressions: true,
       plugins: ["typescript"],
       sourceType: "module",
     });
@@ -235,6 +241,21 @@ export function inspectPrivateFfiEntry(
     const pending = [node(item.declaration)!];
     while (pending.length > 0) {
       const current = pending.pop()!;
+      const specifier = staticImportSpecifier(current);
+      if (specifier?.value === privateStringModuleId) {
+        return {
+          calls,
+          diagnostics: [
+            {
+              code: "OSEO1001",
+              sourceId: input.sourceId,
+              byteRange: bytes(index, current),
+              range: sourceRange(index, current),
+              message: "Module absent from the closed source snapshot.",
+            },
+          ],
+        };
+      }
       const callee = node(current.callee);
       if (
         current.type === "CallExpression" &&

@@ -48,11 +48,13 @@ function writeJson<T extends object>(path: string, value: T): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function smokeNpm(
+async function smokeNpm(
   npm: string,
   packages: readonly SourcePackage[],
   version: string,
-): void {
+): Promise<void> {
+  const { zigToolchain } =
+    await import("../../packages/toolchain-zig/src/index.ts");
   const cwd = mkdtempSync(join(tmpdir(), "oseo-npm-smoke-"));
   try {
     writeJson(join(cwd, "package.json"), { private: true });
@@ -70,15 +72,29 @@ function smokeNpm(
       ],
       { cwd, stdio: "inherit" },
     );
-    const output = execFileSync(
-      process.execPath,
-      ["node_modules/@oseo/cli/dist/main.js", "--version"],
-      { cwd, encoding: "utf8" },
-    );
+    const cli = (args: readonly string[]) =>
+      execFileSync(
+        process.execPath,
+        ["node_modules/@oseo/cli/dist/main.js", ...args],
+        { cwd, encoding: "utf8" },
+      );
+    const output = cli(["--version"]);
     if (output.trim() !== version) {
       throw new Error(
         `Installed npm CLI reported ${output.trim()}, not ${version}.`,
       );
+    }
+    const identity = execFileSync("zig", ["env"], { cwd, encoding: "utf8" });
+    const zig =
+      zigToolchain.runtimeArchiveReuse?.pinToolchain?.(identity)?.compilerPath;
+    if (zig == null) throw new Error("Could not identify the release Zig.");
+    writeFileSync(
+      join(cwd, "uri.js"),
+      'console.log(encodeURI("# 💡"), encodeURIComponent("# 💡"));\n',
+    );
+    const encoded = cli(["run", "--zig", zig, "uri.js"]);
+    if (encoded !== "#%20%F0%9F%92%A1 %23%20%F0%9F%92%A1\n") {
+      throw new Error("Installed npm CLI produced unexpected Encode output.");
     }
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -284,7 +300,7 @@ async function stagePackages(
   const npm = join(destination, "npm");
   mkdirSync(npm);
   await packNpmPackages(root, npm, npmVersion);
-  smokeNpm(npm, packages, npmVersion);
+  await smokeNpm(npm, packages, npmVersion);
   const jsr = join(destination, "jsr");
   stageJsr(root, jsr, packages, jsrVersion);
   execFileSync("deno", ["publish", "--dry-run", "--allow-slow-types"], {
