@@ -1,6 +1,10 @@
 Registered URI scan decision
 ============================
 
+This record follows the candidates through stack and cost qualification.
+The [shipped scan](./shipped-implementation.md) records the final
+asset, validation, comparison, and revert.
+
 The registered scan candidate in
 `fa9c6b299d3f3eb2f7f6870fbebd0b88784b331a` stays on its review branch.
 In the checked Linux x86-64 GNU build with GCC 16.2.1 and ASan/UBSan,

@@ -1,8 +1,12 @@
 URI Encode C baseline and candidate assessment
 ==============================================
 
-Keep the C implementation of Encode. On December 6, 2026, an admission
-probe compiled a TypeScript Encode body through the private runtime entry.
+The initial Encode admission probe led to a decision to keep the C
+implementation. The [shipped scan](./shipped-implementation.md) records
+the successor's adoption, measurements, and bounded replay command.
+
+On December 6, 2026, the probe compiled a TypeScript Encode body
+through the private runtime entry.
 That body reads code units through a method user code can replace, so it
 breaks the public contract recorded in the [protocol](./PROTOCOL.md). No
 review-branch candidate was built. The protocol, runner and inputs were
@@ -11,9 +15,8 @@ protocol timing sample.
 
 The coordinator suspended URI benchmarking after the ad hoc probe
 described under [*String building*](#string-building) exhausted host
-memory. The runner has not been executed, so no protocol timings,
-dispersion figures or executable sizes exist yet. Run the protocol in an
-exclusive window before comparing a candidate with C.
+memory. At that point the protocol runner had recorded no timings,
+dispersion figures, or executable sizes.
 
 
 Behavior checks

@@ -1,0 +1,321 @@
+{
+  "instance_type": "c7i.2xlarge",
+  "comparison_round": 1,
+  "memory_max_bytes": 8589934592,
+  "memory_peak_bytes": 3821522944,
+  "oom_kills": 0,
+  "control": {
+    "revision": "f9aefbba7c9c9b776020c6a772fc00ef875a03f3",
+    "kernel": "Linux 7.3.11-300.fc45.x86_64",
+    "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+    "logical_cpu": 2,
+    "thread_siblings": "2,6",
+    "available_cpus": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "node": "v24.22.3",
+    "zig": "0.17.1",
+    "target": "linux-x86_64-gnu",
+    "iterations": {
+      "primitive": 1000001,
+      "coercion": 1000001,
+      "long": 10001,
+      "error": 500001
+    },
+    "protocol_sha256": "370f1eb5509b0c8010186a64537eff4e6c154406e2915e6e10d107a4fcd89196",
+    "runner_sha256": "d79707ca7ca3786bbbd99b37d8ebc7fb2d8753b9ac5e2e7b0a1a0000e3419e01",
+    "input_sha256": {
+      "primitive": "fc9a16d45bb876c9c8762e56ce517f89a2939e6227feef1c07eb10271cc1d77b",
+      "coercion": "132378e6710de75c710f9145b1758e7a5eeb925958481ea81ff47029244df6b4",
+      "long": "15bf0eeb2c3cc47bf8cc164342267341140f93e359ad92c3e33ef55f42cb576d",
+      "error": "c6d56f581af984a3575e20b6c573ce3d5c598ab93e3be4d65a4ca4f82f7b5148"
+    },
+    "archive_sha256": [
+      "619ae1936a7a1f2108f39cc9c8e498f5771da7068be42ba0a807fd56bc2ddef8",
+      "619ae1936a7a1f2108f39cc9c8e498f5771da7068be42ba0a807fd56bc2ddef8",
+      "619ae1936a7a1f2108f39cc9c8e498f5771da7068be42ba0a807fd56bc2ddef8"
+    ],
+    "warm_archives_opened": [
+      "liboseo-runtime-13fcc473aba029da9d26c32c65f8b0f5b9ab0589a5b4f23049786cb937f46cc2.a",
+      "liboseo-runtime-0e4b0d61c4f1200d27ccb7e1599004d49f2ffca7d8276877d4cdc0910126024f.a",
+      "liboseo-runtime-b69c4a945165864c613b3845f465eec8e461b7f3484525e476c0be3d1400baa3.a"
+    ],
+    "traced_warm_links": {
+      "coercion": {
+        "zig_cc_invocations": 1,
+        "uses_cached_archive": true
+      },
+      "long": {
+        "zig_cc_invocations": 1,
+        "uses_cached_archive": true
+      },
+      "error": {
+        "zig_cc_invocations": 1,
+        "uses_cached_archive": true
+      }
+    },
+    "build_ns": {
+      "cold_build_ns": [
+        16646799409,
+        13922759909,
+        14293048718
+      ],
+      "warm_build_ns": [
+        392436412,
+        409044033,
+        412502146
+      ]
+    },
+    "median_build_ns": {
+      "cold_build_ns": 14293048718,
+      "warm_build_ns": 409044033
+    },
+    "build_mad_ratio": {
+      "cold_build_ns": 0.025906915753647123,
+      "warm_build_ns": 0.0084541338364909
+    },
+    "call_ns": {
+      "primitive": [
+        1202097571,
+        1197261159,
+        1203621855,
+        1207556107,
+        1201072921,
+        1197622535,
+        1200325568
+      ],
+      "coercion": [
+        1714073462,
+        1713500282,
+        1721298040,
+        1725403885,
+        1714072417,
+        1714623976,
+        1718248413
+      ],
+      "long": [
+        789635457,
+        798949839,
+        805073074,
+        797256349,
+        797486518,
+        799615601,
+        800863950
+      ],
+      "error": [
+        1141035545,
+        1149044228,
+        1152213671,
+        1144793393,
+        1144890217,
+        1149109910,
+        1146618125
+      ]
+    },
+    "median_ns_per_call": {
+      "primitive": 1201.0717199282801,
+      "coercion": 1714.6222613777386,
+      "long": 79886.99520047996,
+      "error": 2293.231663536673
+    },
+    "call_mad_ratio": {
+      "primitive": 0.0021222141931880253,
+      "coercion": 0.0006553588516949561,
+      "long": 0.002119644960589322,
+      "error": 0.0021158770711042093
+    },
+    "executable_bytes": {
+      "primitive": 4438344,
+      "coercion": 4444896,
+      "long": 4435896,
+      "error": 4436040
+    }
+  },
+  "shipped": {
+    "revision": "ae470c90a08976af0f95967c7f3f809d7ea827e1",
+    "kernel": "Linux 7.3.11-300.fc45.x86_64",
+    "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+    "logical_cpu": 2,
+    "thread_siblings": "2,6",
+    "available_cpus": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "node": "v24.22.3",
+    "zig": "0.17.1",
+    "target": "linux-x86_64-gnu",
+    "iterations": {
+      "primitive": 1000001,
+      "coercion": 1000001,
+      "long": 10001,
+      "error": 500001
+    },
+    "protocol_sha256": "370f1eb5509b0c8010186a64537eff4e6c154406e2915e6e10d107a4fcd89196",
+    "runner_sha256": "d79707ca7ca3786bbbd99b37d8ebc7fb2d8753b9ac5e2e7b0a1a0000e3419e01",
+    "input_sha256": {
+      "primitive": "fc9a16d45bb876c9c8762e56ce517f89a2939e6227feef1c07eb10271cc1d77b",
+      "coercion": "132378e6710de75c710f9145b1758e7a5eeb925958481ea81ff47029244df6b4",
+      "long": "15bf0eeb2c3cc47bf8cc164342267341140f93e359ad92c3e33ef55f42cb576d",
+      "error": "c6d56f581af984a3575e20b6c573ce3d5c598ab93e3be4d65a4ca4f82f7b5148"
+    },
+    "archive_sha256": [
+      "196b4883f5b52c5455ed7719af939201de0368c6148eba19cb51363bd75db160",
+      "196b4883f5b52c5455ed7719af939201de0368c6148eba19cb51363bd75db160",
+      "196b4883f5b52c5455ed7719af939201de0368c6148eba19cb51363bd75db160"
+    ],
+    "warm_archives_opened": [
+      "liboseo-runtime-c033e82bfab67936ddf84f71b40efe76cead80de6665d4e0131efdc12d4661f1.a",
+      "liboseo-runtime-2b2a00db1700028aab98ca923deb96405fe9f80d7a0213bd1a057c541bcb21d6.a",
+      "liboseo-runtime-13cd22bde7ad9a475ec60181b38caf8bb10f63f268a29d02c8b6f4ed72d2eb32.a"
+    ],
+    "traced_warm_links": {
+      "coercion": {
+        "zig_cc_invocations": 1,
+        "uses_cached_archive": true
+      },
+      "long": {
+        "zig_cc_invocations": 1,
+        "uses_cached_archive": true
+      },
+      "error": {
+        "zig_cc_invocations": 1,
+        "uses_cached_archive": true
+      }
+    },
+    "build_ns": {
+      "cold_build_ns": [
+        17231705776,
+        14337842177,
+        14295179802
+      ],
+      "warm_build_ns": [
+        400219101,
+        391121941,
+        412922491
+      ]
+    },
+    "median_build_ns": {
+      "cold_build_ns": 14337842177,
+      "warm_build_ns": 400219101
+    },
+    "build_mad_ratio": {
+      "cold_build_ns": 0.0029755087601980095,
+      "warm_build_ns": 0.02273044933954814
+    },
+    "call_ns": {
+      "primitive": [
+        1189518351,
+        1190277263,
+        1195586963,
+        1196188652,
+        1191102229,
+        1193416007,
+        1191951158
+      ],
+      "coercion": [
+        1698935325,
+        1697284623,
+        1704651973,
+        1695545563,
+        1699394299,
+        1696949907,
+        1703179940
+      ],
+      "long": [
+        716539422,
+        716625368,
+        717573792,
+        718365439,
+        717918903,
+        718920476,
+        722332688
+      ],
+      "error": [
+        1132959189,
+        1134143961,
+        1139007565,
+        1137884309,
+        1135654082,
+        1141666925,
+        1141590396
+      ]
+    },
+    "median_ns_per_call": {
+      "primitive": 1191.949966050034,
+      "coercion": 1698.933626066374,
+      "long": 71784.71182881712,
+      "error": 2275.764066471867
+    },
+    "call_mad_ratio": {
+      "primitive": 0.0014043318711218535,
+      "coercion": 0.0011686248268456012,
+      "long": 0.001395106043056788,
+      "error": 0.003256998071497267
+    },
+    "executable_bytes": {
+      "primitive": 4444000,
+      "coercion": 4450552,
+      "long": 4441544,
+      "error": 4441688
+    }
+  },
+  "comparison": {
+    "ratios": {
+      "median_ns_per_call/primitive": {
+        "ratio": 0.9924053212419398,
+        "limit": 1.1
+      },
+      "median_ns_per_call/coercion": {
+        "ratio": 0.9908500923703403,
+        "limit": 1.1
+      },
+      "median_ns_per_call/long": {
+        "ratio": 0.8985781934677879,
+        "limit": 1.1
+      },
+      "median_ns_per_call/error": {
+        "ratio": 0.99238297754974,
+        "limit": 1.1
+      },
+      "median_build_ns/cold_build_ns": {
+        "ratio": 1.0031339331365736,
+        "limit": 1.15
+      },
+      "median_build_ns/warm_build_ns": {
+        "ratio": 0.9784254718611187,
+        "limit": 1.1
+      },
+      "executable_bytes/primitive": {
+        "ratio": 1.0012743491716731,
+        "limit": 1.01
+      },
+      "executable_bytes/coercion": {
+        "ratio": 1.0012724707169751,
+        "limit": 1.01
+      },
+      "executable_bytes/long": {
+        "ratio": 1.0012732489670633,
+        "limit": 1.01
+      },
+      "executable_bytes/error": {
+        "ratio": 1.001273207635639,
+        "limit": 1.01
+      }
+    },
+    "noisy": {},
+    "failed": []
+  }
+}
