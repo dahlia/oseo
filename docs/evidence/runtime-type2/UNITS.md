@@ -42,6 +42,11 @@ does.
 7.  Test the safe range (moves).
 8.  Box the Boolean (moves).
 
+The trial built the private entry and stopped at `slot-ceiling`, before it
+counted operations. Adapter: 1 of 8. An adapter throws a `TypeError` for a
+non-Number operand, where the predicates return `false`, and it has no Boolean
+result.
+
 Decision: deferred. Failed: `slot-ceiling`. The decision record is
 *docs/evidence/number-predicates/DECISION.md* at commit `c29d28fa`.
 

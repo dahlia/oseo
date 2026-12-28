@@ -100,6 +100,10 @@
           "adapter": "stays"
         }
       ],
+      "adapter": {
+        "moved": 1,
+        "baseline": 8
+      },
       "decision": "defer",
       "record": {
         "commit": "c29d28faa27b2feb9fbf3d95f7f34669d880ba63",
