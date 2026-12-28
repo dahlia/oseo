@@ -18,8 +18,8 @@
 
 import { ffiModuleSyntax } from "./internal-ffi.ts";
 import {
-  privateIntrinsicExports,
-  privateStringModuleId,
+  isPrivateIntrinsicModuleId,
+  privateIntrinsicArities,
 } from "./private-intrinsics.ts";
 import type { ByteRange, Diagnostic } from "./source.ts";
 import { moduleNodeSyntax } from "./module-builtin.ts";
@@ -351,7 +351,7 @@ async function discoverModules(
     }
     if (loaded.diagnostics.length > 0) return;
     const intrinsic = loaded.privateIntrinsicModule;
-    if (intrinsic != null || canonicalId === privateStringModuleId) {
+    if (intrinsic != null || isPrivateIntrinsicModuleId(canonicalId)) {
       const site = request?.site.location ?? {
         range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
       };
@@ -365,7 +365,7 @@ async function discoverModules(
         return;
       }
       if (
-        canonicalId !== privateStringModuleId ||
+        !isPrivateIntrinsicModuleId(canonicalId) ||
         intrinsic.canonicalId !== canonicalId ||
         loaded.source != null ||
         loaded.builtin != null ||
@@ -388,12 +388,12 @@ async function discoverModules(
       originSites.set(canonicalId, request.site);
       // The placeholder gives the linker an identity for the import. A
       // private call resolves that identity without reading a runtime cell.
-      const exports = privateIntrinsicExports(intrinsic);
+      const arities = privateIntrinsicArities(intrinsic);
       modules.push({
         canonicalId,
         dependencies: [],
         resolutions: [],
-        sourceHash: JSON.stringify(exports),
+        sourceHash: JSON.stringify(Object.fromEntries(arities)),
         syntax: {
           kind: "module",
           sourceId: canonicalId,
@@ -401,7 +401,7 @@ async function discoverModules(
           imports: [],
           varNames: [],
           body: [],
-          exports: Object.keys(exports).map((name) => ({
+          exports: [...arities.keys()].map((name) => ({
             kind: "local",
             localName: name,
             exportedName: name,

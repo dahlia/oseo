@@ -25,11 +25,16 @@ import type {
   NativeBuildInput,
   NativeToolchain,
   PrivateFfiEntry,
+  PrivateIntrinsicRegistration,
   PrivateRuntimeEntry,
   RuntimeArchiveKeyInput,
   RuntimeInputProvider,
 } from "@oseo/compiler";
-import { describeTarget, privateStringModuleId } from "@oseo/compiler";
+import {
+  describeTarget,
+  privateIntrinsicModules,
+  privateStringModuleId,
+} from "@oseo/compiler";
 import { babelFrontend } from "@oseo/parser-babel";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -459,6 +464,75 @@ test("an unprepared build checks the private module registration", async () => {
   assert.equal(result.exitStatus, 1);
   assert.match(result.stderr, /Invalid private intrinsic registration/u);
   assert.deepEqual(state.plans, []);
+});
+
+const withRegistration = (
+  privateIntrinsicModule: PrivateIntrinsicRegistration,
+): RuntimeInputProvider => ({
+  getRuntimeInput: () => ({
+    ...stringReadRuntime.getRuntimeInput(),
+    privateIntrinsicModule,
+  }),
+});
+const stringRegistration = {
+  canonicalId: privateStringModuleId,
+  trustedImporters: [entryUrl.href],
+} as const;
+
+test("a listed registration is the single registration", async () => {
+  const state = fixture(stringReadSource);
+  const prepare = (runtime: RuntimeInputProvider) =>
+    prepareNativeRuntime(state.host, state.toolchain, target, runtime);
+  const listed = withRegistration([stringRegistration]);
+  const single = await prepare(stringReadRuntime);
+  await prepare(listed);
+  assert.deepEqual(state.keys[0], state.keys[1]);
+  const run = (runtime: RuntimeInputProvider) =>
+    runNativeUnits(
+      units,
+      "main.c",
+      state.host,
+      state.toolchain,
+      "enabled",
+      single,
+      "checked",
+      undefined,
+      runtime,
+    );
+  assert.equal((await run(listed)).stdout, "ran\n");
+  const plans = state.plans.length;
+  for (const changed of [[], [{ ...stringRegistration, trustedImporters: [] }]])
+    // eslint-disable-next-line no-await-in-loop -- Each refusal is independent.
+    await assert.rejects(run(withRegistration(changed)), {
+      name: "PreparedNativeRuntimeMismatchError",
+      message: /private intrinsic registration/u,
+    });
+  assert.equal(state.plans.length, plans);
+});
+
+test("private module registrations name each table module once", async () => {
+  const state = fixture(stringReadSource);
+  const absent = {
+    ...stringRegistration,
+    canonicalId: "oseo:private/absent",
+  } as const;
+  for (const [registration, location] of [
+    [absent, absent.canonicalId],
+    [[stringRegistration, absent], absent.canonicalId],
+    [[stringRegistration, stringRegistration], privateStringModuleId],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- Each refusal is independent.
+    await assert.rejects(
+      prepareNativeRuntime(
+        state.host,
+        state.toolchain,
+        target,
+        withRegistration(registration),
+      ),
+      { location, message: "Invalid private intrinsic registration." },
+    );
+  }
+  assert.deepEqual(state.keys, []);
 });
 
 test("private intrinsics require plain calls of the right arity", async () => {
@@ -962,6 +1036,29 @@ test("user modules cannot import private intrinsics", async () => {
       assert.match(
         result.stderr,
         /error\[OSEO1001\]: Module absent from the closed source snapshot/u,
+      );
+    }
+  }
+  assert.deepEqual(state.plans, []);
+});
+
+test("user modules cannot import any table module", async () => {
+  const state = fixture(stringReadSource);
+  for (const { id, exports } of privateIntrinsicModules) {
+    for (const source of [
+      ...Object.keys(exports).map((name) => `import { ${name} } from "${id}";`),
+      `import "${id}";`,
+      `import * as all from "${id}";`,
+      `export * from "${id}";`,
+      `await import("${id}");`,
+    ]) {
+      // eslint-disable-next-line no-await-in-loop -- Ordered import cases.
+      const result = await runModule(state, source, stringReadRuntime);
+      assert.equal(result.exitStatus, 1, source);
+      assert.match(
+        result.stderr,
+        /error\[OSEO1001\]: Module absent from the closed source snapshot/u,
+        source,
       );
     }
   }

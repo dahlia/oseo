@@ -63,7 +63,7 @@ import type {
   PrivateImportedCalls,
   ResolveState,
 } from "./hir.ts";
-import { privateStringArities } from "./private-intrinsics.ts";
+import { findPrivateIntrinsic } from "./private-intrinsics.ts";
 import type { ByteRange, Diagnostic, SourceRange } from "./source.ts";
 import type {
   BindingPatternMode,
@@ -1134,7 +1134,10 @@ function resolveExpressionBody(
         binding == null ? undefined : imports.targets.get(binding.id);
       if (target != null) {
         if (target.kind === "private-intrinsic") {
-          const arity = privateStringArities[target.name];
+          const arity = findPrivateIntrinsic(target.name)?.arity;
+          if (arity == null) {
+            throw new Error(`Unknown private intrinsic ${target.name}.`);
+          }
           if (expression.arguments.length !== arity) {
             state.diagnostics.push(
               sourceDiagnostic(

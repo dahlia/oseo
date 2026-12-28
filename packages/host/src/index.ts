@@ -19,7 +19,7 @@
 import {
   builtinModuleExports,
   isBuiltinModuleSpecifier,
-  privateStringModuleId,
+  isPrivateIntrinsicModuleId,
 } from "@oseo/compiler";
 
 import type {
@@ -980,7 +980,7 @@ export function createFileModuleLoader(
       }
       const diagnosticSourceId = referrer?.importerId ?? canonicalId;
       const diagnosticSpecifier = referrer?.specifier;
-      if (canonicalId === privateStringModuleId) {
+      if (isPrivateIntrinsicModuleId(canonicalId)) {
         return {
           diagnostics: [
             {
@@ -1062,7 +1062,7 @@ export const fileModuleResolver: ModuleResolver = {
   resolve(importerId, specifier) {
     if (
       isBuiltinModuleSpecifier(specifier.value) ||
-      specifier.value === privateStringModuleId
+      isPrivateIntrinsicModuleId(specifier.value)
     ) {
       return { canonicalId: specifier.value, diagnostics: [] };
     }

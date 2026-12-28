@@ -23,6 +23,8 @@
 // Fixed C output templates in this file are MIT (../MIT-LICENSE.txt).
 // Compiler logic is GPL-3.0-or-later (../LICENSE).
 
+import type { PrivateIntrinsicActivation } from "@oseo/compiler";
+
 /** Maximum executable C text assigned to one outlined native helper. */
 const chunkBytes = 16_384;
 
@@ -101,7 +103,7 @@ export function boundBody(
   usesCompletion: boolean,
   units?: BodyUnits,
   ownerUnit = 0,
-  hasStringBuilder = false,
+  activations: readonly PrivateIntrinsicActivation[] = [],
 ): BoundedBody | undefined {
   if (lines.reduce((size, line) => size + line.length, 0) <= chunkBytes) {
     return undefined;
@@ -173,10 +175,10 @@ export function boundBody(
       /\boseo_roots_release\(context, &frame\);/gu,
       () => "",
     );
-    if (hasStringBuilder) {
+    for (const { release, variable } of activations) {
       unit = replaceSyntax(
         unit,
-        /\boseo_private_string_release\(&string_builder\);/gu,
+        new RegExp(`\\b${release}\\(&${variable}\\);`, "gu"),
         () => "",
       );
     }
@@ -199,8 +201,7 @@ export function boundBody(
     "generator",
     "completion",
   ];
-  if (hasStringBuilder)
-    fields.set("string_builder", "OseoPrivateStringBuilder");
+  for (const { type, variable } of activations) fields.set(variable, type);
   const aliases = [
     ...shared.map((field) => `#define ${field} (body->${field})`),
     "#define frame (*body->frame)",
@@ -279,9 +280,9 @@ ${[...shared, "frame", ...fields.keys(), ...staticNames]
 ${units == null ? table : bodyUnit(table, ownerUnit)}
 #endif
 `;
-  const releaseBuilder = hasStringBuilder
-    ? "    oseo_private_string_release(&body.string_builder);\n"
-    : "";
+  const releaseActivations = activations
+    .map(({ release, variable }) => `    ${release}(&body.${variable});\n`)
+    .join("");
   const release = generator ? "" : "    oseo_roots_release(context, &frame);\n";
   const execution = `    ${typeName} body = {
         .frame = ${generator ? "NULL" : "&frame"},
@@ -297,7 +298,7 @@ ${units == null ? table : bodyUnit(table, ownerUnit)}
     while (continuation != SIZE_MAX) {
         continuation = ${name}_chunks[continuation](context, &body);
     }
-${releaseBuilder}${release}    return body.result;
+${releaseActivations}${release}    return body.result;
 `;
   return { declarations, execution };
 }

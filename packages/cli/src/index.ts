@@ -35,7 +35,7 @@ import type {
   ProcessRequest,
   FileFingerprint,
   GeneratedRuntimeInput,
-  RegisteredPrivateIntrinsicModule,
+  PrivateIntrinsicRegistration,
   RegExpPatternExtensions,
   RuntimeAsset,
   RuntimeInput,
@@ -55,6 +55,7 @@ import {
   compileSource,
   describeTarget,
   printMir,
+  privateIntrinsicRegistrations,
   renderDiagnostic,
   targetForExecutionHost,
 } from "@oseo/compiler";
@@ -119,8 +120,8 @@ import {
   generateRuntimeAssets,
   privateFfiAdapterGenerator,
   privateFfiEntryGenerator,
-  privateStringHeaderName,
-  readPrivateStringHeader,
+  privateIntrinsicHeaders,
+  readPrivateIntrinsicHeader,
   readGeneratedInput,
   sameGeneratedInput,
   snapshotGeneratedInput,
@@ -621,10 +622,15 @@ function snapshotRuntimeInput(runtime: RuntimeInput): RuntimeInput {
       intrinsic == null
         ? undefined
         : {
-            privateIntrinsicModule: Object.freeze({
-              canonicalId: intrinsic.canonicalId,
-              trustedImporters: Object.freeze([...intrinsic.trustedImporters]),
-            }),
+            privateIntrinsicModule: Object.freeze(
+              privateIntrinsicRegistrations(intrinsic).map(
+                ({ canonicalId, trustedImporters }) =>
+                  Object.freeze({
+                    canonicalId,
+                    trustedImporters: Object.freeze([...trustedImporters]),
+                  }),
+              ),
+            ),
           },
     ),
   });
@@ -1086,8 +1092,8 @@ export interface PreparedRuntimeAsset {
   readonly generated?: GeneratedRuntimeProvenance;
   /** Original digest of a bundled FFI provider or header. */
   readonly ffiInputDigest?: string;
-  /** Original digest of the header used by a private string registration. */
-  readonly privateStringHeaderDigest?: string;
+  /** Original digest of a header that an authorized private module uses. */
+  readonly privateHeaderDigest?: string;
   readonly kind: RuntimeAsset["kind"];
   readonly location: string;
   readonly name: string;
@@ -1112,7 +1118,7 @@ export interface PreparedRuntimeAsset {
  * is provenance for a failure report, not a per-execution check.
  *
  * Ordinary reviewed assets are fixed for the lifetime of the process.
- * An authorized private string module also pins its header, which is
+ * An authorized private intrinsic module also pins its header, which is
  * rechecked alongside generated inputs before native build steps.
  */
 export interface PreparedNativeRuntime {
@@ -1131,8 +1137,8 @@ export interface PreparedNativeRuntime {
    * means the runtime registered none.
    */
   readonly generatedInputs?: readonly GeneratedRuntimeInput[];
-  /** Trust record that admitted the prepared module entries. */
-  readonly privateIntrinsicModule?: RegisteredPrivateIntrinsicModule;
+  /** Trust records that admitted the prepared module entries. */
+  readonly privateIntrinsicModule?: PrivateIntrinsicRegistration;
   /** The executable every build of this preparation invokes. */
   readonly compilerPath: string;
   readonly host: CompilerHost;
@@ -1297,15 +1303,24 @@ function requirePreparedNativeRuntime(
   ) {
     throw new PreparedNativeRuntimeMismatchError("generated runtime input");
   }
-  const heldIntrinsic = prepared.privateIntrinsicModule;
-  const activeIntrinsic = observed.runtime.privateIntrinsicModule;
+  const heldIntrinsics = privateIntrinsicRegistrations(
+    prepared.privateIntrinsicModule,
+  );
+  const activeIntrinsics = privateIntrinsicRegistrations(
+    observed.runtime.privateIntrinsicModule,
+  );
   if (
-    heldIntrinsic?.canonicalId !== activeIntrinsic?.canonicalId ||
-    heldIntrinsic?.trustedImporters.length !==
-      activeIntrinsic?.trustedImporters.length ||
-    heldIntrinsic?.trustedImporters.some(
-      (id, index) => id !== activeIntrinsic?.trustedImporters[index],
-    )
+    heldIntrinsics.length !== activeIntrinsics.length ||
+    heldIntrinsics.some((held, position) => {
+      const active = activeIntrinsics[position]!;
+      return (
+        held.canonicalId !== active.canonicalId ||
+        held.trustedImporters.length !== active.trustedImporters.length ||
+        held.trustedImporters.some(
+          (id, index) => id !== active.trustedImporters[index],
+        )
+      );
+    })
   ) {
     throw new PreparedNativeRuntimeMismatchError(
       "private intrinsic registration",
@@ -1333,22 +1348,25 @@ async function requirePreparedGeneratedInputs(
   prepared: PreparedNativeRuntime,
   host: CompilerHost,
 ): Promise<void> {
-  if (prepared.privateIntrinsicModule != null) {
+  for (const [name, label] of privateIntrinsicHeaders(
+    prepared.privateIntrinsicModule,
+  )) {
     const header = prepared.assets.find(
-      (asset) =>
-        asset.kind === "header" && asset.name === privateStringHeaderName,
+      (asset) => asset.kind === "header" && asset.name === name,
     );
     const captured =
       header == null
         ? undefined
-        : await readPrivateStringHeader(host, new URL(header.location)).catch(
-            () => undefined,
-          );
+        : // eslint-disable-next-line no-await-in-loop -- Check in order.
+          await readPrivateIntrinsicHeader(
+            host,
+            new URL(header.location),
+          ).catch(() => undefined);
     if (
       captured == null ||
-      captured.inputDigest !== header?.privateStringHeaderDigest
+      captured.inputDigest !== header?.privateHeaderDigest
     ) {
-      throw new PreparedNativeRuntimeMismatchError("private string header");
+      throw new PreparedNativeRuntimeMismatchError(`private ${label} header`);
     }
   }
   for (const input of prepared.generatedInputs ?? []) {
@@ -1395,10 +1413,11 @@ async function captureBundledRuntimeInputs(
         : [],
     ),
   );
+  const privateHeaders = privateIntrinsicHeaders(
+    runtime.privateIntrinsicModule,
+  );
   const privateHeader = (asset: RuntimeAsset) =>
-    runtime.privateIntrinsicModule != null &&
-    asset.kind === "header" &&
-    asset.name === privateStringHeaderName;
+    asset.kind === "header" && privateHeaders.has(asset.name);
   return new Map(
     await Promise.all(
       runtime.assets
@@ -1408,7 +1427,7 @@ async function captureBundledRuntimeInputs(
             [
               asset.name,
               privateHeader(asset)
-                ? await readPrivateStringHeader(host, asset.url)
+                ? await readPrivateIntrinsicHeader(host, asset.url)
                 : await readGeneratedInput(host, asset.url.href, true),
             ] as const,
         ),
@@ -1497,6 +1516,9 @@ export async function prepareNativeRuntime(
   // Generated inputs are copied at the same point, URLs included.
   const generatedInputs = runtime.generatedInputs ?? [];
   const bundled = await captureBundledRuntimeInputs(host, runtime);
+  const privateHeaders = privateIntrinsicHeaders(
+    runtime.privateIntrinsicModule,
+  );
   const registeredAssets: readonly PreparedRuntimeAsset[] = await Promise.all(
     descriptors.map(async (descriptor) => {
       const file = bundled.get(descriptor.name);
@@ -1509,10 +1531,8 @@ export async function prepareNativeRuntime(
         };
         return Object.assign(
           asset,
-          runtime.privateIntrinsicModule != null &&
-            descriptor.kind === "header" &&
-            descriptor.name === privateStringHeaderName
-            ? { privateStringHeaderDigest: file.inputDigest }
+          descriptor.kind === "header" && privateHeaders.has(descriptor.name)
+            ? { privateHeaderDigest: file.inputDigest }
             : { ffiInputDigest: file.inputDigest },
         );
       }

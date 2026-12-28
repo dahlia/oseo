@@ -16,30 +16,136 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Virtual module identity reserved for the runtime's string intrinsics. */
-export const privateStringModuleId = "oseo:private/string";
+import type {
+  PrivateIntrinsicActivation,
+  PrivateIntrinsicExport,
+  PrivateIntrinsicModuleDefinition,
+  PrivateIntrinsicModuleId,
+} from "./private-modules/definition.ts";
+import {
+  privateStringModule,
+  privateStringModuleId,
+} from "./private-modules/string.ts";
 
-/** The complete set of private string exports and their direct call arities. */
-export const privateStringArities = {
-  codeUnitAt: 2,
-  appendUnit: 1,
-  finishString: 0,
-} as const;
+export type {
+  PrivateIntrinsicActivation,
+  PrivateIntrinsicExport,
+  PrivateIntrinsicModuleDefinition,
+  PrivateIntrinsicModuleId,
+} from "./private-modules/definition.ts";
+export { privateStringModuleId } from "./private-modules/string.ts";
 
-/** A compiler-known intrinsic callable only through a trusted import. */
-export type PrivateIntrinsicName = keyof typeof privateStringArities;
+/** An export name. It selects one export of the whole table. */
+export type PrivateIntrinsicName = string;
 
-/** Test a source export name against the private string module's exports. */
-export function isPrivateStringIntrinsic(
+/** An export together with the module that must be authorized to use it. */
+export interface PrivateIntrinsic extends PrivateIntrinsicExport {
+  readonly module: PrivateIntrinsicModuleDefinition;
+}
+
+interface PrivateIntrinsicIndex {
+  readonly modules: ReadonlyMap<string, PrivateIntrinsicModuleDefinition>;
+  readonly intrinsics: ReadonlyMap<PrivateIntrinsicName, PrivateIntrinsic>;
+}
+
+/**
+ * Index definitions by module ID and by export name. A call target carries
+ * only the export name, so names are unique across modules, and one entry
+ * can use several modules, so their C locals are too.
+ */
+export function indexPrivateIntrinsics(
+  definitions: readonly PrivateIntrinsicModuleDefinition[],
+): PrivateIntrinsicIndex {
+  const modules = new Map<string, PrivateIntrinsicModuleDefinition>();
+  const intrinsics = new Map<PrivateIntrinsicName, PrivateIntrinsic>();
+  const activations = new Map<string, PrivateIntrinsicActivation>();
+  for (const module of definitions) {
+    if (modules.has(module.id)) {
+      throw new Error(`Private module ${module.id} is defined twice.`);
+    }
+    modules.set(module.id, module);
+    for (const [name, definition] of Object.entries(module.exports)) {
+      if (intrinsics.has(name)) {
+        throw new Error(`Private intrinsic ${name} is defined twice.`);
+      }
+      intrinsics.set(name, { ...definition, module });
+      const { activation } = definition;
+      if (activation == null) continue;
+      const { variable } = activation;
+      if ((activations.get(variable) ?? activation) !== activation) {
+        throw new Error(`Private activation ${variable} is defined twice.`);
+      }
+      activations.set(variable, activation);
+    }
+  }
+  return { modules, intrinsics };
+}
+
+type PrivateIntrinsicModules = readonly PrivateIntrinsicModuleDefinition[];
+
+/** The module table. A new module adds its own file and one line here. */
+export const privateIntrinsicModules: PrivateIntrinsicModules = [
+  // Keep one module on each line so that parallel additions merge easily.
+  privateStringModule,
+];
+
+const table = indexPrivateIntrinsics(privateIntrinsicModules);
+
+/** Find a module definition by its canonical ID. */
+export function findPrivateIntrinsicModule(
+  id: string | undefined,
+): PrivateIntrinsicModuleDefinition | undefined {
+  return id == null ? undefined : table.modules.get(id);
+}
+
+/** Test for a module that user code must never reach. */
+export function isPrivateIntrinsicModuleId(
+  id: string | undefined,
+): id is PrivateIntrinsicModuleId {
+  return findPrivateIntrinsicModule(id) != null;
+}
+
+/** Find an export of any table module by its source name. */
+export function findPrivateIntrinsic(
   name: string | undefined,
-): name is PrivateIntrinsicName {
-  return name != null && Object.hasOwn(privateStringArities, name);
+): PrivateIntrinsic | undefined {
+  return name == null ? undefined : table.intrinsics.get(name);
+}
+
+/** Short module name for diagnostics and provenance, such as `string`. */
+export function privateIntrinsicModuleLabel(id: string): string {
+  return id.replace(/^oseo:private\//u, "");
 }
 
 /** The composing runtime authorizes specific canonical entry URLs. */
 export interface RegisteredPrivateIntrinsicModule {
-  readonly canonicalId: typeof privateStringModuleId;
+  readonly canonicalId: PrivateIntrinsicModuleId;
   readonly trustedImporters: readonly string[];
+}
+
+/** One authorized module, or a list with at most one record per module. */
+export type PrivateIntrinsicRegistration =
+  | RegisteredPrivateIntrinsicModule
+  | readonly RegisteredPrivateIntrinsicModule[];
+
+/** List the records of a registration in the order they were given. */
+export function privateIntrinsicRegistrations(
+  registration: PrivateIntrinsicRegistration | undefined,
+): readonly RegisteredPrivateIntrinsicModule[] {
+  if (registration == null) return [];
+  return "canonicalId" in registration ? [registration] : registration;
+}
+
+/** Test whether a registration lets one entry import one module. */
+export function trustsPrivateIntrinsicImporter(
+  registration: PrivateIntrinsicRegistration | undefined,
+  moduleId: string | undefined,
+  importerId: string,
+): boolean {
+  return privateIntrinsicRegistrations(registration).some(
+    ({ canonicalId, trustedImporters }) =>
+      canonicalId === moduleId && trustedImporters.includes(importerId),
+  );
 }
 
 /** Scan sites have no callable runtime binding or generic lowering. */
@@ -64,9 +170,18 @@ export function registerUriScanImports(
   return registration;
 }
 
-/** Only the scan's registry sees its extra exports. */
-export function privateIntrinsicExports(
+/** Export arities by name. Only the scan's registry sees its extra exports. */
+export function privateIntrinsicArities(
   registration: RegisteredPrivateIntrinsicModule,
-): typeof uriScanArities | typeof privateStringArities {
-  return scanModules.has(registration) ? uriScanArities : privateStringArities;
+): ReadonlyMap<string, number> {
+  if (scanModules.has(registration)) {
+    return new Map(Object.entries(uriScanArities));
+  }
+  const module = findPrivateIntrinsicModule(registration.canonicalId);
+  return new Map(
+    Object.entries(module?.exports ?? {}).map(([name, { arity }]) => [
+      name,
+      arity,
+    ]),
+  );
 }

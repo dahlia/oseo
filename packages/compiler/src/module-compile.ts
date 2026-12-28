@@ -36,9 +36,12 @@ import {
 } from "./hir-build.ts";
 import { ffiAdapterName, type RegisteredFfiModule } from "./internal-ffi.ts";
 import {
-  isPrivateStringIntrinsic,
-  privateStringModuleId,
-  type RegisteredPrivateIntrinsicModule,
+  findPrivateIntrinsic,
+  isPrivateIntrinsicModuleId,
+  privateIntrinsicModuleLabel,
+  type PrivateIntrinsicRegistration,
+  privateIntrinsicRegistrations,
+  trustsPrivateIntrinsicImporter,
 } from "./private-intrinsics.ts";
 import {
   provePrivateUriScan,
@@ -678,10 +681,12 @@ function compileModuleTable(
     graph.modules.map((module) => [module.canonicalId, module]),
   );
   // Private import cells name compiler operations and have no JS value.
-  const intrinsics = nodes.get(privateStringModuleId);
+  const intrinsics = graph.modules.find(({ canonicalId }) =>
+    isPrivateIntrinsicModuleId(canonicalId),
+  );
   if (intrinsics != null || privateUriScanRegistration(graph) != null) {
-    const request = graph.requests?.find(
-      (candidate) => candidate.targetId === privateStringModuleId,
+    const request = graph.requests?.find((candidate) =>
+      isPrivateIntrinsicModuleId(candidate.targetId),
     );
     const site = nodes.get(graph.entryId) ?? intrinsics!;
     return {
@@ -1348,9 +1353,7 @@ export function compilePrivateFfiEntry(
   modules: readonly RegisteredFfiModule[],
   sites: ReadonlyMap<string, string>,
   options: {
-    readonly privateIntrinsicModule?:
-      | RegisteredPrivateIntrinsicModule
-      | undefined;
+    readonly privateIntrinsicModule?: PrivateIntrinsicRegistration | undefined;
     readonly specialization?: CompilerOptions["specialization"];
   } = {},
 ): PrivateFfiCompilationResult {
@@ -1361,41 +1364,45 @@ export function compilePrivateFfiEntry(
   const refuse = (site: LocatedSyntax, message: string): CompilationResult => ({
     diagnostics: [sourceDiagnostic(graph.entryId, site, message)],
   });
+  const registration = options.privateIntrinsicModule;
   const scan = privateUriScanRegistration(graph);
   if (scan != null) {
     if (
       modules.length ||
       sites.size ||
-      options.privateIntrinsicModule != null
+      privateIntrinsicRegistrations(registration).length
     ) {
       return refuse(node.syntax, "Conflicting private URI scan registration.");
     }
     return provePrivateUriScan(graph, node.syntax);
   }
-  const intrinsic = options.privateIntrinsicModule;
-  const intrinsicAliases = new Set<string>();
+  /** Module label of each imported intrinsic, by its local name. */
+  const intrinsicAliases = new Map<string, string>();
   for (const imported of node.syntax.imports) {
-    if (imported.specifier.value !== privateStringModuleId) continue;
+    const moduleId = imported.specifier.value;
+    if (!isPrivateIntrinsicModuleId(moduleId)) continue;
     if (
-      intrinsic?.canonicalId !== privateStringModuleId ||
-      !intrinsic.trustedImporters.includes(graph.entryId)
+      !trustsPrivateIntrinsicImporter(registration, moduleId, graph.entryId)
     ) {
       return refuse(imported, "Unregistered private intrinsic import.");
     }
+    const label = privateIntrinsicModuleLabel(moduleId);
     if (
-      !isPrivateStringIntrinsic(imported.importedName) ||
+      findPrivateIntrinsic(imported.importedName)?.module.id !== moduleId ||
       imported.localName == null
     ) {
-      return refuse(imported, "Unknown private string intrinsic import.");
+      return refuse(imported, `Unknown private ${label} intrinsic import.`);
     }
-    intrinsicAliases.add(imported.localName);
+    intrinsicAliases.set(imported.localName, label);
   }
-  if (intrinsicAliases.size > 0) {
+  const [entryLabel] = intrinsicAliases.values();
+  if (entryLabel != null) {
     const declaration = loopLexicalDeclaration(node.syntax.body, false);
     if (declaration != null) {
       return refuse(
         declaration,
-        "A private string entry cannot declare lexical bindings in a loop.",
+        `A private ${entryLabel} entry cannot declare lexical bindings ` +
+          "in a loop.",
       );
     }
   }
@@ -1403,7 +1410,7 @@ export function compilePrivateFfiEntry(
     if (
       (exported.kind === "local" && intrinsicAliases.has(exported.localName)) ||
       ("specifier" in exported &&
-        exported.specifier.value === privateStringModuleId)
+        isPrivateIntrinsicModuleId(exported.specifier.value))
     ) {
       return refuse(
         exported,
@@ -1421,9 +1428,9 @@ export function compilePrivateFfiEntry(
     const cell = linked.cells.find((c) => c.id === imported.cellId);
     if (cell == null)
       return refuse(node.syntax, "Unregistered private import.");
-    if (cell.moduleId === privateStringModuleId) {
+    if (isPrivateIntrinsicModuleId(cell.moduleId)) {
       if (
-        !isPrivateStringIntrinsic(cell.localName) ||
+        findPrivateIntrinsic(cell.localName)?.module.id !== cell.moduleId ||
         !intrinsicAliases.has(imported.localName)
       ) {
         return refuse(node.syntax, "Unregistered private intrinsic import.");
