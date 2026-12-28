@@ -125,7 +125,7 @@ export interface PrivateFfiAdapter {
   readonly trustedEntries: readonly string[];
   readonly logicalHeader: string;
   readonly header: string;
-  /** An absent bundled provider selects the target toolchain's memcmp. */
+  /** Omit only for a system header in the selected target's inventory. */
   readonly provider?: string;
 }
 
