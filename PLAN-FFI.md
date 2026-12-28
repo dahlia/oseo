@@ -672,7 +672,9 @@ Pilot and rollout
     the expected pointer type. Exercise rooting under forced collection and
     the relevant sanitizer configurations.
 3.  The pilot evaluated `Math.atan2()` and
-    [retained its C implementation][atan2-decision]. Apply the pilot's
+    [retained its C implementation][atan2-decision]. The
+    [`Math.pow()` comparison](./docs/evidence/pow-ffi/README.md) reached a
+    bundled provider but failed the resource gate. Apply the pilot's
     adoption checks to current-FFI candidates in the
     [first runtime stage][migration-work-plan]. Check ordered conversion,
     thrown values, missing arguments, special numeric values, and function

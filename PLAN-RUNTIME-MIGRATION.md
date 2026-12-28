@@ -150,6 +150,13 @@ intrinsics, and FFI contract as the admission boundary. A candidate that needs
 a new ABI, intrinsic, or lowering feature belongs in Type 3. A working small
 helper must also qualify through its caller before it can replace native code.
 
+The [Number predicate trial](./docs/evidence/number-predicates/DECISION.md)
+deferred all four predicates. Its constant-return control hits the same
+active-frame limit as the full candidate. Every ordinary private entry
+charges a frame and creates an environment and function object. For a C
+path that succeeds with zero slots free, check this boundary before
+evaluating the scalar body or measuring its cost.
+
 Close this stage with an adoption or a deferral for every unit in the
 refreshed Type 2 inventory.
 Record the failed criterion and the condition for reopening each deferral.
@@ -159,6 +166,13 @@ such qualification. If every candidate is deferred, internal FFI work can
 continue while both previews remain pending. The historical `Math.atan2()`
 stack result remains a deferral. Its next attempt requires evidence at the
 matched conversion edges, including a sibling callback.
+
+The [version 1 screen](./docs/evidence/pow-ffi/SCREEN.md) found a
+bundled provider for `Math.pow()`. The
+[private entry](./docs/evidence/pow-ffi/README.md) reached its generated
+adapter but changed successful calls at the slot ceiling into `OSEO2001`
+and changed which limit failed first during coercion. Keep the C implementation.
+Both previews remain pending. A new entry lowering belongs in Type 3.
 
 ### Complete the expanded FFI plan
 
