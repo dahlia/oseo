@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { emitFfiTables } from "@oseo/backend-c";
 import {
   findPrivateIntrinsic,
   type FfiCapability,
@@ -24,7 +25,6 @@ import {
   type RegisteredFfiCapability,
   type RuntimeInput,
 } from "@oseo/compiler";
-import { emitFfiTables } from "./ffi-static-table.ts";
 
 interface FfiCapabilityEmitter {
   /**

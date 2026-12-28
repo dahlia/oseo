@@ -276,3 +276,31 @@ test(
     );
   },
 );
+
+test("keeps the SDK before the host libraries", { skip: !supported }, () => {
+  const adapter = createHostCcToolchain(options);
+  const linkInputs = {
+    target: target.name,
+    sdkDigest: "a".repeat(64),
+    archives: ["provider.a"],
+  };
+  const plan = adapter.createBuildPlan({ ...input, linkInputs });
+  assert.ok(plan.requests[0]!.args.includes("oseo-sdk"));
+  assert.deepEqual(plan.requests.at(-1)!.args.slice(-5, -2), [
+    "oseo-sdk/provider.a",
+    "-lm",
+    "-lpthread",
+  ]);
+  assert.throws(() =>
+    adapter.createBuildPlan({
+      ...input,
+      linkInputs: { ...linkInputs, target: foreign.name },
+    }),
+  );
+  assert.throws(() =>
+    adapter.createBuildPlan({
+      ...input,
+      linkInputs: { ...linkInputs, archives: ["/host/lib.a"] },
+    }),
+  );
+});
