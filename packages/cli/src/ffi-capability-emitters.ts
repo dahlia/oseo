@@ -24,6 +24,7 @@ import {
   type RegisteredFfiCapability,
   type RuntimeInput,
 } from "@oseo/compiler";
+import { emitFfiTables } from "./ffi-static-table.ts";
 
 interface FfiCapabilityEmitter {
   /**
@@ -37,9 +38,9 @@ interface FfiCapabilityEmitter {
   ) => string;
 }
 
-const emitters: Readonly<
-  Partial<Record<FfiCapability["kind"], FfiCapabilityEmitter>>
-> = {};
+const emitters = {
+  table: { module: "oseo:private/table", emit: emitFfiTables },
+} satisfies Partial<Record<FfiCapability["kind"], FfiCapabilityEmitter>>;
 
 /** Emit declarations private to one generated entry's translation unit. */
 export function emitFfiCapabilityDeclarations(
@@ -57,7 +58,7 @@ export function emitFfiCapabilityDeclarations(
       }
     }
   }
-  return Object.entries(emitters)
+  return Object.entries<FfiCapabilityEmitter>(emitters)
     .map(([kind, emitter]) => {
       if (emitter.module != null && !modules.has(emitter.module)) return "";
       const matching = grants.filter(

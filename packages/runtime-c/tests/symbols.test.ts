@@ -90,6 +90,12 @@ const privateStringHeader = assets.find(
 const privateRealmHeader = assets.find(
   (asset) => asset.name === "runtime_private_realm.h",
 );
+const privateTableHeader = assets.find(
+  (asset) => asset.name === "runtime_private_table.h",
+);
+const unicodeViewsHeader = assets.find(
+  (asset) => asset.name === "runtime_unicode_table_views.h",
+);
 const sources = assets.filter((asset) => asset.kind === "source");
 
 test("keeps the reviewed ordered runtime asset list", () => {
@@ -150,6 +156,8 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_atomics.c"],
       ["source", "runtime_agent.c"],
       ["source", "runtime_realm.c"],
+      ["header", "runtime_private_table.h"],
+      ["header", "runtime_unicode_table_views.h"],
     ],
   );
 });
@@ -176,6 +184,7 @@ test("keeps the internal header out of the generated-code boundary", () => {
     }
     if (source.name === "runtime_string.c") {
       expected.push("runtime_unicode_tables.h");
+      expected.push("runtime_unicode_table_views.h");
     }
     if (source.name === "runtime_uri.c") {
       expected.push("runtime_uri_scan.generated.h");
@@ -204,9 +213,12 @@ test("defines each declared runtime symbol exactly once", () => {
   );
   assert.ok(privateStringHeader);
   assert.ok(privateRealmHeader);
+  assert.ok(privateTableHeader && unicodeViewsHeader);
   const privateDeclarations = [
     ...parseFunctions(privateStringHeader.source),
     ...parseFunctions(privateRealmHeader.source),
+    ...parseFunctions(privateTableHeader.source),
+    ...parseFunctions(unicodeViewsHeader.source),
   ];
   assert.deepEqual(
     privateDeclarations.map((entry) => entry.name),
@@ -224,6 +236,12 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_realm_create_promise",
       "oseo_private_realm_resolve_promise",
       "oseo_private_realm_reject_promise",
+      "oseo_private_table_key",
+      "oseo_private_table_index",
+      "oseo_private_table_count",
+      "oseo_private_table_invalid",
+      "oseo_private_table_bigint",
+      "oseo_private_unicode_uppercase_find",
     ],
   );
   const definitionCounts = new Map<string, number>();

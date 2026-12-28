@@ -25,6 +25,8 @@ boundary changes.
     integer value checks, conversions, and target assertions.
  -  The fixed C templates in *packages/backend-c/src/ffi/outputs.ts* cover
     output slots, status and length checks, and result array construction.
+ -  The C templates in *packages/cli/src/ffi-static-table.ts* assert the
+    provider's layout and read values through checked native table views.
  -  The fixed C templates in *packages/backend-c/src/ffi/utf16.ts* check
     String arguments and pass borrowed UTF-16 prefixes to native callees.
 
@@ -78,6 +80,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_primitive.c`
  -  `runtime_private_realm.h`
  -  `runtime_private_string.h`
+ -  `runtime_private_table.h`
  -  `runtime_process.c`
  -  `runtime_promise.c`
  -  `runtime_property.c`
@@ -92,6 +95,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_string_match.c`
  -  `runtime_symbol.c`
  -  `runtime_typed_array.c`
+ -  `runtime_unicode_table_views.h`
  -  `runtime_uri.c`
  -  `runtime_uri_scan.generated.h`
  -  `runtime_weak_collection.c`

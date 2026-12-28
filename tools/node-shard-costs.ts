@@ -42,6 +42,8 @@ export const nodeShardCosts = {
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
     "tests/runtime-ffi-capabilities.test.ts": 90,
+    "tests/runtime-ffi-table.test.ts": 90,
+    "tests/runtime-ffi-unicode-probe.test.ts": 150,
     "tests/runtime-ffi-inventory.test.ts": 90,
     "tests/runtime-ffi-outputs.test.ts": 217,
     "tests/runtime-ffi-scalars.test.ts": 90,
@@ -195,6 +197,8 @@ export const nodeShardCosts = {
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
     "tests/runtime-ffi-capabilities.test.ts": 90,
+    "tests/runtime-ffi-table.test.ts": 90,
+    "tests/runtime-ffi-unicode-probe.test.ts": 150,
     "tests/runtime-ffi-inventory.test.ts": 90,
     "tests/runtime-ffi-outputs.test.ts": 90,
     "tests/runtime-ffi-scalars.test.ts": 90,
