@@ -45,13 +45,20 @@ const emitted = await runNativeCli(
 );
 assert.equal(emitted.exitStatus, 0, emitted.stderr);
 const driver = await readFile(new URL("limits.c", import.meta.url), "utf8");
+const observer = await readFile(new URL("peaks.c", import.meta.url), "utf8");
 const source = driver + "\n" + emitted.stdout;
 await writeFile(join(directory, mode + ".c"), source);
 for (const gc of ["ordinary", "forced"]) {
   const marker = "scalar-" + gc;
   // eslint-disable-next-line no-await-in-loop -- Keep call histories paired.
   const result = await runNativeUnits(
-    { sources: [{ source, sourceName: "limits.c" }], prebuiltObjectPaths: [] },
+    {
+      sources: [
+        { source, sourceName: "limits.c" },
+        { source: observer, sourceName: "peaks.c" },
+      ],
+      prebuiltObjectPaths: [],
+    },
     "limits.c",
     {
       ...host,

@@ -1,7 +1,11 @@
 Scalar entry results
 ====================
 
-Keep the C implementation. The [four-function trial](./SCREEN.md) failed
+Keep the C implementation. The [second trial](./SUCCESSOR.md) still
+exceeds the optimized stack limit. The results below describe the first
+trial at `69be42cb`. Use that revision for its replay.
+
+The [first four-function trial](./SCREEN.md) failed
 both physical stack criteria on Linux x86-64. Do not open either preview.
 The [prototype](./DESIGN.md) closes the logical frame gap in private
 fixtures. It changes no production compiler, ABI, registry or runtime asset.
@@ -81,7 +85,8 @@ a Boolean. It checks changed inputs and the virtual import identity. The
 musl test links the same native caller and inspects a static AArch64 ELF
 containing `scalar_probe()`. It does not execute that target.
 
-The property compares every binary operation with its generic C original.
+The first property compared arithmetic and bitwise operations with their
+generic C originals. The second trial adds comparisons and Boolean cases.
 Each host supplies a second oracle, restricted for exponentiation to cases
 with a specified exact result. Use the same test sources for Node.js and
 Deno 2.9.8. Set `OSEO_NATIVE_BUILD_CONFIG=optimized` to repeat the native

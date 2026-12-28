@@ -27,13 +27,13 @@ class Edge(gdb.Breakpoint):
         if self.name == dispatch:
             number += 1
             base = rsp()
-            return number >= 38
+            return 38 <= number <= 41
         if number:
             events.append((number, self.name, base - rsp()))
         return False
 
 
-bp = Edge(dispatch)
+Edge(dispatch)
 for i in range(4):
     Edge("generated_c_oseo_function_" + str(i))
 try:
@@ -55,12 +55,12 @@ for index in range(38, 42):
         steps += 1
         assert steps < 1000000
     events.append((number, "terminal", peak))
-bp.enabled = False
-observations = events.copy()
-assert sum("generated_c_" in name for _, name, _ in events) == 44
-assert sum(name == "scalar_floor" for _, name, _ in events) == 2 * int(selected)
 gdb.execute("continue", to_string=True)
 assert int(gdb.parse_and_eval("$_exitcode")) == 0
-for event in observations:
+assert number == 122
+for event in events:
     print("edge", *event)
+assert sum("generated_c_" in name for _, name, _ in events) == 54
+floor_calls = [i for i, name, _ in events if name == "scalar_floor"]
+assert len(floor_calls) == 13 * int(selected)
 print("complete")

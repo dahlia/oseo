@@ -21,8 +21,9 @@ export function scalar(op: number, x: number, y: number): number {
   if (op === 2) {
     let bits = x >>> 0;
     for (let i = 0; i < 32; i++) {
-      if ((bits & 0x80000000) !== 0) return i;
-      bits = bits << 1;
+      if (bits >= 2147483648) return i;
+      // Only words below 2^31 reach the doubling step.
+      bits = bits + bits;
     }
     return 32;
   }
