@@ -339,6 +339,7 @@ deno test -A tests/runtime-ffi-scalars.test.ts \
   tests/property/ffi-scalars.property.test.ts
 """,
   "deno test -A tests/runtime-ffi-bytes.test.ts",
+  "deno test -A tests/property/ffi-bytes.property.test.ts",
 ]
 
 [tasks."test:native"]

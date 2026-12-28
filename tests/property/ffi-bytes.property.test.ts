@@ -28,7 +28,10 @@ import {
   targetForExecutionHost,
   type FfiByteRange,
 } from "../../packages/compiler/src/index.ts";
-import { createNodeHost } from "../../packages/host/src/index.ts";
+import {
+  createDenoHost,
+  createNodeHost,
+} from "../../packages/host/src/index.ts";
 import { parseFfiDeclaration } from "../../packages/parser-babel/src/index.ts";
 import { withNativeFixture } from "../../packages/testkit/src/index.ts";
 import { withRangesProgram } from "../fixtures/ffi-bytes/program.ts";
@@ -39,7 +42,10 @@ const { assertAsyncProperty, assertProperty, propertySize } = await import(
 );
 
 const large = propertySize() === "large";
-const host = createNodeHost();
+const host =
+  Object.getOwnPropertyDescriptor(globalThis, "Deno")?.value == null
+    ? createNodeHost()
+    : createDenoHost();
 const nativeTarget = targetForExecutionHost(host.executionHost!);
 const access = fc.constantFrom("in" as const, "out" as const, "inout" as const);
 
