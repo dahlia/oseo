@@ -63,7 +63,7 @@ assets takes the next ABI version when it merges.
 | Property seed blocks      | One 256-seed block per new property file, from `0x6000b200`                                                                          | F4-03                 |
 | Architecture decisions    | The next free ADR numbers for the completion model and the format freeze                                                             | F4-09, F8-01          |
 
-The private FFI components own these parts of the generated adapters:
+The private runtime units own these parts:
 
  -  *packages/compiler/src/ffi-inventory.ts* selects private FFI headers,
     prototypes, typedefs, and providers for each target.
