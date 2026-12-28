@@ -357,6 +357,15 @@ test(
       // and single-word flags. Keep spaces inside each input path.
       const [flags, inputs] = invocation.split(` -o ${plan.executablePath} `);
       assert.ok(flags && inputs);
+      const archive = plan.runtimeArchivePath!;
+      const { variables } = prepared.toolchainEnvironment;
+      const paths = [
+        archive,
+        variables.ZIG_GLOBAL_CACHE_DIR,
+        variables.ZIG_LOCAL_CACHE_DIR,
+        variables.XDG_CACHE_HOME,
+        variables.HOME,
+      ];
       const files: string[] = [];
       let path = "";
       for (const word of inputs.split(" ")) {
@@ -366,12 +375,14 @@ test(
         }
         path = path ? path + " " + word : word;
         if (!/\.[oa]$/u.test(path)) continue;
+        // A shorter prefix can itself be an unrelated existing file.
+        if (paths.some((input) => input?.startsWith(path + " "))) continue;
         if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
         files.push(path);
         path = "";
       }
       assert.equal(path, "", "unrecognized Zig linker input");
-      assert.ok(files.includes(plan.runtimeArchivePath!));
+      assert.ok(files.includes(archive));
       const traced = await concrete.run({
         ...link,
         args: [
