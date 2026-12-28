@@ -18,7 +18,7 @@
 
 import { parse } from "@babel/parser";
 import {
-  privateStringModuleId,
+  isPrivateIntrinsicModuleId,
   type Diagnostic,
   type SourceInput,
 } from "@oseo/compiler";
@@ -92,7 +92,10 @@ export function inspectPrivateFfiEntry(
     while (pending.length > 0) {
       const current = pending.pop()!;
       const specifier = staticImportSpecifier(current);
-      if (specifier?.value === privateStringModuleId) {
+      if (
+        isString(specifier?.value) &&
+        isPrivateIntrinsicModuleId(specifier.value)
+      ) {
         return {
           calls,
           diagnostics: [

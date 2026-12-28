@@ -25,7 +25,7 @@ import type {
   MirProgram,
   Diagnostic,
   RegisteredFfiModule,
-  RegisteredPrivateIntrinsicModule,
+  PrivateIntrinsicRegistration,
   PrivateFfiAdapter,
   RuntimeInput,
   SourceFrontend,
@@ -37,8 +37,11 @@ import {
   compileSource,
   createFfiModuleLoader,
   ffiAdapterName,
-  isPrivateStringIntrinsic,
-  privateStringModuleId,
+  findPrivateIntrinsic,
+  findPrivateIntrinsicModule,
+  privateIntrinsicModuleLabel,
+  privateIntrinsicRegistrations,
+  trustsPrivateIntrinsicImporter,
 } from "@oseo/compiler";
 import { fileModuleResolver } from "@oseo/host";
 import {
@@ -62,8 +65,22 @@ export const privateFfiEntryGenerator = "oseo-private-ffi/3";
 /** Provenance of a generated FFI adapter. */
 export const privateFfiAdapterGenerator = "oseo-private-ffi/1";
 
-/** Header staged and rechecked with the entries that consume it. */
-export const privateStringHeaderName = "runtime_private_string.h";
+/**
+ * Headers of the authorized private modules, with each module's label. They
+ * are staged, keyed, and rechecked with the entries that consume them.
+ */
+export function privateIntrinsicHeaders(
+  registration: PrivateIntrinsicRegistration | undefined,
+): ReadonlyMap<string, string> {
+  return new Map(
+    privateIntrinsicRegistrations(registration).flatMap(({ canonicalId }) => {
+      const module = findPrivateIntrinsicModule(canonicalId);
+      return module == null
+        ? []
+        : [[module.header, privateIntrinsicModuleLabel(canonicalId)] as const];
+    }),
+  );
+}
 
 /**
  * Where one generated runtime unit came from. `inputDigest` is the SHA-256
@@ -251,7 +268,7 @@ export function emitCheckedPrivateEntry(
   mir: MirProgram,
   inputDigest: string,
   allowedAdapters: ReadonlySet<string> = new Set(),
-  privateIntrinsicModule?: RegisteredPrivateIntrinsicModule,
+  privateIntrinsicModule?: PrivateIntrinsicRegistration,
 ): string {
   const refuse = (reason: string): never => {
     throw new GeneratedRuntimeInputError(entry.url.href, reason);
@@ -293,10 +310,12 @@ export function emitCheckedPrivateEntry(
           ) &&
           !(
             operation.target.kind === "private-intrinsic" &&
-            isPrivateStringIntrinsic(operation.target.name) &&
             entry.kind === "private-ffi-entry" &&
-            privateIntrinsicModule?.canonicalId === privateStringModuleId &&
-            privateIntrinsicModule.trustedImporters.includes(entry.url.href)
+            trustsPrivateIntrinsicImporter(
+              privateIntrinsicModule,
+              findPrivateIntrinsic(operation.target.name)?.module.id,
+              entry.url.href,
+            )
           )),
     ),
   );
@@ -375,8 +394,8 @@ export async function readGeneratedInput(
   return { inputDigest: await sha256Hex(`${size}\n${source}`), source };
 }
 
-/** Capture the private header as staged text and a size-aware local digest. */
-export async function readPrivateStringHeader(
+/** Capture a private header as staged text and a size-aware local digest. */
+export async function readPrivateIntrinsicHeader(
   host: CompilerHost,
   url: URL,
 ): ReturnType<typeof readGeneratedInput> {
@@ -432,7 +451,7 @@ async function generatePrivateModule(
   source: string,
   digest: string,
   modules: readonly RegisteredFfiModule[],
-  privateIntrinsicModule: RegisteredPrivateIntrinsicModule | undefined,
+  privateIntrinsicModule: PrivateIntrinsicRegistration | undefined,
 ): Promise<string> {
   const sourceId = entry.url.href;
   const admission = inspectPrivateFfiEntry(
@@ -513,38 +532,45 @@ export async function generateRuntimeAssets(
       .map((input) => input.url.href),
   );
   const privateIntrinsicModule = runtime.privateIntrinsicModule;
-  if (privateIntrinsicModule != null) {
+  const authorized = new Set<string>();
+  let intrinsicProvenance = "";
+  for (const registration of privateIntrinsicRegistrations(
+    privateIntrinsicModule,
+  )) {
+    const { canonicalId, trustedImporters } = registration;
+    const module = findPrivateIntrinsicModule(canonicalId);
     if (
-      privateIntrinsicModule.canonicalId !== privateStringModuleId ||
-      !privateIntrinsicModule.trustedImporters.every((id) => entries.has(id))
+      module == null ||
+      authorized.has(canonicalId) ||
+      !trustedImporters.every((id) => entries.has(id))
     ) {
       throw new GeneratedRuntimeInputError(
-        privateStringModuleId,
+        canonicalId,
         "Invalid private intrinsic registration.",
       );
     }
+    authorized.add(canonicalId);
+    const label = privateIntrinsicModuleLabel(canonicalId);
     if (
       !runtime.assets.some(
-        (asset) =>
-          asset.kind === "header" && asset.name === privateStringHeaderName,
+        (asset) => asset.kind === "header" && asset.name === module.header,
       )
     ) {
       throw new GeneratedRuntimeInputError(
-        privateStringModuleId,
-        "The private string header is unregistered.",
+        canonicalId,
+        `The private ${label} header is unregistered.`,
       );
     }
+    // eslint-disable-next-line no-await-in-loop -- Records keep their order.
+    const digest = await sha256Hex(
+      JSON.stringify([
+        canonicalId,
+        trustedImporters,
+        bundled.get(module.header)?.inputDigest,
+      ]),
+    );
+    intrinsicProvenance += `; private ${label} registration sha256 ${digest}`;
   }
-  const intrinsicDigest =
-    privateIntrinsicModule == null
-      ? undefined
-      : await sha256Hex(
-          JSON.stringify([
-            privateIntrinsicModule.canonicalId,
-            privateIntrinsicModule.trustedImporters,
-            bundled.get(privateStringHeaderName)?.inputDigest,
-          ]),
-        );
   for (const input of inputs) {
     const location = input.url.href;
     const fail = (reason: string): never => {
@@ -685,11 +711,7 @@ export async function generateRuntimeAssets(
           registered,
           privateIntrinsicModule,
         );
-        const registration =
-          intrinsicDigest == null
-            ? ""
-            : `; private string registration sha256 ${intrinsicDigest}`;
-        contents = `/* ${generator}${registration} */\n${contents}`;
+        contents = `/* ${generator}${intrinsicProvenance} */\n${contents}`;
       } else {
         contents = generatePrivateRuntimeEntry(
           frontend,

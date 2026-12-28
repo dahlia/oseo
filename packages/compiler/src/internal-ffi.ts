@@ -17,8 +17,9 @@
  */
 
 import {
-  privateStringModuleId,
-  type RegisteredPrivateIntrinsicModule,
+  isPrivateIntrinsicModuleId,
+  type PrivateIntrinsicRegistration,
+  privateIntrinsicRegistrations,
 } from "./private-intrinsics.ts";
 import type { ByteRange, SourceRange } from "./source.ts";
 import type { ModuleLoader, ModuleLoadResult, SyntaxModule } from "./syntax.ts";
@@ -146,7 +147,7 @@ export function ffiModuleSyntax(module: RegisteredFfiModule): SyntaxModule {
 export function createFfiModuleLoader(
   sources: ReadonlyMap<string, ModuleLoadResult>,
   modules: readonly RegisteredFfiModule[],
-  privateIntrinsicModule?: RegisteredPrivateIntrinsicModule,
+  privateIntrinsicModule?: PrivateIntrinsicRegistration,
 ): ModuleLoader {
   const records = new Map(sources);
   const indexes = new Set<number>();
@@ -170,21 +171,18 @@ export function createFfiModuleLoader(
     indexes.add(module.moduleIndex);
     records.set(id, { diagnostics: [], internalFfi: module });
   }
-  if (privateIntrinsicModule != null) {
-    if (
-      privateIntrinsicModule.canonicalId !== privateStringModuleId ||
-      records.has(privateStringModuleId)
-    ) {
+  for (const intrinsic of privateIntrinsicRegistrations(
+    privateIntrinsicModule,
+  )) {
+    const id = intrinsic.canonicalId;
+    if (!isPrivateIntrinsicModuleId(id) || records.has(id)) {
       throw new Error("Invalid or duplicated private intrinsic registration.");
     }
-    records.set(privateStringModuleId, {
-      diagnostics: [],
-      privateIntrinsicModule,
-    });
+    records.set(id, { diagnostics: [], privateIntrinsicModule: intrinsic });
   }
   return {
     async load(id, referrer) {
-      const site = id === privateStringModuleId ? referrer : undefined;
+      const site = isPrivateIntrinsicModuleId(id) ? referrer : undefined;
       return (
         records.get(id) ?? {
           diagnostics: [

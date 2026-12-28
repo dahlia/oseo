@@ -30,13 +30,24 @@ export type {
 } from "./internal-ffi.ts";
 export { createFfiModuleLoader, ffiAdapterName } from "./internal-ffi.ts";
 export type {
+  PrivateIntrinsic,
+  PrivateIntrinsicActivation,
+  PrivateIntrinsicExport,
+  PrivateIntrinsicModuleDefinition,
+  PrivateIntrinsicModuleId,
   PrivateIntrinsicName,
+  PrivateIntrinsicRegistration,
   RegisteredPrivateIntrinsicModule,
 } from "./private-intrinsics.ts";
 export {
-  isPrivateStringIntrinsic,
-  privateStringArities,
+  findPrivateIntrinsic,
+  findPrivateIntrinsicModule,
+  isPrivateIntrinsicModuleId,
+  privateIntrinsicModuleLabel,
+  privateIntrinsicModules,
+  privateIntrinsicRegistrations,
   privateStringModuleId,
+  trustsPrivateIntrinsicImporter,
 } from "./private-intrinsics.ts";
 export type { DiagnosticCode } from "./source.ts";
 export type { ByteRange } from "./source.ts";

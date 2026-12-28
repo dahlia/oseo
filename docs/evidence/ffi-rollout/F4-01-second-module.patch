@@ -1,0 +1,279 @@
+--- a/packages/compiler/src/private-intrinsics.ts
++++ b/packages/compiler/src/private-intrinsics.ts
+@@ -22,6 +22,7 @@
+   PrivateIntrinsicModuleDefinition,
+   PrivateIntrinsicModuleId,
+ } from "./private-modules/definition.ts";
++import { privateProbeModule } from "./private-modules/probe.ts";
+ import {
+   privateStringModule,
+   privateStringModuleId,
+@@ -87,6 +88,7 @@
+ export const privateIntrinsicModules: PrivateIntrinsicModules = [
+   // Keep one module on each line so that parallel additions merge easily.
+   privateStringModule,
++  privateProbeModule,
+ ];
+ 
+ const table = indexPrivateIntrinsics(privateIntrinsicModules);
+--- /dev/null
++++ b/packages/compiler/src/private-modules/probe.ts
+@@ -0,0 +1,38 @@
++/*
++ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
++ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
++ */
++
++import type {
++  PrivateIntrinsicActivation,
++  PrivateIntrinsicModuleDefinition,
++} from "./definition.ts";
++
++const tally: PrivateIntrinsicActivation = {
++  type: "ProbeTally",
++  variable: "probe_tally",
++  release: "probe_release",
++};
++
++/** A second module with its own header, state, and stateless export. */
++export const privateProbeModule: PrivateIntrinsicModuleDefinition = {
++  id: "oseo:private/probe",
++  header: "runtime_private_probe.h",
++  exports: {
++    probeEcho: { arity: 1, helper: "probe_echo" },
++    probeCount: { arity: 0, helper: "probe_count", activation: tally },
++  },
++};
+--- /dev/null
++++ b/tests/f4-01-second-module.test.ts
+@@ -0,0 +1,217 @@
++/*
++ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
++ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
++ */
++
++import assert from "node:assert/strict";
++import { mkdtemp, rm, writeFile } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import process from "node:process";
++import test from "node:test";
++import { pathToFileURL } from "node:url";
++import {
++  defaultComponents,
++  prepareNativeRuntime,
++  runNativeUnits,
++} from "../packages/cli/src/index.ts";
++import {
++  privateIntrinsicModules,
++  targetForExecutionHost,
++  type RuntimeInputProvider,
++} from "../packages/compiler/src/index.ts";
++import {
++  createDenoHost,
++  createNodeHost,
++  normalizeExecutionHost,
++} from "../packages/host/src/index.ts";
++import {
++  nativeBuildConfiguration,
++  nativeToolchain,
++} from "./native-toolchain.ts";
++
++const nativeTarget = targetForExecutionHost(
++  normalizeExecutionHost(process.platform, process.arch),
++);
++const skip = nativeTarget == null ? "requires a supported native host" : false;
++const host = process.versions.deno ? createDenoHost() : createNodeHost();
++const header = `#ifndef PROBE_H
++#define PROBE_H
++#include "oseo_runtime.h"
++typedef struct { unsigned count; } ProbeTally;
++extern unsigned probe_releases;
++OseoResult probe_echo(OseoContext *, OseoValue);
++OseoResult probe_count(OseoContext *, ProbeTally *);
++void probe_release(ProbeTally *);
++#endif
++`;
++const provider = `#include "runtime_private_probe.h"
++unsigned probe_releases;
++OseoResult probe_echo(OseoContext *context, OseoValue value) {
++    (void)context;
++    return (OseoResult){OSEO_STATUS_NORMAL, value};
++}
++OseoResult probe_count(OseoContext *context, ProbeTally *tally) {
++    (void)context;
++    return (OseoResult){OSEO_STATUS_NORMAL, oseo_number(++tally->count)};
++}
++void probe_release(ProbeTally *tally) { probe_releases += tally->count; }
++`;
++const entrySource = (neutral: string) => `
++import { appendUnit, finishString } from "oseo:private/string";
++import { probeCount, probeEcho } from "oseo:private/probe";
++export function entry(mode) {
++  appendUnit(65);
++  probeCount();
++  ${neutral}
++  if (mode === 1) throw mode;
++  if (mode === 2) return probeEcho(probeCount());
++  probeCount();
++  return finishString();
++}
++`;
++const driver = `#include "runtime_private_probe.h"
++#undef NDEBUG
++#include <assert.h>
++#include <stdio.h>
++OseoResult oseo_private_entry_small(
++    OseoContext *, OseoValue, size_t, const OseoValue *);
++OseoResult oseo_private_entry_outlined(
++    OseoContext *, OseoValue, size_t, const OseoValue *);
++int main(void) {
++    OseoContext context;
++    oseo_context_init(&context, "probe.c", 7u);
++    context.collect_every_safepoint = true;
++    for (int i = 0; i < 2; ++i) {
++        OseoResult (*entry)(OseoContext *, OseoValue, size_t,
++            const OseoValue *) =
++            i == 0 ? oseo_private_entry_small : oseo_private_entry_outlined;
++        const unsigned released[] = {2u, 1u, 2u};
++        for (int mode = 0; mode < 3; ++mode) {
++            OseoValue argument = oseo_number(mode);
++            probe_releases = 0u;
++            OseoResult result = entry(&context, oseo_undefined(), 1u,
++                &argument);
++            assert(result.status ==
++                (mode == 1 ? OSEO_STATUS_THROW : OSEO_STATUS_NORMAL));
++            assert(probe_releases == released[mode]);
++            if (mode == 2) assert(oseo_value_unbox_smi(result.value) == 2);
++        }
++    }
++    oseo_context_destroy(&context);
++    puts("two modules ok");
++    return 0;
++}
++`;
++
++test("one entry uses two table modules", { skip }, async () => {
++  assert.ok(nativeTarget);
++  const directory = await mkdtemp(join(tmpdir(), "oseo-second-module-"));
++  try {
++    const file = async (name: string, contents: string) => {
++      const url = pathToFileURL(join(directory, name));
++      await writeFile(url, contents);
++      return url;
++    };
++    const base = defaultComponents.runtime.getRuntimeInput();
++    const small = await file("small.ts", entrySource(""));
++    const outlined = await file(
++      "outlined.ts",
++      entrySource("mode += 0;\n".repeat(400)),
++    );
++    const input = {
++      ...base,
++      assets: [
++        ...base.assets,
++        {
++          kind: "header" as const,
++          name: "runtime_private_probe.h",
++          url: await file("runtime_private_probe.h", header),
++        },
++        {
++          kind: "source" as const,
++          name: "probe_provider.c",
++          url: await file("probe_provider.c", provider),
++        },
++      ],
++      generatedInputs: Object.entries({ small, outlined }).map(
++        ([name, url]) => ({
++          kind: "private-ffi-entry" as const,
++          name: `${name}.c`,
++          exportName: "entry",
++          symbol: `oseo_private_entry_${name}`,
++          url,
++        }),
++      ),
++    };
++    const trustedImporters = [small.href, outlined.href];
++    const records = privateIntrinsicModules.map(({ id }) => ({
++      canonicalId: id,
++      trustedImporters,
++    }));
++    const provide = (count: number): RuntimeInputProvider => ({
++      getRuntimeInput: () => ({
++        ...input,
++        privateIntrinsicModule: records.slice(0, count),
++      }),
++    });
++    const prepare = (runtime: RuntimeInputProvider) =>
++      prepareNativeRuntime(
++        host,
++        nativeToolchain,
++        nativeTarget,
++        runtime,
++        nativeBuildConfiguration,
++      );
++    await assert.rejects(prepare(provide(1)), {
++      message: /absent from the closed source snapshot/u,
++    });
++    const runtime = provide(2);
++    const run = async (
++      prepared: Awaited<ReturnType<typeof prepareNativeRuntime>>,
++    ) =>
++      await runNativeUnits(
++        {
++          prebuiltObjectPaths: [],
++          sources: [{ source: driver, sourceName: "driver.c" }],
++        },
++        "driver.c",
++        host,
++        nativeToolchain,
++        "enabled",
++        prepared,
++        nativeBuildConfiguration,
++        undefined,
++        runtime,
++      );
++    const prepared = await prepare(runtime);
++    const result = await run(prepared);
++    assert.equal(result.stderr, "");
++    assert.equal(result.stdout, "two modules ok\n");
++    const [first, second] = prepared.assets.slice(-2);
++    assert.match(
++      first?.contents ?? "",
++      /; private string registration sha256 \w+; private probe registration/u,
++    );
++    assert.match(second?.contents ?? "", /_chunks\[continuation\]/u);
++    await file("runtime_private_probe.h", `${header}/* edited */\n`);
++    await assert.rejects(run(prepared), {
++      message: /private probe header/u,
++    });
++  } finally {
++    await rm(directory, { recursive: true, force: true });
++  }
++});

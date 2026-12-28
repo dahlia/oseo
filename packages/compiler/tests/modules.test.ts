@@ -32,6 +32,7 @@ import {
 import type {
   Diagnostic,
   ModuleGraph,
+  PrivateIntrinsicRegistration,
   RegisteredPrivateIntrinsicModule,
   SourceRange,
   SyntaxExpression,
@@ -98,7 +99,10 @@ test("private calls resolve aliases and respect shadowing", async () => {
     [],
     registration,
   );
-  const compile = async (parameters: readonly string[]) => {
+  const compile = async (
+    parameters: readonly string[],
+    authorized: PrivateIntrinsicRegistration = registration,
+  ) => {
     const loaded = await buildModuleGraph(
       {
         parseModule: () => ({
@@ -157,7 +161,7 @@ test("private calls resolve aliases and respect shadowing", async () => {
       [],
       new Map([["12:22", "read"]]),
       {
-        privateIntrinsicModule: registration,
+        privateIntrinsicModule: authorized,
       },
     );
   };
@@ -179,6 +183,24 @@ test("private calls resolve aliases and respect shadowing", async () => {
       (op) => op.kind === "check-status" && op.arguments[0] === operation?.id,
     ),
   );
+
+  // The graph admitted the import, but the entry's runtime authorizes less.
+  const others = { ...registration, trustedImporters: ["file:///other.ts"] };
+  // Trust granted by another module does not extend to this one.
+  const elsewhere = {
+    ...registration,
+    canonicalId: "oseo:private/other",
+  } as const;
+  for (const authorized of [[], others, [others], [others, elsewhere]]) {
+    // eslint-disable-next-line no-await-in-loop -- Each refusal is independent.
+    const refused = await compile(["text"], authorized);
+    assert.equal(refused.mir, undefined);
+    assert.equal(refused.diagnostics[0]?.code, "OSEO1001");
+    assert.equal(
+      refused.diagnostics[0]?.message,
+      "Unregistered private intrinsic import.",
+    );
+  }
 
   const shadowed = await compile(["text", "read"]);
   assert.deepEqual(shadowed.diagnostics, []);
