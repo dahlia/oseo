@@ -23,6 +23,8 @@ boundary changes.
     the target header and defines its selected feature-test macros.
  -  The fixed C templates in *packages/backend-c/src/ffi/scalars.ts* cover
     integer value checks, conversions, and target assertions.
+ -  The fixed C templates in *packages/backend-c/src/ffi/outputs.ts* cover
+    output slots, status and length checks, and result array construction.
 
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in

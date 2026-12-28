@@ -83,6 +83,10 @@ The private FFI components own these parts of the generated adapters:
     overlap check between ranges of one call. It compares buffer objects and
     offsets, and it takes the data address in the provider call's argument
     list, after the adapter's last check and safepoint.
+ -  *packages/backend-c/src/ffi/outputs.ts* owns scalar output storage,
+    status and reported length checks, and construction of the result array.
+    The borrow ends when the provider returns. The adapter roots the array
+    and each converted element across subsequent allocations.
 
 
 Component ownership after extraction
