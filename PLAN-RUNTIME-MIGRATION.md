@@ -14,6 +14,14 @@ implementation remains the default. The
 [candidate decision](./docs/evidence/atan2-ts-candidate/README.md) records
 both comparisons and the conditions for another attempt.
 
+The first stage of the [work plan](#work-plan),
+[Type 2 migration](#migrate-type-2-with-the-current-interfaces), is closed.
+It adopted nothing. Nineteen units are deferred, two moved to Type 3, and
+every C implementation in its scope stays. The
+[FFI stage](#complete-the-expanded-ffi-plan) is next. Both FFI previews
+remain pending, because no built-in has qualified through a generated
+adapter.
+
 The private build path from the original pilot is available. A runtime provider
 lists each entry in `RuntimeInput.generatedInputs` with a file name, the
 function it declares, and its exported C symbol, which starts with
@@ -131,6 +139,8 @@ The
 records shipped TypeScript as Type 1, candidates that can use today's private
 compiler and FFI as Type 2, and candidates that need additional capabilities as
 Type 3. Type 4 is the native responsibility in the current architecture. The
+[refreshed Type 2 inventory](./docs/evidence/runtime-type2/inventory.json)
+replaces its Type 2 entries. The
 [follow-up audit](./docs/evidence/runtime-migration-inventory/TYPE4-REVIEW.md)
 identified 89 Type 4 function definitions whose bodies are conditional Type 3
 candidates. Five further definitions may yield a TypeScript portion with
@@ -142,37 +152,68 @@ private build path checks in its step 2.
 
 ### Migrate Type 2 with the current interfaces
 
-Refresh the Type 2 inventory at the start of the stage. Group scalar helpers
-and other small entries by semantic unit and exercise their real callers.
-Number predicates, scalar calendar arithmetic, and numeric or character
-helpers give the stage initial candidates. Keep the current private compiler,
-intrinsics, and FFI contract as the admission boundary. A candidate that needs
-a new ABI, intrinsic, or lowering feature belongs in Type 3. A working small
-helper must also qualify through its caller before it can replace native code.
+This stage is closed. It adopted no unit, and every C implementation in its
+scope remains the default.
 
-The [Number predicate trial](./docs/evidence/number-predicates/DECISION.md)
-deferred all four predicates. Its constant-return control hits the same
-active-frame limit as the full candidate. Every ordinary private entry
-charges a frame and creates an environment and function object. For a C
-path that succeeds with zero slots free, check this boundary before
-evaluating the scalar body or measuring its cost.
+The stage admitted only the private compiler, intrinsics, and FFI contract on
+`main` at `f2e811ae`. A candidate that needed a new ABI, intrinsic, or
+lowering feature belonged in Type 3. A working small helper also had to
+qualify through its caller before it could replace native code. The
+[stage protocol](./docs/evidence/runtime-type2/PROTOCOL.md) froze the
+criteria and input shapes before any measurement.
 
-Close this stage with an adoption or a deferral for every unit in the
-refreshed Type 2 inventory.
-Record the failed criterion and the condition for reopening each deferral.
-Use a current-FFI built-in to seek qualification through its generated
-adapter. The [FFI preview gate](./PLAN-FFI.md#pilot-and-rollout) requires one
-such qualification. If every candidate is deferred, internal FFI work can
-continue while both previews remain pending. The historical `Math.atan2()`
-stack result remains a deferral. Its next attempt requires evidence at the
-matched conversion edges, including a sibling callback.
+The [refreshed inventory](./docs/evidence/runtime-type2/README.md) covers 73
+function definitions in 21 semantic units: the 67 that the source inventory
+listed as Type 2 and six that it had missed. Fourteen definitions moved to
+Type 3, either because no caller can host an entry for them or because they
+test private C enumerators. That takes two whole units, `native-tag` and
+`binary-text`, out of this stage. The other 19 units are deferred. The
+[unit record](./docs/evidence/runtime-type2/UNITS.md) gives each unit's
+operation counts and failed criteria.
 
-The [version 1 screen](./docs/evidence/pow-ffi/SCREEN.md) found a
-bundled provider for `Math.pow()`. The
-[private entry](./docs/evidence/pow-ffi/README.md) reached its generated
-adapter but changed successful calls at the slot ceiling into `OSEO2001`
-and changed which limit failed first during coercion. Keep the C implementation.
-Both previews remain pending. A new entry lowering belongs in Type 3.
+All 19 deferrals share one failed criterion, `slot-ceiling`: a public call
+that completes in C with 65,535 or 65,536 frame slots active must also
+complete in the candidate, with the same value. Each deferred unit has
+public calls that complete in C with all 65,536 slots active. An ordinary
+private entry charges its frame before its body runs, then allocates roots,
+an environment, and a function object. On `linux-x86_64-gnu` with Zig, an
+entry with an empty body needs 34 free slots and reports `OSEO2001` at both
+counts, in checked and optimized builds, so no body can pass. The other form
+the boundary allows keeps the body in C as a provider behind a generated
+adapter. It fails `half-moves` in every unit, because an adapter performs no
+conversion.
+
+Two candidates were built. The
+[Number predicate trial](./docs/evidence/number-predicates/DECISION.md)
+routed the four predicates to a private entry in a test-only runtime. C
+returns `true` at 65,535 and 65,536 active slots, where the entry reports the
+frame limit. A control whose body is `return true;` fails the same rows. The
+[version 1 screen](./docs/evidence/pow-ffi/SCREEN.md) then looked for a
+built-in that could qualify through a generated adapter. It found only
+`Math.pow()`, which is outside the Type 2 inventory and binds its whole
+numeric operation to a bundled provider. The
+[private entry](./docs/evidence/pow-ffi/README.md) reached that adapter, but
+eight of 24 resource cases changed in each Linux build. Successful primitive
+calls at the slot ceiling became `OSEO2001`, and a call that C stops at the
+depth limit during coercion stopped at the frame limit instead. Its two
+conversion callbacks also used more physical stack in the optimized Zig and
+GCC sanitizer builds. No built-in qualified through a generated adapter.
+
+Reopen a deferred unit when a lowering on `main` can call its body without a
+frame charge that the C path does not make, while still charging every native
+frame and live root it adds. Measure `slot-ceiling` first, then apply the rest
+of the frozen protocol. Such a lowering is a new feature, so a reopened unit
+is a Type 3 candidate. The historical `Math.atan2()` stack result remains a
+deferral. Its next attempt requires evidence at the matched conversion edges,
+including a sibling callback.
+
+Both FFI previews remain pending, because the
+[FFI preview gate](./PLAN-FFI.md#pilot-and-rollout) requires a built-in that
+qualifies through its generated adapter. Internal FFI work can continue.
+
+Every measurement in this stage ran on `linux-x86_64-gnu`. No candidate
+reached execution on `macos-aarch64`, the `linux-aarch64-musl` cross-link, or
+a cost comparison, and each record lists those as open.
 
 ### Complete the expanded FFI plan
 
@@ -186,6 +227,31 @@ Use private fixtures or probe consumers to exercise Type 3 prerequisites
 during this stage. Record completion against the FFI rollout criteria
 before beginning production Type 3 migrations. The preview gate still
 requires the current-FFI built-in qualification.
+
+The [work graph](./docs/evidence/ffi-rollout/WORK-GRAPH.md#plan-defects-found)
+for this stage found an ordering problem. The FFI stage closes only when both
+previews have evidence. Neither preview opens until a built-in qualifies
+through a generated adapter. The first stage closed without one, and a new
+attempt needs an entry lowering that the first stage's boundary excluded.
+That makes the attempt a Type 3 migration, which waits for this stage to
+close.
+
+The working interpretation, pending the maintainer's confirmation, breaks
+that cycle and leaves the gate as written. Build a frame-preserving scalar
+entry lowering during this stage: one that calls a scalar body without a
+frame charge that the C path does not make. Exercise it only in private
+fixtures, as this stage already allows for a Type 3 prerequisite. Then make
+a new qualification attempt for a built-in that calls a version 1 binding
+through its generated adapter. Apply
+[the qualification rules](#qualify-and-land-each-unit) and the unit's frozen
+protocol unchanged, starting with the resource criteria that the first
+stage's candidates failed.
+
+The interpretation rests on two readings that the plans do not state. The
+gate's built-in may enter through the new lowering as long as its binding and
+adapter are version 1. That one attempt may also run before this stage
+closes. If the maintainer rejects either reading, or the attempt fails, both
+previews stay pending and this stage stays open.
 
 ### Migrate Type 3 in dependency order
 

@@ -675,8 +675,8 @@ Pilot and rollout
     [retained its C implementation][atan2-decision]. The
     [`Math.pow()` comparison](./docs/evidence/pow-ffi/README.md) reached a
     bundled provider but failed the resource gate. Apply the pilot's
-    adoption checks to current-FFI candidates in the
-    [first runtime stage][migration-work-plan]. Check ordered conversion,
+    adoption checks to every current-FFI candidate, as the
+    [first runtime stage][migration-work-plan] did. Check ordered conversion,
     thrown values, missing arguments, special numeric values, and function
     identity and properties where they apply. Repeat the
     [Math evidence lanes][math-evidence] for Math candidates. Require at
@@ -685,8 +685,9 @@ Pilot and rollout
     Count new helpers in the total handwritten work and require a decrease.
     Apply the conformance, build compatibility, and cost criteria from
     step 1. A qualifying built-in must exercise a generated adapter before
-    either preview opens. If every candidate is deferred, the internal
-    rollout can continue while both previews remain pending.
+    either preview opens. The first runtime stage
+    [closed without one](./PLAN-RUNTIME-MIGRATION.md#migrate-type-2-with-the-current-interfaces),
+    so the internal rollout continues while both previews remain pending.
 4.  Complete the synchronous binding and [asynchronous completion
     contracts](#asynchronous-binding-sketch). Implement the reusable UTF-16
     read, scalar and width checks, access-mode and range checks, structured
@@ -732,11 +733,13 @@ Pilot and rollout
     project and verify that approving one version of a package grants no
     approval to a different installed instance.
 
-The remaining rollout starts after the first runtime stage closes.
+The first runtime stage has closed, so work on the remaining steps can start.
 Stabilization closes the FFI stage when the probes, trusted extensions, and
 both previews have evidence. Record that result in the
 [runtime migration work plan][migration-work-plan] before starting Type 3
-migrations.
+migrations. With no qualifying built-in, that condition cannot yet be met.
+The [FFI stage][ffi-stage] of the work plan records the ordering problem and
+a working interpretation that awaits the maintainer's confirmation.
 
 Record compile and link evidence separately from native execution.
 The pilot requires native execution on `linux-x86_64-gnu` and
@@ -751,3 +754,4 @@ follow the admission rules in
 [atan2-decision]: ./docs/evidence/atan2-ts-candidate/README.md
 [migration-work-plan]: ./PLAN-RUNTIME-MIGRATION.md#work-plan
 [math-evidence]: ./docs/language-profile-m5/families/math-namespace.yaml
+[ffi-stage]: ./PLAN-RUNTIME-MIGRATION.md#complete-the-expanded-ffi-plan
