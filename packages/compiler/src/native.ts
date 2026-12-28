@@ -129,8 +129,53 @@ export interface PrivateFfiAdapter {
   readonly provider?: string;
 }
 
+/** One approved leaf in a trusted provider SDK. */
+export interface NativeSdkFile {
+  readonly name: string;
+  /** Lowercase SHA-256 over the exact bytes, including any byte order mark. */
+  readonly sha256: string;
+}
+
+/** The complete contents of one target-specific provider directory. */
+export interface NativeSdk {
+  readonly id: string;
+  readonly directory: string;
+  readonly target: TargetName;
+  readonly headers: readonly NativeSdkFile[];
+  /** Static archives in link order. */
+  readonly archives: readonly NativeSdkFile[];
+  readonly deploymentDependencies: readonly string[];
+}
+
+/** Directory-independent identity and ordered names for a staged SDK. */
+export interface NativeLinkInputs {
+  readonly target: TargetName;
+  readonly sdkDigest: string;
+  readonly archives: readonly string[];
+}
+
+/** Resolve only staged archives, never a flag or an external library path. */
+export function nativeArchivePaths(
+  target: TargetDescription,
+  inputs?: NativeLinkInputs,
+): readonly string[] {
+  if (inputs == null) return [];
+  if (
+    target.name !== inputs.target ||
+    !/^[0-9a-f]{64}$/u.test(inputs.sdkDigest)
+  )
+    throw new Error("Invalid native SDK target or digest.");
+  return inputs.archives.map((name) => {
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*\.a$/u.test(name))
+      throw new Error("Invalid native archive name.");
+    return `oseo-sdk/${name}`;
+  });
+}
+
 /** A versioned set of native runtime inputs. */
 export interface RuntimeInput {
+  /** Optional provider SDK approved by the trusted composer. */
+  readonly nativeInputs?: NativeSdk;
   readonly abiVersion: string;
   readonly assets: readonly RuntimeAsset[];
   /**
@@ -193,6 +238,8 @@ export type NativeBuildConfiguration = "checked" | "optimized";
 
 /** Files and commands required for one native build. */
 export interface NativeBuildPlan {
+  /** The same verified SDK for compilation, archive identity and linking. */
+  readonly linkInputs?: NativeLinkInputs;
   /** Defaults to checked when omitted. */
   readonly buildConfiguration?: NativeBuildConfiguration;
   readonly executablePath: string;
@@ -210,6 +257,8 @@ export interface RuntimeArchiveAsset {
 
 /** Complete semantic and tool inputs covered by one runtime archive key. */
 export interface RuntimeArchiveKeyInput {
+  /** The same verified SDK for compilation, archive identity and linking. */
+  readonly linkInputs?: NativeLinkInputs;
   /** Defaults to checked when omitted. */
   readonly buildConfiguration?: NativeBuildConfiguration;
   readonly runtimeAbiVersion: string;
@@ -285,6 +334,8 @@ export interface RuntimeArchiveReuse {
  * filesystem enumeration never selects sources or archive layout.
  */
 export interface NativeBuildInput {
+  /** The same verified SDK for compilation, archive identity and linking. */
+  readonly linkInputs?: NativeLinkInputs;
   /** Defaults to checked when omitted. */
   readonly buildConfiguration?: NativeBuildConfiguration;
   /**

@@ -112,6 +112,12 @@ import { basename, extname } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import {
+  captureNativeInputs,
+  checkSdkEnvironment,
+  snapshotSdk,
+  type PreparedNativeInputs,
+} from "./native-inputs.ts";
 import { cRuntimeProvider, createNodeHost } from "./cli-assets.ts";
 import { unicodeMatcherData } from "./regexp-unicode.ts";
 import {
@@ -604,6 +610,12 @@ function snapshotRuntimeInput(runtime: RuntimeInput): RuntimeInput {
   const intrinsic = runtime.privateIntrinsicModule;
   return Object.freeze({
     abiVersion: runtime.abiVersion,
+    ...includePropertiesWhen(
+      () =>
+        runtime.nativeInputs && {
+          nativeInputs: snapshotSdk(runtime.nativeInputs),
+        },
+    ),
     assets: Object.freeze(
       runtime.assets.map((asset) =>
         Object.freeze({ ...asset, url: new URL(asset.url.href) }),
@@ -1122,6 +1134,8 @@ export interface PreparedRuntimeAsset {
  * rechecked alongside generated inputs before native build steps.
  */
 export interface PreparedNativeRuntime {
+  /** The approved provider SDK and its verified staging operations. */
+  readonly nativeInputs?: PreparedNativeInputs;
   readonly buildConfiguration: NativeBuildConfiguration;
   readonly archiveKey: string;
   readonly assetDigest: string;
@@ -1267,6 +1281,11 @@ function requirePreparedNativeRuntime(
   if (prepared.runtimeAbiVersion !== observed.runtime.abiVersion) {
     throw new PreparedNativeRuntimeMismatchError("runtime ABI version");
   }
+  if (
+    JSON.stringify(prepared.nativeInputs?.sdk) !==
+    JSON.stringify(observed.runtime.nativeInputs)
+  )
+    throw new PreparedNativeRuntimeMismatchError("native SDK registration");
   const registered = observed.runtime.assets;
   const generated = describeGeneratedAssets(observed.runtime);
   const sameAssets =
@@ -1565,6 +1584,32 @@ export async function prepareNativeRuntime(
         "cannot be rechecked.",
     );
   }
+  const nativeInputs = await captureNativeInputs(host, runtime, preparedTarget);
+  if (nativeInputs) {
+    // Planning executes nothing. Require the adapter to acknowledge the
+    // target and staged SDK before even the first compiler identity probe.
+    const plan = toolchain.createBuildPlan({
+      buildConfiguration,
+      environment: toolchainEnvironment,
+      generatedSourcePath: "main.c",
+      linkInputs: nativeInputs.linkInputs,
+      runtimeDirectory: ".",
+      runtimeSourcePaths: assets
+        .filter((a) => a.kind === "source")
+        .map((a) => a.name),
+      target: preparedTarget,
+      workingDirectory: ".",
+    });
+    if (
+      !sameTargetDescription(
+        describeTarget(preparedTarget.name),
+        preparedTarget,
+      ) ||
+      !sameTargetDescription(plan.target, preparedTarget) ||
+      plan.linkInputs !== nativeInputs.linkInputs
+    )
+      throw new Error("The toolchain rejected the native SDK or target.");
+  }
   const describeFile = host.describeFile.bind(host);
   const probe = async (compilerPath?: string): Promise<string> => {
     const directory = await host.makeTemporaryDirectory("oseo-prepare-");
@@ -1574,6 +1619,7 @@ export async function prepareNativeRuntime(
       // path's start-failure conversion, so a host that refuses to run
       // reaches the composing caller as its own error rather than as a
       // missing identity. A composer prepares once and needs to see why.
+      await nativeInputs?.verify();
       identity = await host.run(
         reuse.createIdentityRequest(
           directory,
@@ -1655,7 +1701,14 @@ export async function prepareNativeRuntime(
         "again once it is stable.",
     );
   }
+  await nativeInputs?.verify();
   const archiveKey = await reuse.createKey({
+    ...includePropertiesWhen(
+      () =>
+        nativeInputs && {
+          linkInputs: nativeInputs.linkInputs,
+        },
+    ),
     buildConfiguration,
     runtimeAbiVersion,
     runtimeAssets: assets.map(({ contents, kind, name }) => ({
@@ -1668,6 +1721,7 @@ export async function prepareNativeRuntime(
     toolchainIdentity,
   });
   const prepared: PreparedNativeRuntime = {
+    ...includePropertiesWhen(() => nativeInputs && { nativeInputs }),
     buildConfiguration,
     archiveKey,
     assetDigest: await sha256Hex(
@@ -1746,6 +1800,15 @@ export async function verifyPreparedNativeRuntime(
   prepared: PreparedNativeRuntime,
 ): Promise<void> {
   await requirePinnedToolchain(prepared, prepared.host);
+  if (prepared.nativeInputs) await verifySdk(prepared.nativeInputs);
+}
+
+async function verifySdk(inputs: PreparedNativeInputs, build?: string) {
+  try {
+    await inputs.verify(build);
+  } catch {
+    throw new PreparedNativeRuntimeMismatchError("native SDK input");
+  }
 }
 
 /**
@@ -1812,7 +1875,7 @@ async function executeNativeWorkflow(
   target: TargetDescription,
   archiveReuse: CliInvocation["runtimeArchiveReuse"],
   toolchain: NativeToolchain,
-  prepared: PreparedNativeRuntime | undefined,
+  supplied: PreparedNativeRuntime | undefined,
   options: NativeWorkflowOptions,
 ): Promise<CliResult> {
   const { buildConfiguration, publication, execution } = options;
@@ -1891,6 +1954,26 @@ async function executeNativeWorkflow(
       hostDiagnostic(sourceId, "The C runtime source is unavailable."),
     );
   }
+  if (
+    runtime.nativeInputs &&
+    (units?.prebuiltObjectPaths?.length ||
+      runtime.nativeInputs.headers.some((h) =>
+        sourceNames.has(h.name.toLowerCase()),
+      ))
+  )
+    throw new Error("Unapproved native SDK input.");
+  // An uncached SDK build still needs the same preflight and pinned bytes.
+  const prepared =
+    supplied ??
+    (runtime.nativeInputs &&
+      (await prepareNativeRuntime(
+        host,
+        toolchain,
+        target,
+        { getRuntimeInput: () => runtime },
+        buildConfiguration,
+      )));
+  const nativeInputs = prepared?.nativeInputs;
   const reuse = toolchain.runtimeArchiveReuse;
   let toolchainEnvironment: ProcessEnvironment | undefined;
   const environmentPolicy = toolchain.environment;
@@ -1913,6 +1996,11 @@ async function executeNativeWorkflow(
       toolchain,
       toolchainEnvironment,
     });
+    if (nativeInputs) {
+      await checkSdkEnvironment(host);
+      await verifySdk(nativeInputs);
+      await nativeInputs.stage(directory);
+    }
     await requirePinnedToolchain(prepared, host);
     await requirePreparedGeneratedInputs(prepared, host);
   }
@@ -2086,6 +2174,12 @@ async function executeNativeWorkflow(
   try {
     const buildInput = {
       buildConfiguration,
+      ...includePropertiesWhen(
+        () =>
+          nativeInputs && {
+            linkInputs: nativeInputs.linkInputs,
+          },
+      ),
       ...includePropertiesWhen(() => {
         if (prepared == null) return undefined;
         return { compilerPath: prepared.compilerPath };
@@ -2118,6 +2212,12 @@ async function executeNativeWorkflow(
       workingDirectory: directory,
     };
     const plan = toolchain.createBuildPlan(buildInput);
+    if (
+      nativeInputs &&
+      (!sameTargetDescription(plan.target, target) ||
+        plan.linkInputs !== nativeInputs.linkInputs)
+    )
+      throw new PreparedNativeRuntimeMismatchError("native SDK or target");
     executablePath = plan.executablePath;
     // Staging ran between the last recheck and here, so the pin and the
     // generated inputs are confirmed once more immediately before the
@@ -2133,6 +2233,8 @@ async function executeNativeWorkflow(
         // eslint-disable-next-line no-await-in-loop -- Steps are ordered.
         await requirePreparedGeneratedInputs(prepared, host);
       }
+      // eslint-disable-next-line no-await-in-loop -- Check both SDK copies.
+      if (nativeInputs) await verifySdk(nativeInputs, directory);
       // eslint-disable-next-line no-await-in-loop -- Native steps are ordered.
       const attempt = await observeProcess(host, processRequest);
       if ("failure" in attempt) {
@@ -2161,6 +2263,7 @@ async function executeNativeWorkflow(
       await requirePinnedToolchain(prepared, host);
       await requirePreparedGeneratedInputs(prepared, host);
     }
+    if (nativeInputs) await verifySdk(nativeInputs, directory);
     if (
       publishArchivePath != null &&
       plan.runtimeArchivePath != null &&
