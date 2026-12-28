@@ -74,6 +74,13 @@ OseoResult oseo_private_string_code_unit(
     return normal(oseo_value_box_smi(text->units[(size_t)position]));
 }
 
+OseoResult oseo_private_string_length(OseoContext *context, OseoValue string) {
+    if (!is_string(string)) {
+        return failure(context, "OSEO2001", "length input must be a String.");
+    }
+    return normal(oseo_number((double)string_object(string)->length));
+}
+
 OseoResult oseo_internal_validate_string_length(
     OseoContext *context,
     size_t length

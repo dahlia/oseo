@@ -49,7 +49,7 @@ export interface FfiHeaderEntry {
 
 /**
  * The three targets agree on both fixture typedefs. Prototypes retain
- * the zero-based bound of each byte span as well as its pointer type, and
+ * the zero-based bound of each span as well as its pointer type, and
  * the access mode of each borrowed range.
  */
 function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
@@ -150,6 +150,19 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
         ]),
       },
     ],
+    [
+      "utf16_probe.h",
+      {
+        include: "utf16_probe.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "utf16_probe.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["utf16_checksum", "double(utf16[1],size_t)"],
+          ["utf16_checksum_count_first", "double(size_t,utf16[0])"],
+        ]),
+      },
+    ],
   ]);
 }
 
@@ -206,7 +219,9 @@ export function admitsFfiBinding(
       return `out ${type}${bound}`;
     }
     if (parameter.kind === "integer") return parameter.cType;
-    if (parameter.kind === "bytes") return `bytes[${parameter.lengthIndex}]`;
+    if (parameter.kind === "bytes" || parameter.kind === "utf16") {
+      return `${parameter.kind}[${parameter.lengthIndex}]`;
+    }
     if (parameter.kind === "range") {
       const { access, pointer, lengthIndex } = parameter;
       return `${access} ${pointer}[${lengthIndex}]`;

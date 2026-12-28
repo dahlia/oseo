@@ -25,6 +25,8 @@ boundary changes.
     integer value checks, conversions, and target assertions.
  -  The fixed C templates in *packages/backend-c/src/ffi/outputs.ts* cover
     output slots, status and length checks, and result array construction.
+ -  The fixed C templates in *packages/backend-c/src/ffi/utf16.ts* check
+    String arguments and pass borrowed UTF-16 prefixes to native callees.
 
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in

@@ -168,10 +168,17 @@ Ownership follows the plan's target layout:
     methods and their shared CreateHTML, and the `trimLeft` and `trimRight`
     aliases. *runtime\_unicode\_tables.h* is its generated,
     package-private view of the pinned Unicode data.
-    *runtime\_private\_string.h* declares its code-unit reader and builder
-    for trusted generated entries. The handwritten string operations share
-    the builder layout and work-area growth path. Each generated entry owns
-    its scratch buffer, which needs no runtime identifiers or traced fields;
+    *runtime\_private\_string.h* declares its UTF-16 length and code-unit
+    readers and builder for trusted generated entries. The handwritten string
+    operations share the builder layout and work-area growth path. Each
+    generated entry owns its scratch buffer, which needs no runtime
+    identifiers or traced fields. For a private `utf16[count]` binding,
+    *packages/backend-c/src/ffi/utf16.ts* borrows a read-only prefix of the
+    rooted String. The adapter takes the address after every check and
+    allocation. The callee may read only the supplied number of units, may
+    not reenter the runtime, and must discard the address before returning.
+    The borrow is valid only for the synchronous call, with no safepoint
+    between acquiring the address and releasing it;
  -  *runtime\_string\_match.c*: the `String.prototype` `match`, `matchAll`,
     `search`, `split`, `replace`, and `replaceAll` well-known-symbol dispatch,
     the RegExpCreate and Invoke tail that `match`, `matchAll`, and `search`
