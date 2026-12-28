@@ -160,9 +160,12 @@ Report generated C bytes separately.
 Structural probe and deferral
 -----------------------------
 
-Triage may defer a unit without a built candidate when a structural probe
-shows that a named criterion fails for every form the admission boundary
-allows. The probe must do all of the following:
+Triage may defer a unit without a built candidate when a named criterion
+demonstrably fails for every form the admission boundary allows. There are two
+forms. One moves the unit's body into a private entry. The other keeps the
+body in C as a registered provider and calls it through a generated adapter.
+
+For the private entry, use a structural probe that does all of the following:
 
  -  run the unit's public primitive inputs on the C runtime at the limit in
     question, to show that C completes there;
@@ -172,16 +175,24 @@ allows. The probe must do all of the following:
     so that the failure is not the result of an incorrect body;
  -  run each body at the same limit and record its completion.
 
+For the adapter, count the numbered operations. An adapter unboxes its Number
+arguments, calls the provider, and boxes a Number result. It performs no
+conversion, so `ToNumber`, its abrupt completion, and the body stay in
+handwritten C.
+
 Read counts of slots, allocation attempts, collections, and allocated bytes
 from the runtime. Take no timings. A deferral names the failed criterion, the
 measured figure, the replay command, and the condition for reopening. A
 judgment that a unit is probably slow does not support a deferral, and neither
 does a criterion that was left unmeasured.
 
-A C function moves to Type 3 when its call site cannot host an entry at all: the
-site has no `OseoContext`, has no way to report a throw completion, or has a
-documented contract that nothing allocates there. It also moves when the body
-needs input the private compiler cannot receive, such as a C enumerator.
+A C function moves to Type 3 when no caller can host an entry. A caller hosts
+one when it has an `OseoContext`, can return a throw completion, holds the
+function's inputs, and can use its result without a change to the contract of a
+function in between. A documented contract that nothing allocates at the site
+also rules hosting out. A function moves as well when its body tests C
+enumerators, because the private compiler can neither import their names nor
+check their values.
 
 
 Measurement procedure
