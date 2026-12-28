@@ -83,6 +83,10 @@ The private FFI components own these parts of the generated adapters:
     overlap check between ranges of one call. It compares buffer objects and
     offsets, and it takes the data address in the provider call's argument
     list, after the adapter's last check and safepoint.
+ -  *packages/compiler/src/ffi-capabilities.ts* owns the record, validation,
+    and canonical form of `RuntimeInput.ffiCapabilities`. It adds no runtime
+    assets or identifiers; a unit that implements a capability registers data
+    and owns its own native side.
 
 
 Component ownership after extraction

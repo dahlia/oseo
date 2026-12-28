@@ -228,6 +228,30 @@ export {
   type FfiFeatureMacro,
   type FfiHeaderEntry,
 } from "./ffi-inventory.ts";
+export type {
+  FfiCapability,
+  FfiCapabilityContext,
+  FfiCapabilityRecord,
+  FfiCapabilityRefusal,
+  FfiHookSite,
+  FfiRecordField,
+  FfiRecordLayout,
+  FfiScalarBits,
+  FfiScalarLayout,
+  FfiTableElement,
+  FfiTableLayout,
+  FfiValueSlot,
+  RegisteredFfiCapability,
+} from "./ffi-capabilities.ts";
+export {
+  checkFfiCapabilities,
+  ffiCapabilitiesFor,
+  ffiCapabilityLimits,
+  ffiCapabilityNativeInputs,
+  ffiCapabilityRecord,
+  sameFfiCapabilities,
+  snapshotFfiCapabilities,
+} from "./ffi-capabilities.ts";
 export type { PrivateUriScan } from "./private-uri-scan.ts";
 export { isProvedPrivateUriScan } from "./private-uri-scan.ts";
 export { createPrivateUriScanRegistry } from "./private-uri-scan-registry.ts";

@@ -37,6 +37,7 @@ import type {
   GeneratedRuntimeInput,
   PrivateIntrinsicRegistration,
   RegExpPatternExtensions,
+  RegisteredFfiCapability,
   RuntimeAsset,
   RuntimeInput,
   RuntimeInputProvider,
@@ -57,6 +58,8 @@ import {
   printMir,
   privateIntrinsicRegistrations,
   renderDiagnostic,
+  sameFfiCapabilities,
+  snapshotFfiCapabilities,
   targetForExecutionHost,
 } from "@oseo/compiler";
 import {
@@ -116,6 +119,8 @@ import { cRuntimeProvider, createNodeHost } from "./cli-assets.ts";
 import { unicodeMatcherData } from "./regexp-unicode.ts";
 import {
   describeGeneratedAssets,
+  ffiCapabilityInputNames,
+  ffiCapabilityRefusal,
   GeneratedRuntimeInputError,
   generateRuntimeAssets,
   privateFfiAdapterGenerator,
@@ -602,6 +607,7 @@ function guardPrivateRuntimeEntries(
 function snapshotRuntimeInput(runtime: RuntimeInput): RuntimeInput {
   const generatedInputs = runtime.generatedInputs;
   const intrinsic = runtime.privateIntrinsicModule;
+  const capabilities = runtime.ffiCapabilities;
   return Object.freeze({
     abiVersion: runtime.abiVersion,
     assets: Object.freeze(
@@ -632,6 +638,11 @@ function snapshotRuntimeInput(runtime: RuntimeInput): RuntimeInput {
               ),
             ),
           },
+    ),
+    ...includePropertiesWhen(() =>
+      capabilities == null
+        ? undefined
+        : { ffiCapabilities: snapshotFfiCapabilities(capabilities) },
     ),
   });
 }
@@ -1094,6 +1105,8 @@ export interface PreparedRuntimeAsset {
   readonly ffiInputDigest?: string;
   /** Original digest of a header that an authorized private module uses. */
   readonly privateHeaderDigest?: string;
+  /** Original digest of a native input that an FFI capability names. */
+  readonly capabilityInputDigest?: string;
   readonly kind: RuntimeAsset["kind"];
   readonly location: string;
   readonly name: string;
@@ -1118,8 +1131,9 @@ export interface PreparedRuntimeAsset {
  * is provenance for a failure report, not a per-execution check.
  *
  * Ordinary reviewed assets are fixed for the lifetime of the process.
- * An authorized private intrinsic module also pins its header, which is
- * rechecked alongside generated inputs before native build steps.
+ * An authorized private intrinsic module also pins its header, and an FFI
+ * capability pins its native inputs. Both are rechecked alongside generated
+ * inputs before native build steps.
  */
 export interface PreparedNativeRuntime {
   readonly buildConfiguration: NativeBuildConfiguration;
@@ -1139,6 +1153,12 @@ export interface PreparedNativeRuntime {
   readonly generatedInputs?: readonly GeneratedRuntimeInput[];
   /** Trust records that admitted the prepared module entries. */
   readonly privateIntrinsicModule?: PrivateIntrinsicRegistration;
+  /**
+   * The capability registry the generated units were keyed with, copied at
+   * preparation. Every execution compares it, field by field and in order,
+   * with the active runtime's. Absent means the runtime registered none.
+   */
+  readonly ffiCapabilities?: readonly RegisteredFfiCapability[];
   /** The executable every build of this preparation invokes. */
   readonly compilerPath: string;
   readonly host: CompilerHost;
@@ -1326,6 +1346,18 @@ function requirePreparedNativeRuntime(
       "private intrinsic registration",
     );
   }
+  // The comparison reads canonical text, which a URL object or a boxed
+  // string can share with the string a preparation validated. A registry
+  // that a fresh build would refuse therefore never matches one.
+  if (
+    ffiCapabilityRefusal(observed.runtime) != null ||
+    !sameFfiCapabilities(
+      prepared.ffiCapabilities,
+      observed.runtime.ffiCapabilities,
+    )
+  ) {
+    throw new PreparedNativeRuntimeMismatchError("FFI capability registration");
+  }
   if (
     observed.toolchainEnvironment == null ||
     !sameToolchainEnvironment(
@@ -1369,6 +1401,19 @@ async function requirePreparedGeneratedInputs(
       throw new PreparedNativeRuntimeMismatchError(`private ${label} header`);
     }
   }
+  for (const asset of prepared.assets) {
+    if (asset.capabilityInputDigest == null) continue;
+    // eslint-disable-next-line no-await-in-loop -- Check in order.
+    const captured = await readPrivateIntrinsicHeader(
+      host,
+      new URL(asset.location),
+    ).catch(() => undefined);
+    if (captured?.inputDigest !== asset.capabilityInputDigest) {
+      throw new PreparedNativeRuntimeMismatchError(
+        "FFI capability native input",
+      );
+    }
+  }
   for (const input of prepared.generatedInputs ?? []) {
     if (
       input.kind === "ffi-adapter" &&
@@ -1401,7 +1446,11 @@ async function requirePreparedGeneratedInputs(
   }
 }
 
-/** Capture registered private headers and providers once for archive builds. */
+/**
+ * Capture registered private headers, providers, and capability inputs once
+ * for archive builds. `pin` names the prepared-asset field that records the
+ * digest, which also selects how a later build rereads the file.
+ */
 async function captureBundledRuntimeInputs(
   host: CompilerHost,
   runtime: RuntimeInput,
@@ -1416,21 +1465,33 @@ async function captureBundledRuntimeInputs(
   const privateHeaders = privateIntrinsicHeaders(
     runtime.privateIntrinsicModule,
   );
-  const privateHeader = (asset: RuntimeAsset) =>
-    asset.kind === "header" && privateHeaders.has(asset.name);
+  const capabilityInputs = ffiCapabilityInputNames(runtime);
+  const pinOf = (asset: RuntimeAsset) =>
+    asset.kind === "header" && privateHeaders.has(asset.name)
+      ? "privateHeaderDigest"
+      : names.has(asset.name)
+        ? "ffiInputDigest"
+        : capabilityInputs.has(asset.name)
+          ? "capabilityInputDigest"
+          : undefined;
   return new Map(
     await Promise.all(
-      runtime.assets
-        .filter((asset) => privateHeader(asset) || names.has(asset.name))
-        .map(
-          async (asset) =>
+      runtime.assets.flatMap((asset) => {
+        const pin = pinOf(asset);
+        if (pin == null) return [];
+        return [
+          (async () =>
             [
               asset.name,
-              privateHeader(asset)
-                ? await readPrivateIntrinsicHeader(host, asset.url)
-                : await readGeneratedInput(host, asset.url.href, true),
-            ] as const,
-        ),
+              {
+                ...(pin === "ffiInputDigest"
+                  ? await readGeneratedInput(host, asset.url.href, true)
+                  : await readPrivateIntrinsicHeader(host, asset.url)),
+                pin,
+              },
+            ] as const)(),
+        ];
+      }),
     ),
   );
 }
@@ -1516,25 +1577,17 @@ export async function prepareNativeRuntime(
   // Generated inputs are copied at the same point, URLs included.
   const generatedInputs = runtime.generatedInputs ?? [];
   const bundled = await captureBundledRuntimeInputs(host, runtime);
-  const privateHeaders = privateIntrinsicHeaders(
-    runtime.privateIntrinsicModule,
-  );
   const registeredAssets: readonly PreparedRuntimeAsset[] = await Promise.all(
     descriptors.map(async (descriptor) => {
       const file = bundled.get(descriptor.name);
       if (file != null) {
-        const asset = {
+        return {
           kind: descriptor.kind,
           location: descriptor.location,
           name: descriptor.name,
           contents: file.source,
+          [file.pin]: file.inputDigest,
         };
-        return Object.assign(
-          asset,
-          descriptor.kind === "header" && privateHeaders.has(descriptor.name)
-            ? { privateHeaderDigest: file.inputDigest }
-            : { ffiInputDigest: file.inputDigest },
-        );
       }
       return {
         kind: descriptor.kind,
@@ -1688,6 +1741,11 @@ export async function prepareNativeRuntime(
       return privateIntrinsicModule == null
         ? undefined
         : { privateIntrinsicModule };
+    }),
+    // A runtime without capabilities keeps the ordinary record shape too.
+    ...includePropertiesWhen(() => {
+      const ffiCapabilities = runtime.ffiCapabilities ?? [];
+      return ffiCapabilities.length === 0 ? undefined : { ffiCapabilities };
     }),
     host,
     pinnedFiles,
@@ -1932,7 +1990,8 @@ async function executeNativeWorkflow(
       }));
   } else if (
     generatedDescriptors.length > 0 ||
-    runtime.privateIntrinsicModule != null
+    runtime.privateIntrinsicModule != null ||
+    runtime.ffiCapabilities != null
   ) {
     try {
       bundled = await captureBundledRuntimeInputs(host, runtime);
