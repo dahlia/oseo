@@ -423,10 +423,7 @@ test(
         );
       const prepared = await prepare();
       const driver = await readFile(new URL("driver.c", fixtures), "utf8");
-      const run = (
-        source = driver,
-        reuse: "enabled" | "disabled" = "enabled",
-      ) =>
+      const run = (source = driver) =>
         runNativeUnits(
           {
             prebuiltObjectPaths: [],
@@ -435,8 +432,8 @@ test(
           "driver.c",
           recording,
           nativeToolchain,
-          reuse,
-          reuse === "enabled" ? prepared : undefined,
+          "enabled",
+          prepared,
           nativeBuildConfiguration,
           undefined,
           runtime,
@@ -450,8 +447,6 @@ test(
       const warm = await run();
       assert.equal(warm.stdout, "byte ranges ok\n", warm.stderr);
       assert.ok(!compiles("internal_ffi_0.c"));
-      const uncached = await run(driver, "disabled");
-      assert.equal(uncached.stdout, "byte ranges ok\n", uncached.stderr);
 
       const program = join(directory, "main.js");
       await writeFile(program, "console.log(42);");

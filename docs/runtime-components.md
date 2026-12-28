@@ -65,7 +65,10 @@ assets takes the next ABI version when it merges.
 
 Each descriptor family owns the C it adds to the generated adapters:
 
- -  *packages/backend-c/src/ffi/bytes.ts*: borrowed byte ranges of an
+ -  *packages/backend-c/src/ffi/scalars.ts* owns generated integer carrier
+    checks and target width assertions. It uses the existing BigInt runtime
+    helpers and adds no runtime assets or identifiers.
+ -  *packages/backend-c/src/ffi/bytes.ts* owns borrowed byte ranges of an
     `ArrayBuffer` or a `Uint8Array` with an `in`, `out`, or `inout` access
     mode. The template owns the storage checks, the view bound, and the
     overlap check between ranges of one call. It compares buffer objects and

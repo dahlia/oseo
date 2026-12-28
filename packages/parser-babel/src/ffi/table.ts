@@ -41,12 +41,14 @@ import {
   type FfiDeclarationVersion,
   type FfiDescriptorContext,
   type FfiDescriptorParser,
+  type FfiParsedResult,
 } from "./pilot.ts";
+import { scalarDescriptors } from "./scalars.ts";
 
 function parameterDescriptors(
   signature: string,
   formals: readonly BabelNode[],
-  descriptors: ReadonlyMap<string, FfiDescriptorParser>,
+  descriptors: readonly FfiDescriptorParser[],
   version: FfiDeclarationVersion,
 ): readonly FfiParameter[] | undefined {
   const parts =
@@ -78,10 +80,10 @@ function parseParameter(
   text: string,
   type: BabelNode | undefined,
   context: FfiDescriptorContext,
-  descriptors: ReadonlyMap<string, FfiDescriptorParser>,
+  descriptors: readonly FfiDescriptorParser[],
   version: FfiDeclarationVersion,
 ): FfiParameter | undefined {
-  for (const descriptor of descriptors.values()) {
+  for (const descriptor of descriptors) {
     if (descriptor.since > version || !text.startsWith(descriptor.name))
       continue;
     const parameter = descriptor.parameter?.(
@@ -90,6 +92,22 @@ function parseParameter(
       context,
     );
     if (parameter != null) return parameter;
+  }
+  return undefined;
+}
+
+function parseResult(
+  text: string,
+  descriptors: readonly FfiDescriptorParser[],
+  version: FfiDeclarationVersion,
+): FfiParsedResult | undefined {
+  for (const descriptor of descriptors) {
+    const { name, since, result } = descriptor;
+    if (since > version || !text.startsWith(name)) continue;
+    const suffix = text.slice(name.length);
+    const parsed =
+      descriptor.parseResult?.(suffix) ?? (suffix === "" ? result : undefined);
+    if (parsed != null) return parsed;
   }
   return undefined;
 }
@@ -107,7 +125,7 @@ const headerDirective = /^@oseo-ffi-include\s+"([A-Za-z0-9_]+\.h)"$/u;
 /** Read directives only from a declaration selected by the closed registry. */
 function parseDeclaration(
   input: SourceInput,
-  descriptors: ReadonlyMap<string, FfiDescriptorParser>,
+  descriptors: readonly FfiDescriptorParser[],
 ): FfiParseResult {
   const index = createSourceIndex(input.source);
   const fail = (message: string, offset = 0): FfiParseResult => ({
@@ -156,8 +174,8 @@ function parseDeclaration(
     const abiComment = directives[cursor++];
     const symbol = symbolDirective.exec(symbolComment?.value.trim() ?? "")?.[1];
     const abi = abiDirective.exec(abiComment?.value.trim() ?? "");
-    const resultDescriptor = descriptors.get(abi?.[2] ?? "");
-    const result = resultDescriptor?.result;
+    const result =
+      abi == null ? undefined : parseResult(abi[2]!, descriptors, version);
     const declaration = node(statement.declaration);
     const name = node(declaration?.id)?.name;
     if (
@@ -170,8 +188,6 @@ function parseDeclaration(
       !isString(name) ||
       symbol == null ||
       abi == null ||
-      resultDescriptor == null ||
-      resultDescriptor.since > version ||
       result == null ||
       symbolComment!.start! < previousEnd ||
       abiComment!.end! > statement.start! ||
@@ -209,27 +225,33 @@ function parseDeclaration(
   return { diagnostics: [], declaration: { header, bindings } };
 }
 
-/** Reject duplicate spellings before parsing any registered declaration. */
+/** A newer version may extend a spelling from an older version. */
 export function createFfiDeclarationParser(
   descriptors: readonly FfiDescriptorParser[],
 ): (input: SourceInput) => FfiParseResult {
-  const table = new Map<string, FfiDescriptorParser>();
+  const keys = new Set<string>();
   for (const descriptor of descriptors) {
-    if (table.has(descriptor.name)) {
+    const key = `${descriptor.since}:${descriptor.name}`;
+    if (keys.has(key)) {
       throw new Error(`duplicate FFI descriptor: ${descriptor.name}`);
     }
-    table.set(descriptor.name, descriptor);
+    keys.add(key);
   }
+  const table = descriptors.toSorted((a, b) => b.since - a.since);
   return (input) => parseDeclaration(input, table);
 }
 
+/** Default spellings before applying a selected header's typedef inventory. */
+export const standardFfiDescriptors: readonly FfiDescriptorParser[] = [
+  pilotInt,
+  pilotDouble,
+  pilotSize,
+  pilotBytes,
+  pilotVoid,
+  ...scalarDescriptors,
+  ...byteRanges,
+];
+
 /** Read directives only from a declaration selected by the closed registry. */
 export const parseFfiDeclaration: (input: SourceInput) => FfiParseResult =
-  createFfiDeclarationParser([
-    pilotInt,
-    pilotDouble,
-    pilotSize,
-    pilotBytes,
-    pilotVoid,
-    ...byteRanges,
-  ]);
+  createFfiDeclarationParser(standardFfiDescriptors);

@@ -17,11 +17,21 @@
  */
 
 import {
-  privateStringModuleId,
-  type RegisteredPrivateIntrinsicModule,
+  isPrivateIntrinsicModuleId,
+  type PrivateIntrinsicRegistration,
+  privateIntrinsicRegistrations,
 } from "./private-intrinsics.ts";
 import type { ByteRange, SourceRange } from "./source.ts";
 import type { ModuleLoader, ModuleLoadResult, SyntaxModule } from "./syntax.ts";
+
+/** A closed C integer type with a separate ECMAScript carrier. */
+export interface FfiInteger {
+  readonly kind: "integer";
+  readonly cType: string;
+  readonly bits: 8 | 16 | 32 | 64;
+  readonly signed: boolean;
+  readonly carrier: "number" | "bigint";
+}
 
 /** What the callee may do with a borrowed range during one call. */
 export type FfiRangeAccess = "in" | "out" | "inout";
@@ -46,6 +56,7 @@ export interface FfiByteRange {
 
 /** Byte spans borrow a prefix bounded by the indexed size_t parameter. */
 export type FfiParameter =
+  | FfiInteger
   | { readonly kind: "int" | "double" | "size_t" }
   | { readonly kind: "bytes"; readonly lengthIndex: number }
   | FfiByteRange;
@@ -55,7 +66,7 @@ export interface FfiBinding {
   readonly name: string;
   readonly symbol: string;
   readonly parameters: readonly FfiParameter[];
-  readonly result: "int" | "double" | "void";
+  readonly result: "int" | "double" | "void" | FfiInteger;
   readonly sourceId: string;
   readonly range: SourceRange;
   readonly byteRange: ByteRange;
@@ -158,7 +169,7 @@ export function ffiModuleSyntax(module: RegisteredFfiModule): SyntaxModule {
 export function createFfiModuleLoader(
   sources: ReadonlyMap<string, ModuleLoadResult>,
   modules: readonly RegisteredFfiModule[],
-  privateIntrinsicModule?: RegisteredPrivateIntrinsicModule,
+  privateIntrinsicModule?: PrivateIntrinsicRegistration,
 ): ModuleLoader {
   const records = new Map(sources);
   const indexes = new Set<number>();
@@ -182,21 +193,18 @@ export function createFfiModuleLoader(
     indexes.add(module.moduleIndex);
     records.set(id, { diagnostics: [], internalFfi: module });
   }
-  if (privateIntrinsicModule != null) {
-    if (
-      privateIntrinsicModule.canonicalId !== privateStringModuleId ||
-      records.has(privateStringModuleId)
-    ) {
+  for (const intrinsic of privateIntrinsicRegistrations(
+    privateIntrinsicModule,
+  )) {
+    const id = intrinsic.canonicalId;
+    if (!isPrivateIntrinsicModuleId(id) || records.has(id)) {
       throw new Error("Invalid or duplicated private intrinsic registration.");
     }
-    records.set(privateStringModuleId, {
-      diagnostics: [],
-      privateIntrinsicModule,
-    });
+    records.set(id, { diagnostics: [], privateIntrinsicModule: intrinsic });
   }
   return {
     async load(id, referrer) {
-      const site = id === privateStringModuleId ? referrer : undefined;
+      const site = isPrivateIntrinsicModuleId(id) ? referrer : undefined;
       return (
         records.get(id) ?? {
           diagnostics: [

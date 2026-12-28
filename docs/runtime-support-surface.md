@@ -19,6 +19,9 @@ compiler logic, the grant covers the template portions identified here, not
 the entire file. Update this inventory and the artifact checks whenever the
 boundary changes.
 
+ -  The fixed C templates in *packages/backend-c/src/ffi/scalars.ts* cover
+    integer value checks, conversions, and target assertions.
+
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in
 `packages/backend-c/src/index.ts`, `packages/backend-c/src/bounded-body.ts`,

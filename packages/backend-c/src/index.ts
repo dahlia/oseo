@@ -41,13 +41,14 @@ import type {
   MirProgram,
   MirTerminator,
   NativeBackend,
+  PrivateIntrinsic,
+  PrivateIntrinsicActivation,
   SourceRange,
 } from "@oseo/compiler";
 
 import {
-  isPrivateStringIntrinsic,
+  findPrivateIntrinsic,
   lowerFragmentPhases,
-  privateStringArities,
   scriptFragmentAbi,
 } from "@oseo/compiler";
 
@@ -172,7 +173,8 @@ interface EmitState {
   readonly scalarKinds: Map<number, "boolean" | "smi">;
   readonly strict: boolean;
   readonly observeSpecialization: boolean;
-  readonly hasStringBuilder: boolean;
+  /** Native state of private intrinsics, released on every exit. */
+  readonly activations: readonly PrivateIntrinsicActivation[];
   /**
    * True while emitting a generator body. Its root slots belong to the
    * generator record rather than a native frame, so leaving the function
@@ -196,8 +198,8 @@ function emitNormalReturn(state: EmitState, value: string, indent = ""): void {
       value,
     ),
   );
-  if (state.hasStringBuilder) {
-    // A return can leave host scratch if the entry never finishes the builder.
+  if (state.activations.length > 0) {
+    // A return can leave native state that the entry never finished using.
     state.usesAbrupt = true;
     line(state, `${indent}goto abrupt;`);
     return;
@@ -1671,11 +1673,23 @@ function emitDisposalOperation(
   line(state, renderC(emittedC.common.rootAssignResultValue, operation.id));
 }
 
-const privateStringHelpers = {
-  codeUnitAt: "oseo_private_string_code_unit",
-  appendUnit: "oseo_private_string_append_unit",
-  finishString: "oseo_private_string_finish",
-} as const;
+/** Private intrinsics that some blocks call, in order of first use. */
+function usedPrivateIntrinsics(
+  blocks: readonly MirBlock[],
+): readonly PrivateIntrinsic[] {
+  const used = new Set<PrivateIntrinsic>();
+  for (const { operations } of blocks) {
+    for (const { target } of operations) {
+      if (target?.kind !== "private-intrinsic") continue;
+      const intrinsic = findPrivateIntrinsic(target.name);
+      if (intrinsic == null) {
+        throw new Error("Invalid private intrinsic call target.");
+      }
+      used.add(intrinsic);
+    }
+  }
+  return [...used];
+}
 
 function emitCall(state: EmitState, operation: MirOperation): void {
   const target = operation.target;
@@ -1692,9 +1706,10 @@ function emitCall(state: EmitState, operation: MirOperation): void {
   location(state, operation.range);
   state.usesAbrupt = true;
   if (target.kind === "private-intrinsic") {
+    const intrinsic = findPrivateIntrinsic(target.name);
     if (
-      !isPrivateStringIntrinsic(target.name) ||
-      operation.arguments.length !== privateStringArities[target.name] ||
+      intrinsic == null ||
+      operation.arguments.length !== intrinsic.arity ||
       operation.argumentListId != null ||
       operation.tail === true ||
       constructing
@@ -1702,12 +1717,11 @@ function emitCall(state: EmitState, operation: MirOperation): void {
       throw new Error("Invalid private intrinsic call target.");
     }
     const args = ["context"];
-    if (target.name !== "codeUnitAt") args.push("&string_builder");
+    if (intrinsic.activation != null) {
+      args.push(`&${intrinsic.activation.variable}`);
+    }
     args.push(...operation.arguments.map((id) => `roots[${id}]`));
-    line(
-      state,
-      `result = ${privateStringHelpers[target.name]}(${args.join(", ")});`,
-    );
+    line(state, `result = ${intrinsic.helper}(${args.join(", ")});`);
     line(state, renderC(emittedC.common.rootAssignResultValue, operation.id));
     return;
   }
@@ -4773,12 +4787,13 @@ function emitFunction(
     throw new Error(`MIR function '${functionValue.name}' has no blocks.`);
   }
   const blocks = reachableBlocks(functionValue);
-  const hasStringBuilder = blocks.some((block) =>
-    block.operations.some(
-      ({ target }) =>
-        target?.kind === "private-intrinsic" && target.name !== "codeUnitAt",
+  const activations = [
+    ...new Set(
+      usedPrivateIntrinsics(blocks).flatMap(({ activation }) =>
+        activation == null ? [] : [activation],
+      ),
     ),
-  );
+  ];
   const completionSlots = completionSlotCount(blocks);
   const valueSlotCount = maximumValueId(blocks) + 1;
   const bindingIdValues =
@@ -4833,7 +4848,7 @@ function emitFunction(
         .filter((binding) => binding.declaration === "function")
         .map((binding) => binding.id),
     ),
-    hasStringBuilder,
+    activations,
     nextRecursiveTarget: 0,
     observeSpecialization,
     scalarKinds: new Map(),
@@ -4919,8 +4934,8 @@ function emitFunction(
   }
   if (state.usesAbrupt) {
     line(state, renderC(emittedC.common.abruptLabel));
-    if (hasStringBuilder) {
-      line(state, "oseo_private_string_release(&string_builder);");
+    for (const { release, variable } of activations) {
+      line(state, `${release}(&${variable});`);
     }
     line(state, renderC(emittedC.function.oseoRootsReleaseContextAddressFrame));
     line(state, renderC(emittedC.common.returnResult));
@@ -4947,7 +4962,7 @@ function emitFunction(
     state.usesCompletion,
     units,
     ownerUnit,
-    hasStringBuilder,
+    activations,
   );
   const entrySource =
     renderC(emittedC.function.staticOseoResultOseoFunctionLine, id) +
@@ -4975,8 +4990,10 @@ function emitFunction(
     ) +
     renderC(emittedC.function.ifResultStatusNotEqualOseoStatusNormal) +
     renderC(emittedC.function.rootsAssignFrameSlotsLine) +
-    (bounded == null && hasStringBuilder
-      ? "    OseoPrivateStringBuilder string_builder = {0};\n"
+    (bounded == null
+      ? activations
+          .map(({ type, variable }) => `    ${type} ${variable} = {0};\n`)
+          .join("")
       : "") +
     renderC(
       emittedC.common.valueThenNewline,
@@ -5554,16 +5571,15 @@ export function emitPrivateRuntimeEntry(
     return [0xd800 + (offset >> 10), 0xdc00 + (offset & 0x3ff)];
   });
   const cost = `OSEO_CALLABLE_FRAME_COST(${count + 2}u)`;
-  const privateStringInclude = entry.blocks.some((block) =>
-    block.operations.some(
-      (operation) => operation.target?.kind === "private-intrinsic",
-    ),
-  )
-    ? '#include "runtime_private_string.h"\n'
-    : "";
+  const privateHeaders = new Set(
+    usedPrivateIntrinsics(entry.blocks).map(({ module }) => module.header),
+  );
+  const privateIncludes = [...privateHeaders]
+    .map((header) => `#include "${header}"\n`)
+    .join("");
   return `${emittedCNotice}/* ${emission.provenance} */
 #include "oseo_runtime.h"
-${privateStringInclude}
+${privateIncludes}
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>

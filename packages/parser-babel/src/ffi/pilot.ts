@@ -32,15 +32,19 @@ export interface FfiDescriptorContext {
 export interface FfiDescriptorParser {
   readonly name: string;
   readonly since: FfiDeclarationVersion;
-  readonly result?: {
-    readonly kind: FfiBinding["result"];
-    readonly type: string;
-  };
+  readonly result?: FfiParsedResult;
+  parseResult?(suffix: string): FfiParsedResult | undefined;
   parameter?(
     suffix: string,
     type: BabelNode | undefined,
     context: FfiDescriptorContext,
   ): FfiParameter | undefined;
+}
+
+/** A result descriptor and its required TypeScript type keyword. */
+export interface FfiParsedResult {
+  readonly kind: FfiBinding["result"];
+  readonly type: string;
 }
 
 function numberParameter(

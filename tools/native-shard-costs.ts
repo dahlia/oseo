@@ -195,6 +195,8 @@
  */
 export const nativeShardCosts = {
   "linux-x86_64-gnu": {
+    // Provisional placement pending CI measurements.
+    "tests/property/ffi-scalars.property.test.ts": 60,
     // Local extended run, tree 19dccac4: one registration, 81.403059 ms.
     "tests/property/internal-ffi.property.test.ts": 1,
     // Local extended run beside other work: 205.911773 seconds.
@@ -380,6 +382,8 @@ export const nativeShardCosts = {
     "tests/property/unicode-tables.property.test.ts": 1,
   },
   "macos-aarch64": {
+    // Provisional placement pending CI measurements.
+    "tests/property/ffi-scalars.property.test.ts": 60,
     "tests/property/m4-async.property.test.ts": 266,
     "tests/property/m5-aggregate-error.property.test.ts": 183,
     "tests/property/m5-annexb-legacy-lookup-boundary.property.test.ts": 281,

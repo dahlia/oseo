@@ -20,7 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { FfiParameter } from "@oseo/compiler";
+import type { FfiBinding, FfiParameter } from "@oseo/compiler";
 
 /** One descriptor family on the generator side. */
 export interface FfiDescriptorEmitter<P extends FfiParameter> {
@@ -29,6 +29,8 @@ export interface FfiDescriptorEmitter<P extends FfiParameter> {
   readonly preamble?: readonly string[];
   /** At least one check can branch to the adapter's range error. */
   readonly rangeError?: boolean;
+  /** File-scope statements before the prototype check. */
+  declarations?(parameter: P): readonly string[];
   /** Spelling used in the single-association function pointer type. */
   cType(parameter: P): string;
   /** First pass, in declaration order: type and scalar range. */
@@ -39,6 +41,21 @@ export interface FfiDescriptorEmitter<P extends FfiParameter> {
   argument(parameter: P, slot: number): string;
   /** Output checks after the call and before any value leaves the adapter. */
   after?(parameter: P, slot: number): readonly string[];
+}
+
+/** The generator normalizes legacy result strings for emitter dispatch. */
+export type FfiResultDescriptor =
+  | { readonly kind: Extract<FfiBinding["result"], string> }
+  | Exclude<FfiBinding["result"], string>;
+
+/** Defines the C prototype and how its result reaches the runtime. */
+export interface FfiResultEmitter<R extends FfiResultDescriptor> {
+  /** File-scope statements before the prototype check. */
+  declarations?(result: R): readonly string[];
+  cType(result: R): string;
+  /** The result conversion may jump to the shared result_range_error. */
+  rangeError?(result: R): boolean;
+  convert(result: R, call: string): readonly string[];
 }
 
 type Scalar = "int" | "double" | "size_t";
@@ -120,4 +137,21 @@ export const pilotBytes: FfiDescriptorEmitter<
   ],
   argument: (_parameter, slot) =>
     `b${slot}->byte_length ? b${slot}->data : &empty`,
+};
+
+/** Existing Number results and their original C type spellings. */
+export const pilotNumberResult: FfiResultEmitter<{
+  readonly kind: "int" | "double";
+}> = {
+  cType: ({ kind }) => kind,
+  convert: (_result, call) => [`    result = normal(oseo_number(${call}));`],
+};
+
+/** A C void return completes with undefined. */
+export const pilotVoidResult: FfiResultEmitter<{ readonly kind: "void" }> = {
+  cType: () => "void",
+  convert: (_result, call) => [
+    `    ${call};`,
+    "    result = normal(oseo_undefined());",
+  ],
 };

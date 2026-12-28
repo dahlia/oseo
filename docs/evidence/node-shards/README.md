@@ -232,6 +232,15 @@ summed top-level durations were 254.6 seconds in one local Node.js run on
 to 656 seconds on Linux and 503 on macOS. Replace both with CI observations
 once three are available.
 
+*tests/number-predicates-resource.test.ts* has no CI observation either. It
+builds one default and two private runtime archives. With an empty cache
+directory, its summed top-level durations were 103.7 seconds in one local
+Node.js run on 2026-12-29, with one file worker. Other work kept the host's
+load average between 14 and 19 on 16 threads, so the figure may be high. The
+table scales it to 267 seconds on Linux and 205 on macOS. With the archives
+cached, the same file took under one second. Replace both weights with CI
+observations once three are available.
+
 Capacity remains a concern. The train C pieces add 2,317 weighted seconds
 to the three hosted macOS lanes that carry Node shards, which would put the
 run maximum near 60 minutes whatever the Node total is. That needs a

@@ -39,6 +39,12 @@
  */
 export const nodeShardCosts = {
   "linux-x86_64-gnu": {
+    // Provisional placement pending CI measurements.
+    "tests/property/ffi-scalars.property.test.ts": 30,
+    "tests/runtime-ffi-scalars.test.ts": 90,
+    // Provisional: estimated from loaded local runs, pending CI.
+    "tests/property/ffi-bytes.property.test.ts": 41,
+    "tests/runtime-ffi-bytes.test.ts": 155,
     "packages/runtime-c/tests/dense-index.test.ts": 42,
     "tests/annex-b-mixed-core-native.test.ts": 49,
     "tests/annexb-function-declarations-native.test.ts": 56,
@@ -74,6 +80,7 @@ export const nodeShardCosts = {
     "tests/m5c-graph.test.ts": 210,
     "tests/m5c-observation-batches.test.ts": 34,
     "tests/native-io/clock-wakeup.test.ts": 174,
+    "tests/number-predicates-resource.test.ts": 267,
     "tests/primitive-wrapper-objects.test.ts": 214,
     "tests/private-runtime-native.test.ts": 656,
     "tests/property/annexb-function-declarations.property.test.ts": 75,
@@ -85,7 +92,6 @@ export const nodeShardCosts = {
     "tests/property/es2026-upsert.property.test.ts": 68,
     "tests/property/es2027-disposal-intrinsics.property.test.ts": 55,
     "tests/property/es2027-using-declarations.property.test.ts": 104,
-    "tests/property/ffi-bytes.property.test.ts": 41,
     "tests/property/import-operation.property.test.ts": 46,
     "tests/property/m5-annexb-date-methods.property.test.ts": 32,
     "tests/property/m5-annexb-escape.property.test.ts": 87,
@@ -168,7 +174,6 @@ export const nodeShardCosts = {
     "tests/property/m5-with-primitive-boxing.property.test.ts": 38,
     "tests/property/m5-with-var-loop-head.property.test.ts": 59,
     "tests/regexp-probes.test.ts": 104,
-    "tests/runtime-ffi-bytes.test.ts": 268,
     "tests/runtime-generator-dispatch-stack.test.ts": 140,
     "tests/runtime-heap.test.ts": 192,
     "tests/runtime-promises.test.ts": 39,
@@ -182,6 +187,9 @@ export const nodeShardCosts = {
     "tests/using-declarations-native.test.ts": 74,
   },
   "macos-aarch64": {
+    // Provisional placement pending CI measurements.
+    "tests/property/ffi-scalars.property.test.ts": 30,
+    "tests/runtime-ffi-scalars.test.ts": 90,
     "packages/runtime-c/tests/dense-index.test.ts": 54,
     "tests/annex-b-mixed-core-native.test.ts": 61,
     "tests/annexb-function-declarations-native.test.ts": 43,
@@ -216,6 +224,7 @@ export const nodeShardCosts = {
     "tests/m5c-graph.test.ts": 166,
     "tests/m5c-observation-batches.test.ts": 32,
     "tests/native-io/clock-wakeup.test.ts": 230,
+    "tests/number-predicates-resource.test.ts": 205,
     "tests/primitive-wrapper-objects.test.ts": 199,
     "tests/private-runtime-native.test.ts": 503,
     "tests/property/annexb-function-declarations.property.test.ts": 57,

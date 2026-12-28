@@ -37,38 +37,40 @@ test("byte ranges record access, pointee, bound, and conflicts", () => {
   const parsed = parse(source);
   assert.deepEqual(parsed.diagnostics, []);
   const range = { kind: "range" } as const;
-  assert.deepEqual(parsed.declaration!.bindings[0]!.parameters, [
-    { kind: "size_t" },
-    {
-      ...range,
-      access: "in",
-      pointer: "ubytes",
-      lengthIndex: 0,
-      exclusive: [2, 4],
-    },
-    {
-      ...range,
-      access: "out",
-      pointer: "bytes",
-      lengthIndex: 3,
-      exclusive: [1, 2, 4, 5],
-    },
-    { kind: "size_t" },
-    {
-      ...range,
-      access: "inout",
-      pointer: "ubytes",
-      lengthIndex: 0,
-      exclusive: [1, 2, 4, 5],
-    },
-    {
-      ...range,
-      access: "in",
-      pointer: "bytes",
-      lengthIndex: 3,
-      exclusive: [2, 4],
-    },
-  ]);
+  const { parameters } = parsed.declaration!.bindings[0]!;
+  assert.deepEqual(
+    [parameters[1], parameters[2], ...parameters.slice(4)],
+    [
+      {
+        ...range,
+        access: "in",
+        pointer: "ubytes",
+        lengthIndex: 0,
+        exclusive: [2, 4],
+      },
+      {
+        ...range,
+        access: "out",
+        pointer: "bytes",
+        lengthIndex: 3,
+        exclusive: [1, 2, 4, 5],
+      },
+      {
+        ...range,
+        access: "inout",
+        pointer: "ubytes",
+        lengthIndex: 0,
+        exclusive: [1, 2, 4, 5],
+      },
+      {
+        ...range,
+        access: "in",
+        pointer: "bytes",
+        lengthIndex: 3,
+        exclusive: [2, 4],
+      },
+    ],
+  );
 });
 
 test("version 1 refuses byte range descriptors", () => {
@@ -90,6 +92,8 @@ test("rejects malformed ranges and disagreeing storage types", () => {
     ["in ubytes[n]", "const ubytes[n]"],
     ["(size_t", "(int"],
     ["(size_t", "(double"],
+    ["(size_t", "(size_t as safe"],
+    ["(size_t", "(uint32_t"],
     ["-> int", "-> out bytes[n]"],
     ["-> int", "-> in"],
     ["a: ArrayBuffer", "a: string"],

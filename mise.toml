@@ -332,6 +332,12 @@ run = [
   "deno test -A packages tests/preview-demos.test.ts",
   "deno test -A tests/private-runtime-native.test.ts",
   "deno test -A --filter=URLs tests/private-uri-scan-emission.test.ts",
+  "deno test -A tests/scalar-entry.test.ts tests/runtime-scalar-entry.test.ts",
+  "deno test -A tests/property/scalar-entry.property.test.ts",
+  """
+deno test -A tests/runtime-ffi-scalars.test.ts \
+  tests/property/ffi-scalars.property.test.ts
+""",
   "deno test -A tests/runtime-ffi-bytes.test.ts",
 ]
 

@@ -699,6 +699,14 @@ families:
     owner: tests/property/internal-ffi.property.test.ts
     start: 0x6000b100
     end: 0x6000b1ff
+  - family: scalar-entry
+    owner: tests/property/scalar-entry.property.test.ts
+    start: 0x6000ae00
+    end: 0x6000aeff
+  - family: ffi-scalars
+    owner: tests/property/ffi-scalars.property.test.ts
+    start: 0x6000b200
+    end: 0x6000b2ff
   # 0x6000b300: range signatures; 0x6000b301: native byte ranges.
   - family: ffi-bytes
     owner: tests/property/ffi-bytes.property.test.ts
