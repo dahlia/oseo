@@ -1,7 +1,9 @@
 Scalar entry results
 ====================
 
-Keep the C implementation. The [second trial](./SUCCESSOR.md) still
+Keep the C implementation. The [third proposal](./THIRD.md) leaves
+16 handwritten operations against a limit below 13. The
+[second trial](./SUCCESSOR.md) still
 exceeds the optimized stack limit. The results below describe the first
 trial at `69be42cb`. Use that revision for its replay.
 
