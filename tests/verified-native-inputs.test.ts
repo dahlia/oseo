@@ -202,6 +202,11 @@ test(
             ),
             /native SDK does not admit/u,
           );
+          class Execution {
+            get environment() {
+              return { variables: { [name]: "/host" } };
+            }
+          }
           const refused = await runNativeUnits(
             {
               sources: [{ source: driver, sourceName: "driver.c" }],
@@ -213,7 +218,9 @@ test(
             "disabled",
             undefined,
             nativeBuildConfiguration,
-            { environment: { variables: { [name]: "/host" } } },
+            name === "LD_PRELOAD"
+              ? new Execution()
+              : { environment: { variables: { [name]: "/host" } } },
             runtime(),
           );
           assert.notEqual(refused.exitStatus, 0);

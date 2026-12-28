@@ -42,7 +42,7 @@ export const nodeShardCosts = {
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
     "tests/runtime-ffi-inventory.test.ts": 90,
-    "tests/ffi-native-inputs.test.ts": 90,
+    "tests/verified-native-inputs.test.ts": 90,
     "tests/runtime-ffi-scalars.test.ts": 90,
     "packages/runtime-c/tests/dense-index.test.ts": 42,
     "tests/annex-b-mixed-core-native.test.ts": 49,
@@ -189,7 +189,7 @@ export const nodeShardCosts = {
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
     "tests/runtime-ffi-inventory.test.ts": 90,
-    "tests/ffi-native-inputs.test.ts": 90,
+    "tests/verified-native-inputs.test.ts": 90,
     "tests/runtime-ffi-scalars.test.ts": 90,
     "packages/runtime-c/tests/dense-index.test.ts": 54,
     "tests/annex-b-mixed-core-native.test.ts": 61,

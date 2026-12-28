@@ -1967,12 +1967,11 @@ async function executeNativeWorkflow(
   if (runtime.nativeInputs) {
     // Pin absence as well as the contents of an explicit environment.
     if (execution) {
-      execution = { ...execution };
-      if (execution.environment)
-        execution = {
-          ...execution,
-          environment: snapshotEnvironment(execution.environment),
-        };
+      const { environment, ...rest } = execution;
+      execution =
+        environment == null
+          ? rest
+          : { ...rest, environment: snapshotEnvironment(environment) };
     }
     await checkSdkEnvironment(host, execution?.environment);
   }
