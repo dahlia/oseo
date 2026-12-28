@@ -54,6 +54,14 @@ export interface FfiByteRange {
   readonly exclusive: readonly number[];
 }
 
+/** One exclusive, synchronous prefix. Its size_t bound counts elements. */
+export interface FfiLeaseRange {
+  readonly kind: "lease";
+  readonly access: FfiRangeAccess;
+  readonly width: 8 | 16 | 32 | 64;
+  readonly lengthIndex: number;
+}
+
 /** A private C slot. A length names its writable range by C position. */
 export interface FfiOutput {
   readonly kind: "output";
@@ -68,7 +76,8 @@ export type FfiParameter =
   | { readonly kind: "bytes"; readonly lengthIndex: number }
   | FfiByteRange
   | FfiOutput
-  | { readonly kind: "utf16"; readonly lengthIndex: number };
+  | { readonly kind: "utf16"; readonly lengthIndex: number }
+  | FfiLeaseRange;
 
 /** One checked declaration, retaining its original diagnostic location. */
 export interface FfiBinding {

@@ -46,6 +46,9 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-outputs.test.ts": 217,
     "tests/runtime-ffi-scalars.test.ts": 90,
     "tests/runtime-ffi-utf16.test.ts": 90,
+    // Provisional: two fixture builds and one property build, pending CI.
+    "tests/runtime-ffi-lease.test.ts": 90,
+    "tests/property/ffi-lease.property.test.ts": 45,
     "tests/runtime-private-realm.test.ts": 90,
     // Provisional: estimated from loaded local runs, pending CI.
     "tests/property/ffi-bytes.property.test.ts": 41,
@@ -199,6 +202,9 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-outputs.test.ts": 90,
     "tests/runtime-ffi-scalars.test.ts": 90,
     "tests/runtime-ffi-utf16.test.ts": 90,
+    // Provisional: two fixture builds and one property build, pending CI.
+    "tests/runtime-ffi-lease.test.ts": 90,
+    "tests/property/ffi-lease.property.test.ts": 45,
     "tests/runtime-private-realm.test.ts": 90,
     "packages/runtime-c/tests/dense-index.test.ts": 54,
     "tests/annex-b-mixed-core-native.test.ts": 61,

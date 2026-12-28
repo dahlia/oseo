@@ -22,6 +22,7 @@ import type {
   PrivateIntrinsicModuleDefinition,
   PrivateIntrinsicModuleId,
 } from "./private-modules/definition.ts";
+import { privateLeaseModule } from "./private-modules/lease.ts";
 import { privateRealmModule } from "./private-modules/realm.ts";
 import {
   privateStringModule,
@@ -89,6 +90,7 @@ export const privateIntrinsicModules: PrivateIntrinsicModules = [
   // Keep one module on each line so that parallel additions merge easily.
   privateStringModule,
   privateRealmModule,
+  privateLeaseModule,
 ];
 
 const table = indexPrivateIntrinsics(privateIntrinsicModules);

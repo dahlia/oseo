@@ -27,6 +27,10 @@ boundary changes.
     output slots, status and length checks, and result array construction.
  -  The fixed C templates in *packages/backend-c/src/ffi/utf16.ts* check
     String arguments and pass borrowed UTF-16 prefixes to native callees.
+ -  The fixed C templates in *packages/backend-c/src/ffi/lease.ts* check
+    scratch borrows and validate output lengths. The runtime sources
+    *runtime\_ffi\_lease.c* and *runtime\_private\_lease.h* under
+    *packages/runtime-c/native/* carry the MIT notice.
 
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in

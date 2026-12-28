@@ -38,6 +38,22 @@
 #include "oseo_runtime.h"
 #include "runtime_private_string.h"
 
+/* F5-01: synchronous scratch storage. The adapter validates all arguments
+ * before borrowing. No allocation, reentry or escape during a borrow.
+ */
+#include "runtime_private_lease.h"
+
+OseoResult oseo_internal_ffi_lease_acquire(
+    OseoContext *, OseoPrivateLease *, unsigned width, size_t capacity);
+OseoPrivateLease *oseo_internal_ffi_lease_lookup(
+    OseoContext *, OseoValue token, unsigned width);
+bool oseo_internal_ffi_lease_fits(
+    const OseoPrivateLease *, OseoLeaseAccess, size_t count);
+void *oseo_internal_ffi_lease_borrow(
+    OseoPrivateLease *, OseoLeaseAccess, size_t count);
+bool oseo_internal_ffi_lease_finish(
+    OseoPrivateLease *, double reported);
+
 #include <stdatomic.h>
 #include <string.h>
 

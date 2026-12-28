@@ -1,0 +1,46 @@
+import {
+  acquireU8, acquireU16, acquireU32, acquireU64,
+  readLease, writeLease, releaseLease,
+} from "oseo:private/lease";
+import { shift, pair, fill, first } from "./lease.ffi.js";
+
+export function probe(op, capacity, n, report, index, value) {
+  if (op === 10) {
+    const limbs = acquireU32(capacity);
+    fill(limbs, n);
+    return first(limbs, n) + readLease(limbs, index);
+  }
+  if (op === 11) {
+    const wide = acquireU64(capacity);
+    writeLease(wide, index, value);
+    return readLease(wide, index);
+  }
+  if (op === 12) {
+    const units = acquireU16(capacity);
+    writeLease(units, index, value);
+    return readLease(units, index);
+  }
+  const data = acquireU8(capacity);
+  if (op === 1) return acquireU8(1);
+  if (op === 2) return pair(data, data, n);
+  if (op === 3) throw value;
+  if (op === 4) return value(true);
+  if (op === 5) {
+    releaseLease(data);
+    const next = acquireU8(capacity);
+    writeLease(next, 0, 42);
+    return readLease(data, 0);
+  }
+  if (op === 6) return writeLease(data, index, value);
+  if (op === 7) return readLease(data, index);
+  if (op === 8) return fill(data, n);
+  if (op === 9) return shift(data, n, report);
+  if (op === 13) {
+    releaseLease(data);
+    return shift(data, n, report);
+  }
+  for (var i = 0; i < capacity; i++) writeLease(data, i, i % 256);
+  const length = shift(data, n, report);
+  if (index === -1) return length;
+  return readLease(data, index);
+}
