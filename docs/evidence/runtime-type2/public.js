@@ -1,0 +1,64 @@
+// The public calls the ceiling run makes, one line per unit, in the order of
+// UNITS.md. It uses no compiled function before the last line, because one
+// cannot start with 65,536 frame slots active. Run by probe.ts.
+const bytes = new Uint8Array(8);
+const clamped = new Uint8ClampedArray(2);
+const view = new DataView(new ArrayBuffer(8));
+const pair = [1, 2];
+const map = new Map();
+const set = new Set();
+const ints = new Int32Array(2);
+const date = new Date(Date.UTC(2024, 0, 31));
+function compiled() {
+  return "completed";
+}
+console.log("same-value", Object.is(0, -0), Object.is(NaN, NaN));
+console.log("same-value", pair.includes(2), Object.isFrozen(pair));
+map.set(-0, 1);
+set.add(-0);
+console.log("collection-key", map.get(0), set.has(0), map.size, set.size);
+console.log("date-arithmetic", Date.UTC(2024, 1, 29, 12, 34, 56, 789));
+console.log("date-arithmetic", date.setMonth(13), date.setTime(1.5));
+console.log("integer-or-infinity", [1, 2, 3].at(1.5), bytes.at(-1.5));
+console.log("integer-or-infinity", [1, 2, 3].values().take(1.5).next().value);
+console.log("integer-or-infinity", Atomics.store(ints, 0, 1.5));
+console.log("relative-index", "abcdef".slice(-3, -1), "abc".indexOf("c", 1));
+console.log("relative-index", [1, 2, 3].slice(-2).length);
+console.log("relative-index", bytes.subarray(-2).length);
+console.log("modular-integer", String.fromCharCode(65601));
+console.log("modular-integer", "a,b".split(",", 4294967297).length);
+console.log("modular-integer", parseInt("11", 4294967298));
+console.log("modular-integer", Atomics.store(ints, 0, -1), ints[0]);
+pair.length = 1;
+console.log("modular-integer", pair.length);
+view.setInt8(0, 300);
+view.setInt8(1, 200);
+clamped[0] = 1.5;
+bytes[0] = 300;
+console.log("element-bytes", view.getInt8(0), view.getInt8(1));
+console.log("element-bytes", clamped[0], bytes[0]);
+console.log("length-range", new ArrayBuffer(8).byteLength);
+console.log("length-range", new Uint8Array(8).length);
+console.log("index-key", Object.keys(bytes).length, [...pair].length);
+console.log("math-scalar", Math.round(2.5), Math.sign(-3));
+console.log("math-scalar", Math.clz32(1), Math.imul(-1, 5));
+console.log("json-text", JSON.parse('"\\u00e9"'), JSON.parse("-12.5e3"));
+console.log("json-text", JSON.stringify(JSON.rawJSON("1")));
+console.log("numeric-text", parseInt("  2a", 16), parseFloat("  4.25e1"));
+console.log("numeric-text", String(BigInt("  42 ")));
+console.log("numeric-text", " \u3000x\n".trim());
+console.log("regexp-pattern", new RegExp("\\x41[0-9]{2,3}").source);
+console.log("regexp-pattern", /^a$/m.test("b\na\nb"), new RegExp("\n").source);
+console.log("regexp-escape", RegExp.escape("a-b c\n"));
+console.log("surrogate", "a😀".isWellFormed());
+console.log("surrogate", "a\ud83d".toWellFormed().charCodeAt(1));
+console.log("replacement-digit", "abc".replace("b", "[$1$01$&]"));
+console.log("replacement-digit", "abc".replace(/(b)/, "[$1$01]"));
+console.log("binary-text", Uint8Array.fromBase64("AQID").length);
+console.log("binary-text", Uint8Array.fromHex("01ff")[1]);
+console.log("uri-escape", escape("a é"), unescape("%u00e9%20"));
+console.log("uri-escape", decodeURIComponent("%C3%A9%20"));
+console.log("uri-escape", decodeURI("%2F%C3%A9"));
+setTimeout(compiled, 1.5);
+console.log("timer-delay", "scheduled");
+console.log("compiled-call", compiled());
