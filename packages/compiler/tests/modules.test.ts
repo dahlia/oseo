@@ -186,7 +186,12 @@ test("private calls resolve aliases and respect shadowing", async () => {
 
   // The graph admitted the import, but the entry's runtime authorizes less.
   const others = { ...registration, trustedImporters: ["file:///other.ts"] };
-  for (const authorized of [[], others, [others]]) {
+  // Trust granted by another module does not extend to this one.
+  const elsewhere = {
+    ...registration,
+    canonicalId: "oseo:private/other",
+  } as const;
+  for (const authorized of [[], others, [others], [others, elsewhere]]) {
     // eslint-disable-next-line no-await-in-loop -- Each refusal is independent.
     const refused = await compile(["text"], authorized);
     assert.equal(refused.mir, undefined);
