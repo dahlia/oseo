@@ -26,6 +26,7 @@
  */
 
 #include "runtime_internal.h"
+#include "runtime_private_realm.h"
 
 /*
  * Realms beyond the initial realm (ADR 0027): realm records and the
@@ -432,4 +433,95 @@ OseoResult oseo_internal_realm_builtin_dispatch(
         return result;
     }
     return oseo_unknown_function(context, code_id);
+}
+
+/* Private realm services: helpers for trusted generated entries. */
+
+/* Throws a new error of the running realm. The caller roots the message. */
+static OseoResult private_realm_throw(
+    OseoContext *context,
+    OseoErrorKind kind,
+    OseoValue message
+) {
+    if (!is_string(message)) {
+        return failure(
+            context,
+            "OSEO2001",
+            "Private error message must be a String."
+        );
+    }
+    OseoValue error = oseo_undefined();
+    OseoRootFrame frame = {NULL, &error, 1u};
+    oseo_roots_push(context, &frame);
+    OseoResult result = oseo_internal_error_prototype(context, kind);
+    if (result.status == OSEO_STATUS_NORMAL) {
+        result = oseo_object_create(context, result.value);
+        error = result.value;
+    }
+    if (result.status == OSEO_STATUS_NORMAL) {
+        ordinary_object(error)->error_data = true;
+        result = define_realm_property(context, error, "message", message);
+    }
+    if (result.status == OSEO_STATUS_NORMAL) {
+        oseo_context_clear_language_error(context);
+        result = (OseoResult){OSEO_STATUS_THROW, error};
+    }
+    oseo_roots_pop(context, &frame);
+    return result;
+}
+
+OseoResult oseo_private_realm_throw_error(
+    OseoContext *context, OseoValue message
+) {
+    return private_realm_throw(context, OSEO_ERROR_ERROR, message);
+}
+
+OseoResult oseo_private_realm_throw_range_error(
+    OseoContext *context, OseoValue message
+) {
+    return private_realm_throw(context, OSEO_ERROR_RANGE, message);
+}
+
+OseoResult oseo_private_realm_throw_syntax_error(
+    OseoContext *context, OseoValue message
+) {
+    return private_realm_throw(context, OSEO_ERROR_SYNTAX, message);
+}
+
+OseoResult oseo_private_realm_throw_type_error(
+    OseoContext *context, OseoValue message
+) {
+    return private_realm_throw(context, OSEO_ERROR_TYPE, message);
+}
+
+OseoResult oseo_private_realm_throw_uri_error(
+    OseoContext *context, OseoValue message
+) {
+    return private_realm_throw(context, OSEO_ERROR_URI, message);
+}
+
+OseoResult oseo_private_realm_create_promise(OseoContext *context) {
+    return oseo_internal_promise_create(context);
+}
+
+OseoResult oseo_private_realm_resolve_promise(
+    OseoContext *context, OseoValue promise, OseoValue value
+) {
+    if (!is_promise(promise)) {
+        return failure(
+            context, "OSEO2001", "resolvePromise target must be a promise."
+        );
+    }
+    return oseo_promise_resolve_into(context, promise, value);
+}
+
+OseoResult oseo_private_realm_reject_promise(
+    OseoContext *context, OseoValue promise, OseoValue reason
+) {
+    if (!is_promise(promise)) {
+        return failure(
+            context, "OSEO2001", "rejectPromise target must be a promise."
+        );
+    }
+    return oseo_promise_reject_into(context, promise, reason);
 }

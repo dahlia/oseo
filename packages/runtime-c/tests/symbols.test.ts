@@ -87,6 +87,9 @@ const internalHeader = assets.find(
 const privateStringHeader = assets.find(
   (asset) => asset.name === "runtime_private_string.h",
 );
+const privateRealmHeader = assets.find(
+  (asset) => asset.name === "runtime_private_realm.h",
+);
 const sources = assets.filter((asset) => asset.kind === "source");
 
 test("keeps the reviewed ordered runtime asset list", () => {
@@ -98,6 +101,7 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["header", "runtime_private_string.h"],
       ["header", "runtime_uri_scan.generated.h"],
       ["header", "runtime_unicode_tables.h"],
+      ["header", "runtime_private_realm.h"],
       ["source", "runtime_core.c"],
       ["source", "runtime_memory.c"],
       ["source", "runtime_process.c"],
@@ -161,8 +165,15 @@ test("keeps the internal header out of the generated-code boundary", () => {
   assert.deepEqual(quotedIncludes(privateStringHeader.source), [
     "oseo_runtime.h",
   ]);
+  assert.ok(privateRealmHeader);
+  assert.deepEqual(quotedIncludes(privateRealmHeader.source), [
+    "oseo_runtime.h",
+  ]);
   for (const source of sources) {
     const expected = ["runtime_internal.h"];
+    if (source.name === "runtime_realm.c") {
+      expected.push("runtime_private_realm.h");
+    }
     if (source.name === "runtime_string.c") {
       expected.push("runtime_unicode_tables.h");
     }
@@ -192,7 +203,11 @@ test("defines each declared runtime symbol exactly once", () => {
     (entry) => !entry.isDefinition && !entry.isStatic,
   );
   assert.ok(privateStringHeader);
-  const privateDeclarations = parseFunctions(privateStringHeader.source);
+  assert.ok(privateRealmHeader);
+  const privateDeclarations = [
+    ...parseFunctions(privateStringHeader.source),
+    ...parseFunctions(privateRealmHeader.source),
+  ];
   assert.deepEqual(
     privateDeclarations.map((entry) => entry.name),
     [
@@ -201,6 +216,14 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_string_append_unit",
       "oseo_private_string_finish",
       "oseo_private_string_release",
+      "oseo_private_realm_throw_error",
+      "oseo_private_realm_throw_range_error",
+      "oseo_private_realm_throw_syntax_error",
+      "oseo_private_realm_throw_type_error",
+      "oseo_private_realm_throw_uri_error",
+      "oseo_private_realm_create_promise",
+      "oseo_private_realm_resolve_promise",
+      "oseo_private_realm_reject_promise",
     ],
   );
   const definitionCounts = new Map<string, number>();

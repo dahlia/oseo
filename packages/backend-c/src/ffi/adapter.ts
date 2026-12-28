@@ -23,10 +23,12 @@
 import {
   ffiAdapterName,
   type FfiBinding,
+  type FfiFeatureMacro,
   type FfiParameter,
   type RegisteredFfiModule,
 } from "@oseo/compiler";
 import { emittedCNotice } from "../emitted-c.ts";
+import { byteRange } from "./bytes.ts";
 import {
   pilotBytes,
   pilotDouble,
@@ -53,6 +55,7 @@ const emitters: EmitterTable = {
   size_t: pilotSize,
   bytes: pilotBytes,
   integer: scalarParameter,
+  range: byteRange,
   utf16: utf16Parameter,
 };
 
@@ -186,6 +189,7 @@ export interface FfiAdapterSource {
 export function emitFfiAdapter(
   module: RegisteredFfiModule,
   headers: ReadonlyMap<string, string>,
+  featureMacros: readonly FfiFeatureMacro[] = [],
 ): FfiAdapterSource {
   const header = headers.get(module.declaration.header);
   if (header == null || !/^[A-Za-z0-9_]+\.h$/u.test(header)) {
@@ -201,6 +205,12 @@ export function emitFfiAdapter(
     name: `internal_ffi_${module.moduleIndex}.c`,
     source: [
       emittedCNotice,
+      ...featureMacros.map((macro) => {
+        if (macro !== "_POSIX_C_SOURCE") {
+          throw new Error("Unknown FFI feature-test macro.");
+        }
+        return "#define _POSIX_C_SOURCE 200809L";
+      }),
       '#include "runtime_internal.h"',
       "#include <limits.h>",
       "#include <math.h>",

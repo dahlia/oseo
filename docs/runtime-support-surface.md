@@ -19,6 +19,8 @@ compiler logic, the grant covers the template portions identified here, not
 the entire file. Update this inventory and the artifact checks whenever the
 boundary changes.
 
+ -  The fixed C prelude in *packages/backend-c/src/ffi/adapter.ts* includes
+    the target header and defines its selected feature-test macros.
  -  The fixed C templates in *packages/backend-c/src/ffi/scalars.ts* cover
     integer value checks, conversions, and target assertions.
  -  The fixed C templates in *packages/backend-c/src/ffi/utf16.ts* check
@@ -27,7 +29,8 @@ boundary changes.
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in
 `packages/backend-c/src/index.ts`, `packages/backend-c/src/bounded-body.ts`,
-`packages/backend-c/src/internal-ffi.ts`, and
+`packages/backend-c/src/internal-ffi.ts`,
+`packages/backend-c/src/ffi/bytes.ts`, and
 `packages/backend-c/src/regexp-program.ts` that become part of generated
 programs are also covered. These include ordinary, agent, outlined-body,
 fragment, private runtime entry, internal FFI adapter, and launcher code,
@@ -71,6 +74,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_object.c`
  -  `runtime_object_builtin.c`
  -  `runtime_primitive.c`
+ -  `runtime_private_realm.h`
  -  `runtime_private_string.h`
  -  `runtime_process.c`
  -  `runtime_promise.c`
@@ -93,6 +97,8 @@ The following files under `packages/runtime-c/native/` are MIT:
 *runtime\_private\_string.h* carries the runtime's MIT notice and defines the
 shared UTF-16 builder layout and the helpers used by trusted generated
 entries. Its contents participate in the runtime archive key.
+*runtime\_private\_realm.h* carries the same notice and declares the realm
+error and promise helpers for those entries.
 
 `runtime_uri.c` includes the reviewed `runtime_uri_scan.generated.h` from
 the ordinary runtime assets. The header and its input at

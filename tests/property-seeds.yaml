@@ -707,3 +707,8 @@ families:
     owner: tests/property/ffi-scalars.property.test.ts
     start: 0x6000b200
     end: 0x6000b2ff
+  # 0x6000b300: range signatures; 0x6000b301: native byte ranges.
+  - family: ffi-bytes
+    owner: tests/property/ffi-bytes.property.test.ts
+    start: 0x6000b300
+    end: 0x6000b3ff

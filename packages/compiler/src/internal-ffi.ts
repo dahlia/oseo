@@ -33,11 +33,33 @@ export interface FfiInteger {
   readonly carrier: "number" | "bigint";
 }
 
+/** What the callee may do with a borrowed range during one call. */
+export type FfiRangeAccess = "in" | "out" | "inout";
+
+/**
+ * A borrow of bytes from an ArrayBuffer or a Uint8Array, bounded by the
+ * indexed size_t parameter. `pointer` selects the C pointee: `void` for
+ * `bytes`, `unsigned char` for `ubytes`.
+ */
+export interface FfiByteRange {
+  readonly kind: "range";
+  readonly access: FfiRangeAccess;
+  readonly pointer: "bytes" | "ubytes";
+  readonly lengthIndex: number;
+  /**
+   * Positions of the ranges in this signature that may not share a byte
+   * with this one: every range for a writable access, itself included, and
+   * the writable ranges for a read-only access.
+   */
+  readonly exclusive: readonly number[];
+}
+
 /** Borrowed spans use a prefix bounded by the indexed size_t parameter. */
 export type FfiParameter =
   | FfiInteger
   | { readonly kind: "int" | "double" | "size_t" }
   | { readonly kind: "bytes"; readonly lengthIndex: number }
+  | FfiByteRange
   | { readonly kind: "utf16"; readonly lengthIndex: number };
 
 /** One checked declaration, retaining its original diagnostic location. */

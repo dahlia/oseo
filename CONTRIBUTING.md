@@ -707,7 +707,7 @@ the runner described in the [Avrea pilot](docs/self-hosted-mac.md#avrea-pilot).
 `native` requires both jobs. See
 [*ordinary exhaustive RegExp placement*](docs/evidence/regexp-exhaustive-node/README.md).
 
-The ordinary Node.js gate runs in four Linux and six macOS shards through
+The ordinary Node.js gate runs in five Linux and six macOS shards through
 `mise run test:node:shard --shard INDEX/TOTAL`; Windows still runs it unsharded
 through `mise run test:node`. *tools/node-shard.ts* reproduces Node 24's
 default discovery, removes `dedicatedNodeFiles` on both hosts and

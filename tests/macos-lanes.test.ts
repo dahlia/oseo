@@ -405,8 +405,8 @@ test("every check name and concurrency policy is preserved", () => {
         (_, index) => `test (macos-latest, node, ${index + 1}/6)`,
       ),
       ...Array.from(
-        { length: 4 },
-        (_, index) => `test (ubuntu-latest, node, ${index + 1}/4)`,
+        { length: 5 },
+        (_, index) => `test (ubuntu-latest, node, ${index + 1}/5)`,
       ),
       // The Linux test262 total fell from twelve to eight so that the
       // run's Ubuntu jobs fit the slots it receives; see PLAN-GATE.md
@@ -445,7 +445,7 @@ test("every check name and concurrency policy is preserved", () => {
   );
   assert.equal(
     names(after).filter((name) => !name.startsWith("release_")).length,
-    104,
+    105,
   );
   const { jobs: _beforeJobs, ...beforeHeader } = before;
   const { jobs: _afterJobs, ...afterHeader } = after;
@@ -1073,7 +1073,7 @@ test("Avrea opt-in keeps four starts and the existing chains", () => {
   }
   assert.equal(
     names(workflow).filter((name) => !name.startsWith("release_")).length,
-    105,
+    106,
   );
 });
 
@@ -3487,12 +3487,12 @@ test("ordinary exhaustive RegExp literals keep one job per host", () => {
   }
 });
 
-test("ordinary Node shards cover four Linux and six macOS indices", () => {
+test("ordinary Node shards cover five Linux and six macOS indices", () => {
   const linux = after.jobs.test_node_shard_linux!;
   assert.equal(linux["runs-on"], "ubuntu-latest");
   assert.deepEqual(
     entries(linux),
-    Array.from({ length: 4 }, (_, index) => ({ shard: index + 1, total: 4 })),
+    Array.from({ length: 5 }, (_, index) => ({ shard: index + 1, total: 5 })),
   );
   assert.ok(
     linux.steps.some(

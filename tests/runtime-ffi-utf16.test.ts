@@ -27,9 +27,11 @@ import {
   runNativeUnits,
 } from "../packages/cli/src/index.ts";
 import {
+  admitsFfiBinding,
   describeTarget,
   ffiAdapterName,
   privateStringModuleId,
+  resolveFfiHeader,
   targetForExecutionHost,
   type CompilerHost,
   type RuntimeInputProvider,
@@ -363,6 +365,35 @@ async function withWorkspace(
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+test("the UTF-16 inventory refuses an unreviewed count index", async () => {
+  await withWorkspace(async ({ runtime }) => {
+    const { assets, generatedInputs } = runtime.getRuntimeInput();
+    const registration = generatedInputs?.find((i) => i.kind === "ffi-adapter");
+    assert.ok(registration);
+    const inventoryEntry = resolveFfiHeader(
+      "linux-x86_64-gnu",
+      registration,
+      assets,
+    );
+    assert.ok(inventoryEntry);
+    const { declaration: parsed } = parse(declaration);
+    assert.ok(parsed);
+    assert.equal(inventoryEntry.prototypes.size, parsed.bindings.length);
+    for (const binding of parsed.bindings) {
+      assert.ok(admitsFfiBinding(inventoryEntry, binding));
+      const parameters = binding.parameters.map((parameter) =>
+        parameter.kind === "utf16"
+          ? { ...parameter, lengthIndex: 1 - parameter.lengthIndex }
+          : parameter,
+      );
+      assert.equal(
+        admitsFfiBinding(inventoryEntry, { ...binding, parameters }),
+        false,
+      );
+    }
+  });
+});
 
 test("user modules cannot import UTF-16 reads", async () => {
   await withWorkspace(async ({ program, runtime }) => {
