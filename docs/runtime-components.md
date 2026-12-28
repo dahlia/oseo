@@ -39,6 +39,31 @@ This unit adds no well-known symbol. The compiler owns builtin graph
 nodes and live export cells, and the CLI owns arguments after `--`.
 
 
+FFI rollout reservations
+------------------------
+
+The private FFI rollout reserves the identifiers below for steps 4–8.
+The unit IDs refer to the
+[*FFI rollout work graph*](./evidence/ffi-rollout/WORK-GRAPH.md#reserved-identifiers).
+These reservations leave the ABI at `m5-161`. A unit that changes runtime
+assets takes the next ABI version when it merges.
+
+| Identifier                | Reserved for this stage                                                                                                              | First user            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------- |
+| Heap kinds                | 46 for the native resource handle; 47 to 49 held for the rooted record and operation objects if they need a kind                     | F4-07                 |
+| Builtin code range        | Index 32 (256 IDs) for handle close and completion delivery functions                                                                | F4-07, F4-09          |
+| Intrinsic slots           | 313 to 328, used only if a probe needs a realm-owned prototype                                                                       | F4-10                 |
+| Well-known symbols        | None                                                                                                                                 |                       |
+| Property blocks           | None; the units use ordinary objects with their own property vectors                                                                 |                       |
+| Private intrinsic modules | `oseo:private/realm`, `oseo:private/lease`, `oseo:private/arena`, `oseo:private/bigint`, `oseo:private/table`, `oseo:private/record` | F4-08, F5-01 to F5-08 |
+| Runtime symbol prefixes   | `oseo_internal_ffi_` for runtime helpers and `oseo_ffi_completion_` for the one function another thread may call                     | F4-07, F4-09          |
+| Generated adapter names   | `oseo_ffi_<abi>_m<module>_b<binding>` stays; reverse adapters take `oseo_ffi_<abi>_h<hook>`                                          | F5-07                 |
+| Private entry symbols     | `oseo_private_entry_ffi_<unit>_*`, one prefix per unit                                                                               | every probe           |
+| Diagnostic codes          | A block after `OSEO3001` for user-facing FFI refusals                                                                                | F6-03                 |
+| Property seed blocks      | One 256-seed block per new property file, from `0x6000b200`                                                                          | F4-03                 |
+| Architecture decisions    | The next free ADR numbers for the completion model and the format freeze                                                             | F4-09, F8-01          |
+
+
 Component ownership after extraction
 ------------------------------------
 

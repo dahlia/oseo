@@ -18,6 +18,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createFfiDeclarationParser } from "../src/ffi/table.ts";
 import { inspectPrivateFfiEntry, parseFfiDeclaration } from "../src/index.ts";
 
 const signature = "(bytes[n], size_t) -> int";
@@ -49,9 +50,79 @@ test("parses byte bounds and retains declaration coordinates", () => {
   assert.equal(binding!.symbol, "recorded");
 });
 
+test("both versions accept the same pilot descriptors", () => {
+  const pilot = [
+    source,
+    "// @oseo-ffi convert",
+    "// @oseo-ffi-abi (int, double) -> double",
+    "export function convert(n: number, x: number): number;",
+    "// @oseo-ffi reset",
+    "// @oseo-ffi-abi () -> void",
+    "export function reset(): void;",
+  ].join("\n");
+  const version1 = parse(pilot);
+  assert.deepEqual(version1.diagnostics, []);
+  assert.deepEqual(parse(pilot.replace("version 1", "version 2")), version1);
+});
+
+test("rejects an unknown declaration version at the directive", () => {
+  const unknown = parse(source.replace("version 1", "version 3"));
+  assert.equal(unknown.declaration, undefined);
+  assert.equal(unknown.diagnostics[0]?.range.start.line, 1);
+  assert.match(unknown.diagnostics[0]?.message ?? "", /version/u);
+});
+
+test("version 1 rejects a version 2 descriptor", () => {
+  const parseWithV2 = createFfiDeclarationParser([
+    {
+      name: "void",
+      since: 1,
+      result: { kind: "void", type: "TSVoidKeyword" },
+    },
+    {
+      name: "int32_t",
+      since: 2,
+      parameter: (suffix, type) =>
+        suffix === "" && type?.type === "TSNumberKeyword"
+          ? { kind: "int" }
+          : undefined,
+    },
+  ]);
+  const text = [
+    "// @oseo-ffi-version 1",
+    '// @oseo-ffi-include "probe.h"',
+    "// @oseo-ffi recorded",
+    "// @oseo-ffi-abi (int32_t) -> void",
+    "export function check(n: number): void;",
+  ].join("\n");
+  const input = { sourceId: "probe.ffi.d.ts", source: text };
+  const rejected = parseWithV2(input);
+  assert.equal(rejected.declaration, undefined);
+  assert.equal(rejected.diagnostics[0]?.range.start.line, 5);
+
+  const version2 = text.replace("version 1", "version 2");
+  const admitted = parseWithV2({ ...input, source: version2 });
+  assert.deepEqual(admitted.diagnostics, []);
+  assert.deepEqual(admitted.declaration?.bindings[0]?.parameters, [
+    { kind: "int" },
+  ]);
+  assert.equal(parse(text).declaration, undefined);
+  assert.equal(parse(version2).declaration, undefined);
+});
+
+test("rejects repeated descriptor names when building the table", () => {
+  assert.throws(
+    () =>
+      createFfiDeclarationParser([
+        { name: "int32_t", since: 1 },
+        { name: "int32_t", since: 2 },
+      ]),
+    /duplicate FFI descriptor: int32_t/u,
+  );
+});
+
 test("rejects incomplete directives and unsupported declaration shapes", () => {
   for (const [original, invalid] of [
-    ["version 1", "version 2"],
     ["probe.h", "../probe.h"],
     ["recorded", "x();"],
     ["recorded", "recorded\n// @oseo-ffi other"],
