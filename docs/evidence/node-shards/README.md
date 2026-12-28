@@ -264,15 +264,16 @@ stayed, and the Linux total went from four to five:
 |     5 | 2,055, 2,052, 2,054, 2,052, 2,054 |      2,055 |
 
 The residual evidence file sets the floor of 2,055 seconds, so a sixth shard
-would not shorten the longest one. With the F4-08 suite merged as well, the
-walls are 2,055, 2,054, 2,049, 2,048, and 2,052 seconds, so each Linux shard
-has 285 to 292 seconds of headroom and each macOS shard 277 to 284. Adding
-files until the model exceeds the limit gives the capacity for later units:
+would not shorten the longest one. With the F4-08 and F4-06 suites merged as
+well, the walls are 2,055, 2,050, 2,048, 2,053, and 2,054 seconds, so each
+Linux shard has 285 to 292 seconds of headroom and each macOS shard 266 to 284.
+Adding files until the model exceeds the limit gives the capacity for later
+units:
 
 | Weight of each new file, s | Files that fit, Linux 5 | Files that fit, macOS 6 |
 | -------------------------: | ----------------------: | ----------------------: |
-|                         90 |                      68 |                      36 |
-|                        155 |                      41 |                      21 |
+|                         90 |                      67 |                      35 |
+|                        155 |                      40 |                      21 |
 |                        300 |                      23 |                      10 |
 
 These counts are for one weight at a time and change with every file added.

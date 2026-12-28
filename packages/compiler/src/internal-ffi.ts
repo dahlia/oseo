@@ -54,12 +54,13 @@ export interface FfiByteRange {
   readonly exclusive: readonly number[];
 }
 
-/** Byte spans borrow a prefix bounded by the indexed size_t parameter. */
+/** Borrowed spans use a prefix bounded by the indexed size_t parameter. */
 export type FfiParameter =
   | FfiInteger
   | { readonly kind: "int" | "double" | "size_t" }
   | { readonly kind: "bytes"; readonly lengthIndex: number }
-  | FfiByteRange;
+  | FfiByteRange
+  | { readonly kind: "utf16"; readonly lengthIndex: number };
 
 /** One checked declaration, retaining its original diagnostic location. */
 export interface FfiBinding {
