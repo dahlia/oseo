@@ -31,6 +31,7 @@ import {
   diagnosticAt,
   sourceRange,
 } from "../locations.ts";
+import { byteRanges } from "./bytes.ts";
 import {
   pilotBytes,
   pilotDouble,
@@ -230,4 +231,5 @@ export const parseFfiDeclaration: (input: SourceInput) => FfiParseResult =
     pilotSize,
     pilotBytes,
     pilotVoid,
+    ...byteRanges,
   ]);

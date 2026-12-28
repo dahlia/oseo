@@ -27,6 +27,7 @@ import {
   type RegisteredFfiModule,
 } from "@oseo/compiler";
 import { emittedCNotice } from "../emitted-c.ts";
+import { byteRange } from "./bytes.ts";
 import {
   pilotBytes,
   pilotDouble,
@@ -46,6 +47,7 @@ const emitters: EmitterTable = {
   double: pilotDouble,
   size_t: pilotSize,
   bytes: pilotBytes,
+  range: byteRange,
 };
 
 function emitter<K extends FfiParameter["kind"]>(

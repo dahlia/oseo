@@ -23,8 +23,10 @@ import {
 
 export type {
   FfiBinding,
+  FfiByteRange,
   FfiDeclaration,
   FfiParameter,
+  FfiRangeAccess,
   RegisteredFfiModule,
 } from "./internal-ffi.ts";
 export { createFfiModuleLoader, ffiAdapterName } from "./internal-ffi.ts";

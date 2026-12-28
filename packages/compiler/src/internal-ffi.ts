@@ -23,10 +23,32 @@ import {
 import type { ByteRange, SourceRange } from "./source.ts";
 import type { ModuleLoader, ModuleLoadResult, SyntaxModule } from "./syntax.ts";
 
+/** What the callee may do with a borrowed range during one call. */
+export type FfiRangeAccess = "in" | "out" | "inout";
+
+/**
+ * A borrow of bytes from an ArrayBuffer or a Uint8Array, bounded by the
+ * indexed size_t parameter. `pointer` selects the C pointee: `void` for
+ * `bytes`, `unsigned char` for `ubytes`.
+ */
+export interface FfiByteRange {
+  readonly kind: "range";
+  readonly access: FfiRangeAccess;
+  readonly pointer: "bytes" | "ubytes";
+  readonly lengthIndex: number;
+  /**
+   * Positions of the ranges in this signature that may not share a byte
+   * with this one: every range for a writable access, itself included, and
+   * the writable ranges for a read-only access.
+   */
+  readonly exclusive: readonly number[];
+}
+
 /** Byte spans borrow a prefix bounded by the indexed size_t parameter. */
 export type FfiParameter =
   | { readonly kind: "int" | "double" | "size_t" }
-  | { readonly kind: "bytes"; readonly lengthIndex: number };
+  | { readonly kind: "bytes"; readonly lengthIndex: number }
+  | FfiByteRange;
 
 /** One checked declaration, retaining its original diagnostic location. */
 export interface FfiBinding {
