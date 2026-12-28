@@ -70,6 +70,9 @@ export async function checkSdkEnvironment(
   const inherit = [
     "LIBRARY_PATH",
     "LD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "LD_AUDIT",
+    "DYLD_INSERT_LIBRARIES",
     "DYLD_LIBRARY_PATH",
     "DYLD_FALLBACK_LIBRARY_PATH",
     "DYLD_VERSIONED_LIBRARY_PATH",

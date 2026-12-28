@@ -178,7 +178,14 @@ test(
         /target/u,
       );
       await Promise.all(
-        ["LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"].map(async (name) => {
+        [
+          "LIBRARY_PATH",
+          "LD_LIBRARY_PATH",
+          "LD_PRELOAD",
+          "LD_AUDIT",
+          "DYLD_FALLBACK_LIBRARY_PATH",
+          "DYLD_INSERT_LIBRARIES",
+        ].map(async (name) => {
           await assert.rejects(
             prepareNativeRuntime(
               {
@@ -193,25 +200,25 @@ test(
               nativeTarget!,
               runtime(),
             ),
-            /LIBRARY_PATH/u,
+            /native SDK does not admit/u,
           );
+          const refused = await runNativeUnits(
+            {
+              sources: [{ source: driver, sourceName: "driver.c" }],
+              prebuiltObjectPaths: [],
+            },
+            "driver.c",
+            host,
+            nativeToolchain,
+            "disabled",
+            undefined,
+            nativeBuildConfiguration,
+            { environment: { variables: { [name]: "/host" } } },
+            runtime(),
+          );
+          assert.notEqual(refused.exitStatus, 0);
         }),
       );
-      const refused = await runNativeUnits(
-        {
-          sources: [{ source: driver, sourceName: "driver.c" }],
-          prebuiltObjectPaths: [],
-        },
-        "driver.c",
-        host,
-        nativeToolchain,
-        "disabled",
-        undefined,
-        nativeBuildConfiguration,
-        { environment: { variables: { LD_LIBRARY_PATH: "/host" } } },
-        runtime(),
-      );
-      assert.notEqual(refused.exitStatus, 0);
       const extra = join(sdk.directory, "extra.h");
       await writeFile(extra, header);
       await assert.rejects(prepare(), /unapproved/u);
