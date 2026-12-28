@@ -18,6 +18,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { statSync } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -301,7 +302,7 @@ test(
   "musl libc supplies ldexp to the static AArch64 link",
   { skip: crossSkip },
   async () => {
-    const directory = await mkdtemp(join(tmpdir(), "oseo musl inventory-"));
+    const directory = await mkdtemp(join(tmpdir(), "oseo.a musl inventory-"));
     try {
       const target = describeTarget("linux-aarch64-musl");
       const prepared = await prepareNativeRuntime(
@@ -356,8 +357,21 @@ test(
       // and single-word flags. Keep spaces inside each input path.
       const [flags, inputs] = invocation.split(` -o ${plan.executablePath} `);
       assert.ok(flags && inputs);
-      const files = inputs.match(/\/.*?\.[oa](?= |$)|\S+/gu);
-      assert.ok(files && files.includes(plan.runtimeArchivePath!));
+      const files: string[] = [];
+      let path = "";
+      for (const word of inputs.split(" ")) {
+        if (!path && (word === "--as-needed" || word === "-L/")) {
+          files.push(word);
+          continue;
+        }
+        path = path ? path + " " + word : word;
+        if (!/\.[oa]$/u.test(path)) continue;
+        if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+        files.push(path);
+        path = "";
+      }
+      assert.equal(path, "", "unrecognized Zig linker input");
+      assert.ok(files.includes(plan.runtimeArchivePath!));
       const traced = await concrete.run({
         ...link,
         args: [
