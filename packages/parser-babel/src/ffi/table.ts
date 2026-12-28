@@ -40,6 +40,7 @@ import {
   type FfiDeclarationVersion,
   type FfiDescriptorContext,
   type FfiDescriptorParser,
+  type FfiParsedResult,
 } from "./pilot.ts";
 
 function parameterDescriptors(
@@ -89,6 +90,22 @@ function parseParameter(
       context,
     );
     if (parameter != null) return parameter;
+  }
+  return undefined;
+}
+
+function parseResult(
+  text: string,
+  descriptors: ReadonlyMap<string, FfiDescriptorParser>,
+  version: FfiDeclarationVersion,
+): FfiParsedResult | undefined {
+  for (const descriptor of descriptors.values()) {
+    const { name, since, result } = descriptor;
+    if (since > version || !text.startsWith(name)) continue;
+    const suffix = text.slice(name.length);
+    const parsed =
+      descriptor.parseResult?.(suffix) ?? (suffix === "" ? result : undefined);
+    if (parsed != null) return parsed;
   }
   return undefined;
 }
@@ -155,8 +172,8 @@ function parseDeclaration(
     const abiComment = directives[cursor++];
     const symbol = symbolDirective.exec(symbolComment?.value.trim() ?? "")?.[1];
     const abi = abiDirective.exec(abiComment?.value.trim() ?? "");
-    const resultDescriptor = descriptors.get(abi?.[2] ?? "");
-    const result = resultDescriptor?.result;
+    const result =
+      abi == null ? undefined : parseResult(abi[2]!, descriptors, version);
     const declaration = node(statement.declaration);
     const name = node(declaration?.id)?.name;
     if (
@@ -169,8 +186,6 @@ function parseDeclaration(
       !isString(name) ||
       symbol == null ||
       abi == null ||
-      resultDescriptor == null ||
-      resultDescriptor.since > version ||
       result == null ||
       symbolComment!.start! < previousEnd ||
       abiComment!.end! > statement.start! ||

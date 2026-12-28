@@ -31,8 +31,12 @@ import {
   pilotBytes,
   pilotDouble,
   pilotInt,
+  pilotNumberResult,
   pilotSize,
+  pilotVoidResult,
   type FfiDescriptorEmitter,
+  type FfiResultDescriptor,
+  type FfiResultEmitter,
 } from "./pilot.ts";
 
 type EmitterTable = {
@@ -48,28 +52,56 @@ const emitters: EmitterTable = {
   bytes: pilotBytes,
 };
 
+type ResultEmitterTable = {
+  readonly [K in FfiResultDescriptor["kind"]]: FfiResultEmitter<
+    FfiResultDescriptor & { readonly kind: K }
+  >;
+};
+
+const resultEmitters: ResultEmitterTable = {
+  int: pilotNumberResult,
+  double: pilotNumberResult,
+  void: pilotVoidResult,
+};
+
 function emitter<K extends FfiParameter["kind"]>(
   parameter: FfiParameter & { readonly kind: K },
 ): FfiDescriptorEmitter<FfiParameter & { readonly kind: K }> {
   return emitters[parameter.kind];
 }
 
+function resultEmitter<K extends FfiResultDescriptor["kind"]>(
+  result: FfiResultDescriptor & { readonly kind: K },
+): FfiResultEmitter<FfiResultDescriptor & { readonly kind: K }> {
+  return resultEmitters[result.kind];
+}
+
 function adapterSource(name: string, binding: FfiBinding): string {
-  const { parameters, result, symbol } = binding;
+  const { parameters, symbol } = binding;
+  const result = { kind: binding.result };
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(symbol)) {
     throw new Error("Invalid C function identifier.");
   }
   const types = parameters.map((p) => emitter(p).cType(p)).join(", ") || "void";
   const bounds = parameters.some((p) => emitters[p.kind].rangeError);
+  const output = resultEmitter(result);
+  const returnType = output.cType(result);
+  const resultBounds = output.rangeError?.(result) ?? false;
+  const declarations = parameters.flatMap(
+    (p) => emitter(p).declarations?.(p) ?? [],
+  );
+  declarations.push(...(output.declarations?.(result) ?? []));
+  const otherArity = parameters.length > 0 ? "void" : "int";
   // In C11 a declaration without a prototype can match the expected
   // pointer type. It also matches this different arity, which a
   // prototyped function cannot. Check the header even for system includes.
   const lines = [
+    ...new Set(declarations),
     `_Static_assert(!_Generic(&${symbol},`,
-    `    ${result} (*)(${parameters.length ? "void" : "int"}): 1, default: 0),`,
+    `    ${returnType} (*)(${otherArity}): 1, default: 0),`,
     '    "FFI target requires a prototype");',
-    `static ${result} (*const ${name}_target)(${types}) =`,
-    `    _Generic(&${symbol}, ${result} (*)(${types}): &${symbol});`,
+    `static ${returnType} (*const ${name}_target)(${types}) =`,
+    `    _Generic(&${symbol}, ${returnType} (*)(${types}): &${symbol});`,
     `OseoResult ${name}(`,
     "    OseoContext *context, const OseoValue *args, size_t argc",
     ") {",
@@ -97,11 +129,7 @@ function adapterSource(name: string, binding: FfiBinding): string {
   }
   const args = parameters.map((p, slot) => emitter(p).argument(p, slot));
   const call = `${name}_target(${args.join(", ")})`;
-  lines.push(
-    ...(result === "void"
-      ? [`    ${call};`, "    result = normal(oseo_undefined());"]
-      : [`    result = normal(oseo_number(${call}));`]),
-  );
+  lines.push(...output.convert(result, call));
   for (const [slot, parameter] of parameters.entries()) {
     const after = emitter(parameter).after?.(parameter, slot);
     if (after != null) lines.push(...after);
@@ -120,8 +148,16 @@ function adapterSource(name: string, binding: FfiBinding): string {
         "    result = oseo_internal_throw_error(context, OSEO_ERROR_RANGE,",
         '        "Internal FFI argument is outside its range.");',
       );
-    lines.push("done:");
   }
+  if (resultBounds) {
+    lines.push(
+      "    goto done;",
+      "result_range_error:",
+      "    result = oseo_internal_throw_error(context, OSEO_ERROR_RANGE,",
+      '        "Internal FFI result is outside its range.");',
+    );
+  }
+  if (parameters.length > 0 || resultBounds) lines.push("done:");
   lines.push("    oseo_roots_pop(context, &frame);", "    return result;", "}");
   return lines.join("\n");
 }
