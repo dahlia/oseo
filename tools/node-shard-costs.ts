@@ -41,6 +41,7 @@ export const nodeShardCosts = {
   "linux-x86_64-gnu": {
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
+    "tests/runtime-ffi-handles.test.ts": 223,
     "tests/runtime-ffi-inventory.test.ts": 90,
     "tests/runtime-ffi-outputs.test.ts": 217,
     "tests/runtime-ffi-scalars.test.ts": 90,
@@ -193,6 +194,7 @@ export const nodeShardCosts = {
   "macos-aarch64": {
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
+    "tests/runtime-ffi-handles.test.ts": 90,
     "tests/runtime-ffi-inventory.test.ts": 90,
     "tests/runtime-ffi-outputs.test.ts": 90,
     "tests/runtime-ffi-scalars.test.ts": 90,

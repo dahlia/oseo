@@ -87,12 +87,18 @@ The private runtime units own these parts:
     status and reported length checks, and construction of the result array.
     The borrow ends when the provider returns. The adapter roots the array
     and each converted element across subsequent allocations.
+ -  *runtime\_ffi\_handle.c* owns heap kind 46, the handle's `close()` in
+    builtin code range 32, and the context's cleanup queue. The collector
+    appends the resource of an unreachable handle to that queue and never
+    calls a release function. *packages/backend-c/src/ffi/handles.ts* owns
+    the resource type records, handle arguments, and the transfer of an
+    owning result or output slot.
 
 
 Component ownership after extraction
 ------------------------------------
 
-The runtime input lists fifty-four reviewed assets in this order:
+The runtime input lists fifty-five reviewed assets in this order:
 *oseo\_runtime.h*, *runtime\_internal.h*,
 *runtime\_private\_string.h*, *runtime\_uri\_scan.generated.h*,
 *runtime\_unicode\_tables.h*, *runtime\_private\_realm.h*,
@@ -112,13 +118,14 @@ The runtime input lists fifty-four reviewed assets in this order:
 *runtime\_regexp.c*, *runtime\_regexp\_matcher.c*, *runtime\_regexp\_symbol.c*,
 and *runtime\_math.c*, *runtime\_uri.c*, *runtime\_reflect.c*,
 *runtime\_proxy.c*, *runtime\_json.c*, *runtime\_atomics.c*,
-*runtime\_agent.c*, and *runtime\_realm.c*. The M5 named-error-intrinsics unit
-added *runtime\_error.c* as the first post-componentization component, and the
-symbol, iterator-protocol, generator, asynchronous-generator, BigInt,
-string-prototype-match-and-split, map-intrinsic, BigInt-intrinsic, DataView,
-RegExp-intrinsic, RegExp-prototype-and-exec, Math-namespace,
-RegExp-symbol-methods, URI-handling-functions, Boolean-intrinsic,
-Reflect-namespace, Proxy-exotic-object, Date-family, JSON-parse, Set-intrinsic,
+*runtime\_agent.c*, *runtime\_realm.c*, and *runtime\_ffi\_handle.c*. The M5
+named-error-intrinsics unit added *runtime\_error.c* as the first
+post-componentization component, and the symbol, iterator-protocol, generator,
+asynchronous-generator, BigInt, string-prototype-match-and-split,
+map-intrinsic, BigInt-intrinsic, DataView, RegExp-intrinsic,
+RegExp-prototype-and-exec, Math-namespace, RegExp-symbol-methods,
+URI-handling-functions, Boolean-intrinsic, Reflect-namespace,
+Proxy-exotic-object, Date-family, JSON-parse, Set-intrinsic,
 TypedArray-constructor, single-agent Atomics, weak-collections, agent-cluster,
 and cross-realm units each added one component the same way. The M5b
 preparation unit then split the original *runtime\_object.c* into the eight

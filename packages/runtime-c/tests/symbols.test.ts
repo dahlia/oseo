@@ -150,6 +150,7 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_atomics.c"],
       ["source", "runtime_agent.c"],
       ["source", "runtime_realm.c"],
+      ["source", "runtime_ffi_handle.c"],
     ],
   );
 });

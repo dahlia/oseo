@@ -18,6 +18,7 @@
 
 import type { FfiOutput, FfiParameter } from "@oseo/compiler";
 import { node, nodes, type BabelNode } from "../babel.ts";
+import { typeKey } from "./handles.ts";
 import type { FfiDescriptorContext, FfiParsedResult } from "./pilot.ts";
 
 const slot = /^out\s+([^[]+)(?:\[([^\]]+)\])?$/u;
@@ -39,6 +40,7 @@ export function parseOutput(
   if (scalar == null || scalar === "void") return undefined;
   if (match[2] == null) return { kind: "output", scalar };
   if (scalar === "double") return undefined;
+  if (scalar !== "int" && scalar.kind === "handle") return undefined;
   const rangeIndex = context.names.indexOf(match[2].trim());
   if (!/^(out|inout)\s+u?bytes\s*\[/u.test(context.parts[rangeIndex] ?? "")) {
     return undefined;
@@ -55,10 +57,23 @@ function matchesTuple(
   return (
     elements.length === expected.length &&
     elements.every((item, i) => {
-      if (item.type !== "TSNamedTupleMember") return item.type === expected[i];
-      return !item.optional && node(item.elementType)?.type === expected[i];
+      if (item.type !== "TSNamedTupleMember")
+        return typeKey(item) === expected[i];
+      return !item.optional && typeKey(node(item.elementType)) === expected[i];
     })
   );
+}
+
+/** An owning slot needs a status, because a null slot has no other meaning. */
+function slotKey(
+  scalar: FfiOutput["scalar"],
+  status: boolean,
+): string | undefined {
+  if (scalar === "int" || scalar === "double") return "TSNumberKeyword";
+  if (scalar.kind === "handle") {
+    return status ? `handle ${scalar.name}` : undefined;
+  }
+  return scalar.carrier === "bigint" ? "TSBigIntKeyword" : "TSNumberKeyword";
 }
 
 /** The return precedes slots in C order. A failure carries only its status. */
@@ -69,14 +84,12 @@ export function matchesResult(
   status: boolean,
 ): boolean {
   const outputs = parameters.filter((p) => p.kind === "output");
-  if (!outputs.length) return !status && type?.type === result.type;
+  if (!outputs.length) return !status && typeKey(type) === result.type;
   const expected = result.kind === "void" ? [] : [result.type];
   for (const { scalar } of outputs) {
-    expected.push(
-      scalar !== "int" && scalar !== "double" && scalar.carrier === "bigint"
-        ? "TSBigIntKeyword"
-        : "TSNumberKeyword",
-    );
+    const key = slotKey(scalar, status);
+    if (key == null) return false;
+    expected.push(key);
   }
   if (!status) return matchesTuple(type, expected);
   if (type?.type !== "TSUnionType") return false;

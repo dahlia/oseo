@@ -54,10 +54,24 @@ export interface FfiByteRange {
   readonly exclusive: readonly number[];
 }
 
+/**
+ * A native resource behind an opaque object. The name identifies the type
+ * within its declaration, and the generated type record adds the provider.
+ * A parameter lends an open handle to one call. A result or an output slot
+ * transfers ownership, and `release` ends it.
+ */
+export interface FfiHandle {
+  readonly kind: "handle";
+  readonly name: string;
+  /** Pointer type spelled as in the header, such as `probe_context *`. */
+  readonly cType: string;
+  readonly release: string;
+}
+
 /** A private C slot. A length names its writable range by C position. */
 export interface FfiOutput {
   readonly kind: "output";
-  readonly scalar: "int" | "double" | FfiInteger;
+  readonly scalar: "int" | "double" | FfiInteger | FfiHandle;
   readonly rangeIndex?: number;
 }
 
@@ -68,14 +82,15 @@ export type FfiParameter =
   | { readonly kind: "bytes"; readonly lengthIndex: number }
   | FfiByteRange
   | FfiOutput
-  | { readonly kind: "utf16"; readonly lengthIndex: number };
+  | { readonly kind: "utf16"; readonly lengthIndex: number }
+  | FfiHandle;
 
 /** One checked declaration, retaining its original diagnostic location. */
 export interface FfiBinding {
   readonly name: string;
   readonly symbol: string;
   readonly parameters: readonly FfiParameter[];
-  readonly result: "int" | "double" | "void" | FfiInteger;
+  readonly result: "int" | "double" | "void" | FfiInteger | FfiHandle;
   /** A nonzero int return suppresses all output reads. */
   readonly success?: "zero";
   readonly sourceId: string;

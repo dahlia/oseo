@@ -236,6 +236,9 @@ static const OseoBuiltinDispatchRange builtin_dispatch_ranges[] = {
     {OSEO_DISPOSAL_CODE_ID_RANGE_FIRST,
      OSEO_DISPOSAL_CODE_ID_RANGE_LAST,
      oseo_internal_disposal_builtin_dispatch},
+    {OSEO_FFI_CODE_ID_RANGE_FIRST,
+     OSEO_FFI_CODE_ID_RANGE_LAST,
+     oseo_internal_ffi_builtin_dispatch},
 };
 
 static OseoBuiltinDispatcher builtin_dispatcher(size_t code_id) {

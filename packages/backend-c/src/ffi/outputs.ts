@@ -21,13 +21,18 @@
  */
 
 import type { FfiBinding, FfiOutput } from "@oseo/compiler";
+import {
+  adoptHandles,
+  handleValue,
+  ownedHandles,
+  ownedResult,
+} from "./handles.ts";
 import { pilotNumberResult, type FfiDescriptorEmitter } from "./pilot.ts";
 import { scalarResult } from "./scalars.ts";
 
 function nativeType({ scalar }: FfiOutput) {
-  return scalar === "int" || scalar === "double"
-    ? scalar
-    : scalarResult.cType(scalar);
+  if (scalar === "int" || scalar === "double") return scalar;
+  return scalar.kind === "handle" ? scalar.cType : scalarResult.cType(scalar);
 }
 
 /** Initialize every private slot even if the provider leaves it untouched. */
@@ -35,7 +40,7 @@ export const outputSlot: FfiDescriptorEmitter<FfiOutput> = {
   kind: "output",
   cType: (p) => nativeType(p) + " *",
   declarations: ({ scalar }) =>
-    scalar === "int" || scalar === "double"
+    scalar === "int" || scalar === "double" || scalar.kind === "handle"
       ? []
       : scalarResult.declarations!(scalar),
   check: (p, i) => [`    ${nativeType(p)} out${i} = 0;`],
@@ -44,8 +49,9 @@ export const outputSlot: FfiDescriptorEmitter<FfiOutput> = {
 };
 
 /** Keep existing argument and bound references in C parameter order. */
-export function outputFrame({ parameters }: FfiBinding): readonly string[] {
-  const count = parameters.length + 2;
+export function outputFrame(binding: FfiBinding): readonly string[] {
+  const { parameters } = binding;
+  const count = parameters.length + (ownedResult(binding) == null ? 2 : 3);
   const lines = [
     `    OseoValue values[${count}];`,
     `    OseoRootFrame frame = { NULL, values, ${count} };`,
@@ -63,12 +69,25 @@ export function outputFrame({ parameters }: FfiBinding): readonly string[] {
 
 function checkLength({ scalar, rangeIndex }: FfiOutput, i: number) {
   if (rangeIndex == null) return [];
-  const signed = scalar === "int" || (scalar !== "double" && scalar.signed);
+  const signed =
+    scalar === "int" ||
+    (scalar !== "double" && scalar.kind === "integer" && scalar.signed);
   const negative = signed ? `out${i} < 0 || ` : "";
   return [
     `    if (${negative}(uint64_t)out${i} > s${rangeIndex}) {`,
     '        result = failure(context, "OSEO2001",',
     '            "Invalid internal FFI output length.");',
+    "        goto done;",
+    "    }",
+  ];
+}
+
+/** Success with a null pointer breaks the provider's side of the contract. */
+function checkOwned({ native }: { readonly native: string }) {
+  return [
+    `    if (${native} == NULL) {`,
+    '        result = failure(context, "OSEO2001",',
+    '            "Internal FFI success returned no resource.");',
     "        goto done;",
     "    }",
   ];
@@ -88,9 +107,14 @@ export function structuredResult(
       ? `    ${call};`
       : `    ${returnType} returned = ${call};`,
   ];
-  const checks = parameters.flatMap((p, i) =>
-    p.kind === "output" ? checkLength(p, i) : [],
-  );
+  const owned = ownedHandles(binding);
+  const checks = [
+    ...adoptHandles(owned),
+    ...(success ? owned.flatMap(checkOwned) : []),
+    ...parameters.flatMap((p, i) =>
+      p.kind === "output" ? checkLength(p, i) : [],
+    ),
+  ];
   if (success && checks.length) {
     lines.push(
       "    if (returned == 0) {",
@@ -110,7 +134,9 @@ export function structuredResult(
     const convert =
       scalar === "int" || scalar === "double"
         ? pilotNumberResult.convert({ kind: scalar }, expression)
-        : scalarResult.convert(scalar, expression);
+        : scalar.kind === "handle"
+          ? [handleValue(owned.find((o) => o.native === expression)!)]
+          : scalarResult.convert(scalar, expression);
     lines.push(
       "    {",
       ...convert.map((line) => "    " + line),

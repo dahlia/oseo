@@ -23,6 +23,7 @@ import {
 
 export type {
   FfiBinding,
+  FfiHandle,
   FfiInteger,
   FfiOutput,
   FfiByteRange,

@@ -66,6 +66,7 @@ const components = [
   "REALM",
   "DISPOSAL",
   "PROCESS",
+  "FFI",
 ] as const;
 
 test("allocates one stable built-in code range per runtime component", () => {

@@ -27,6 +27,8 @@ boundary changes.
     output slots, status and length checks, and result array construction.
  -  The fixed C templates in *packages/backend-c/src/ffi/utf16.ts* check
     String arguments and pass borrowed UTF-16 prefixes to native callees.
+ -  The fixed C templates in *packages/backend-c/src/ffi/handles.ts* cover
+    resource type records, handle arguments, and ownership transfer.
 
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in
@@ -63,6 +65,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_enumeration.c`
  -  `runtime_error.c`
  -  `runtime_event_loop.c`
+ -  `runtime_ffi_handle.c`
  -  `runtime_function.c`
  -  `runtime_generator.c`
  -  `runtime_internal.h`
