@@ -87,6 +87,10 @@ The private runtime units own these parts:
     status and reported length checks, and construction of the result array.
     The borrow ends when the provider returns. The adapter roots the array
     and each converted element across subsequent allocations.
+ -  *packages/compiler/src/ffi-capabilities.ts* owns the record, validation,
+    and canonical form of `RuntimeInput.ffiCapabilities`. It adds no runtime
+    assets or identifiers; a unit that implements a capability registers data
+    and owns its own native side.
  -  *runtime\_ffi\_handle.c* owns heap kind 46, the handle's `close()` in
     builtin code range 32, and the context's cleanup queue. The collector
     appends the resource of an unreachable handle to that queue and never

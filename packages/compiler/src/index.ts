@@ -230,6 +230,30 @@ export {
   type FfiFeatureMacro,
   type FfiHeaderEntry,
 } from "./ffi-inventory.ts";
+export type {
+  FfiCapability,
+  FfiCapabilityContext,
+  FfiCapabilityRecord,
+  FfiCapabilityRefusal,
+  FfiHookSite,
+  FfiRecordField,
+  FfiRecordLayout,
+  FfiScalarBits,
+  FfiScalarLayout,
+  FfiTableElement,
+  FfiTableLayout,
+  FfiValueSlot,
+  RegisteredFfiCapability,
+} from "./ffi-capabilities.ts";
+export {
+  checkFfiCapabilities,
+  ffiCapabilitiesFor,
+  ffiCapabilityLimits,
+  ffiCapabilityNativeInputs,
+  ffiCapabilityRecord,
+  sameFfiCapabilities,
+  snapshotFfiCapabilities,
+} from "./ffi-capabilities.ts";
 export type { PrivateUriScan } from "./private-uri-scan.ts";
 export { isProvedPrivateUriScan } from "./private-uri-scan.ts";
 export { createPrivateUriScanRegistry } from "./private-uri-scan-registry.ts";
@@ -254,6 +278,8 @@ export type { ProcessRequest } from "./native.ts";
 export type { ProcessObservation } from "./native.ts";
 export type { NativeBuildPlan } from "./native.ts";
 export type { NativeBuildConfiguration } from "./native.ts";
+export { nativeArchivePaths } from "./native.ts";
+export type { NativeLinkInputs, NativeSdk, NativeSdkFile } from "./native.ts";
 export type { NativeBuildInput } from "./native.ts";
 export type { NativeToolchain } from "./native.ts";
 export type { CompilerHost } from "./native.ts";

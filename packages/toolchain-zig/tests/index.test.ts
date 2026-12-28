@@ -877,3 +877,63 @@ for (const target of ["macos-aarch64", "linux-aarch64-musl"] as const) {
     }
   });
 }
+
+test("keys and links the staged SDK in approval order", async () => {
+  const target = describeTarget("linux-x86_64-gnu");
+  const environment = { variables: {} };
+  const input = {
+    generatedSourcePath: "/work/main.c",
+    runtimeDirectory: "/work",
+    runtimeSourcePaths: ["/work/runtime.c"],
+    workingDirectory: "/work",
+    target,
+    environment,
+  };
+  const linkInputs = {
+    target: target.name,
+    sdkDigest: "a".repeat(64),
+    archives: ["z.a", "a.a"],
+  };
+  const plan = zigToolchain.createBuildPlan({ ...input, linkInputs });
+  const requests = plan.requests;
+  for (const request of [requests[0]!, requests[2]!]) {
+    assert.ok(request.args.includes("-iquote"));
+    assert.ok(request.args.includes("oseo-sdk"));
+  }
+  assert.deepEqual(requests[2]!.args.slice(-4, -2), [
+    "oseo-sdk/z.a",
+    "oseo-sdk/a.a",
+  ]);
+  assert.ok(!requests[0]!.args.includes("oseo-sdk/z.a"));
+  assert.ok(!requests[1]!.args.includes("oseo-sdk"));
+  for (const invalid of [
+    { ...linkInputs, target: describeTarget("macos-aarch64").name },
+    { ...linkInputs, archives: ["../bad.a"] },
+    { ...linkInputs, archives: ["-lbad"] },
+  ]) {
+    assert.throws(() =>
+      zigToolchain.createBuildPlan({ ...input, linkInputs: invalid }),
+    );
+  }
+  const key = zigToolchain.runtimeArchiveReuse!.createKey;
+  const base = {
+    runtimeAbiVersion: "test",
+    runtimeAssets: [],
+    target,
+    toolchainEnvironment: environment,
+    toolchainIdentity: "version",
+  };
+  assert.equal(
+    await key(base),
+    "34504df4e65ee0b6d9cd31ae6b88e264922162473918fca4a2350d2f9922780f",
+  );
+  const sdkKey = await key({ ...base, linkInputs });
+  assert.notEqual(sdkKey, await key(base));
+  assert.notEqual(
+    sdkKey,
+    await key({
+      ...base,
+      linkInputs: { ...linkInputs, sdkDigest: "b".repeat(64) },
+    }),
+  );
+});
