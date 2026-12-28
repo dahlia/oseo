@@ -117,7 +117,7 @@ async function provider(directory: string, target: TargetDescription) {
     url: pathToFileURL(consumer),
   };
   const runtime = (
-    nativeInputs: NativeSdk = sdk,
+    providerSdk: NativeSdk = sdk,
     full = false,
   ): RuntimeInputProvider => ({
     getRuntimeInput() {
@@ -125,7 +125,7 @@ async function provider(directory: string, target: TargetDescription) {
       return {
         ...original,
         assets: full ? [...original.assets, asset] : [asset],
-        nativeInputs,
+        providerSdk,
       };
     },
   });
@@ -398,6 +398,80 @@ test(
 );
 
 test(
+  "capabilities pin runtime assets separately from the provider SDK",
+  { skip },
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "oseo-sdk-"));
+    try {
+      const { sdk, runtime } = await provider(directory, nativeTarget!);
+      const entry = new URL(
+        "fixtures/ffi-capabilities/entry.ts",
+        import.meta.url,
+      );
+      const selected = (name: string): RuntimeInputProvider => ({
+        getRuntimeInput: () => ({
+          ...runtime(sdk, true).getRuntimeInput(),
+          generatedInputs: [
+            {
+              kind: "private-ffi-entry",
+              name: "capability_entry.c",
+              url: entry,
+              exportName: "probe",
+              symbol: "oseo_private_entry_ffi_capabilities_probe",
+            },
+          ],
+          ffiCapabilities: [
+            {
+              id: "scratch",
+              capability: { kind: "lease", width: 16 },
+              trustedEntries: [entry.href],
+              nativeInputs: [name],
+            },
+          ],
+        }),
+      });
+      const prepare = (name: string) =>
+        prepareNativeRuntime(
+          concrete,
+          nativeToolchain,
+          nativeTarget!,
+          selected(name),
+        );
+      await assert.rejects(prepare("answer.h"), /unregistered native input/u);
+      const prepared = await prepare("consumer.c");
+      assert.deepEqual(prepared.providerSdk!.sdk, sdk);
+      assert.ok(
+        prepared.assets.find((a) => a.name === "consumer.c")
+          ?.capabilityInputDigest,
+      );
+      const run = () =>
+        runNativeUnits(
+          {
+            sources: [{ source: driver, sourceName: "driver.c" }],
+            prebuiltObjectPaths: [],
+          },
+          "driver.c",
+          concrete,
+          nativeToolchain,
+          "disabled",
+          prepared,
+          nativeBuildConfiguration,
+          undefined,
+          selected("consumer.c"),
+        );
+      const path = join(sdk.directory, "answer.h");
+      await writeFile(path, header + "\n");
+      await assert.rejects(run(), /SDK input/u);
+      await writeFile(path, header);
+      await writeFile(join(directory, "consumer.c"), "");
+      await assert.rejects(run(), /FFI capability native input/u);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
   "one SDK serves the cold, warm and standalone links",
   { skip },
   async () => {
@@ -452,7 +526,7 @@ test(
         nativeTarget!,
         selected,
       );
-      assert.deepEqual(prepared.nativeInputs!.sdk, sdk);
+      assert.deepEqual(prepared.providerSdk!.sdk, sdk);
       const changed = await prepareNativeRuntime(
         host,
         nativeToolchain,
@@ -523,7 +597,7 @@ test(
         target,
         runtime(),
       );
-      const inputs = prepared.nativeInputs!;
+      const inputs = prepared.providerSdk!;
       const build = join(directory, "build");
       await mkdir(build);
       await inputs.stage(build);

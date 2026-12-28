@@ -49,7 +49,7 @@ export interface FfiHeaderEntry {
 
 /**
  * The three targets agree on both fixture typedefs. Prototypes retain
- * the zero-based bound of each byte span as well as its pointer type, and
+ * the zero-based bound of each span as well as its pointer type, and
  * the access mode of each borrowed range.
  */
 function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
@@ -71,7 +71,10 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
         featureMacros: [],
         provider: { kind: "system", library: target.math },
         typedefs: new Map(),
-        prototypes: new Map([["ldexp", "double(double,int)"]]),
+        prototypes: new Map([
+          ["ldexp", "double(double,int)"],
+          ["frexp", "double(double,out int)"],
+        ]),
       },
     ],
     [
@@ -107,6 +110,23 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
       },
     ],
     [
+      "outputs.h",
+      {
+        include: "outputs.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "outputs.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          [
+            "write_probe",
+            "status(out int[1],out ubytes[3],out uint64_t,size_t,int)",
+          ],
+          ["pair_probe", "void(out double,out int64_t)"],
+          ["output_calls", "int()"],
+        ]),
+      },
+    ],
+    [
       "ranges.h",
       {
         include: "ranges.h",
@@ -127,6 +147,19 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
           ["call_count", "int()"],
           ["reset_count", "void()"],
           ["next_number", "double()"],
+        ]),
+      },
+    ],
+    [
+      "utf16_probe.h",
+      {
+        include: "utf16_probe.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "utf16_probe.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["utf16_checksum", "double(utf16[1],size_t)"],
+          ["utf16_checksum_count_first", "double(size_t,utf16[0])"],
         ]),
       },
     ],
@@ -178,16 +211,26 @@ export function admitsFfiBinding(
       ? result
       : result.cType;
   const parameters = binding.parameters.map((parameter) => {
+    if (parameter.kind === "output") {
+      const { scalar, rangeIndex } = parameter;
+      const type =
+        scalar === "int" || scalar === "double" ? scalar : scalar.cType;
+      const bound = rangeIndex == null ? "" : `[${rangeIndex}]`;
+      return `out ${type}${bound}`;
+    }
     if (parameter.kind === "integer") return parameter.cType;
-    if (parameter.kind === "bytes") return `bytes[${parameter.lengthIndex}]`;
+    if (parameter.kind === "bytes" || parameter.kind === "utf16") {
+      return `${parameter.kind}[${parameter.lengthIndex}]`;
+    }
     if (parameter.kind === "range") {
       const { access, pointer, lengthIndex } = parameter;
       return `${access} ${pointer}[${lengthIndex}]`;
     }
     return parameter.kind;
   });
+  if (binding.success && result !== "int") return false;
+  const rule = binding.success ? "status" : returnType;
   return (
-    header.prototypes.get(binding.symbol) ===
-    `${returnType}(${parameters.join(",")})`
+    header.prototypes.get(binding.symbol) === `${rule}(${parameters.join(",")})`
   );
 }

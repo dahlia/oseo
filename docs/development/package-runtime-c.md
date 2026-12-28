@@ -49,6 +49,15 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-163`
+--------------------
+
+Trusted generated entries can read a primitive String's UTF-16 length and
+pass a checked, read-only prefix to a synchronous FFI provider. The adapter
+roots the String and finishes validation before borrowing its units. The
+borrow ends when the provider returns.
+
+
 Runtime ABI `m5-162`
 --------------------
 

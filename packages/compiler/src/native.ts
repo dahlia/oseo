@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type { RegisteredFfiCapability } from "./ffi-capabilities.ts";
 import type { PrivateIntrinsicRegistration } from "./private-intrinsics.ts";
 import type { MirProgram, SpecializationMode } from "./mir.ts";
 /** Architecture facts admitted by Oseo native targets. */
@@ -174,8 +175,11 @@ export function nativeArchivePaths(
 
 /** A versioned set of native runtime inputs. */
 export interface RuntimeInput {
-  /** Optional provider SDK approved by the trusted composer. */
-  readonly nativeInputs?: NativeSdk;
+  /**
+   * Extra headers and static archives approved by the trusted composer.
+   * Capability registrations can name only assets in this runtime.
+   */
+  readonly providerSdk?: NativeSdk;
   readonly abiVersion: string;
   readonly assets: readonly RuntimeAsset[];
   /**
@@ -188,6 +192,11 @@ export interface RuntimeInput {
    * A runtime that authorizes several modules lists one record for each.
    */
   readonly privateIntrinsicModule?: PrivateIntrinsicRegistration;
+  /**
+   * Trusted runtime extensions granted to registered module entries, in
+   * registration order. Absent and empty both mean the runtime grants none.
+   */
+  readonly ffiCapabilities?: readonly RegisteredFfiCapability[];
 }
 
 /** Provider boundary between runtime selection and backend emission. */

@@ -38,7 +38,7 @@ import type {
 import { nativeArchivePaths } from "@oseo/compiler";
 
 /** The bytes stay private so no caller can mutate the next build's copy. */
-export interface PreparedNativeInputs {
+export interface PreparedProviderSdk {
   readonly sdk: NativeSdk;
   readonly linkInputs: NativeLinkInputs;
   stage(directory: string): Promise<void>;
@@ -140,12 +140,12 @@ async function readSdk(directory: string, files: readonly NativeSdkFile[]) {
 }
 
 /** Keep the approved SDK bytes for each build of this preparation. */
-export async function captureNativeInputs(
+export async function captureProviderSdk(
   host: CompilerHost,
   runtime: RuntimeInput,
   target: TargetDescription,
-): Promise<PreparedNativeInputs | undefined> {
-  const sdk = runtime.nativeInputs;
+): Promise<PreparedProviderSdk | undefined> {
+  const sdk = runtime.providerSdk;
   if (sdk == null) return undefined;
   await checkSdkEnvironment(host);
   const { directory, ...identity } = sdk;

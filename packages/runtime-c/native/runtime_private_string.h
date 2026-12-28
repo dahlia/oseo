@@ -53,6 +53,9 @@ OseoResult oseo_private_string_code_unit(
     OseoContext *context, OseoValue string, OseoValue index
 );
 
+/* Reads the primitive String's own UTF-16 count without a safepoint. */
+OseoResult oseo_private_string_length(OseoContext *context, OseoValue string);
+
 /* Host growth never collects. A length error can allocate and collect. */
 OseoResult oseo_private_string_append_unit(
     OseoContext *context, OseoPrivateStringBuilder *builder, OseoValue unit

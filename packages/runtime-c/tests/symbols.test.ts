@@ -212,6 +212,7 @@ test("defines each declared runtime symbol exactly once", () => {
     privateDeclarations.map((entry) => entry.name),
     [
       "oseo_private_string_code_unit",
+      "oseo_private_string_length",
       "oseo_private_string_append_unit",
       "oseo_private_string_finish",
       "oseo_private_string_release",

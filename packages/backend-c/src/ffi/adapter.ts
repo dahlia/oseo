@@ -28,6 +28,7 @@ import {
   type RegisteredFfiModule,
 } from "@oseo/compiler";
 import { emittedCNotice } from "../emitted-c.ts";
+import { outputFrame, outputSlot, structuredResult } from "./outputs.ts";
 import { byteRange } from "./bytes.ts";
 import {
   pilotBytes,
@@ -41,6 +42,7 @@ import {
   type FfiResultEmitter,
 } from "./pilot.ts";
 import { scalarParameter, scalarResult } from "./scalars.ts";
+import { utf16Parameter } from "./utf16.ts";
 
 type EmitterTable = {
   readonly [K in FfiParameter["kind"]]: FfiDescriptorEmitter<
@@ -55,6 +57,8 @@ const emitters: EmitterTable = {
   bytes: pilotBytes,
   integer: scalarParameter,
   range: byteRange,
+  output: outputSlot,
+  utf16: utf16Parameter,
 };
 
 type ResultEmitterTable = {
@@ -100,7 +104,16 @@ function adapterSource(name: string, binding: FfiBinding): string {
   const bounds = parameters.some((p) => emitters[p.kind].rangeError);
   const output = resultEmitter(result);
   const returnType = output.cType(result);
-  const resultBounds = output.rangeError?.(result) ?? false;
+  const slots = parameters.filter((p) => p.kind === "output");
+  const hasInputs = parameters.length > slots.length;
+  const resultBounds =
+    output.rangeError?.(result) ||
+    slots.some(
+      ({ scalar }) =>
+        scalar !== "int" &&
+        scalar !== "double" &&
+        scalarResult.rangeError?.(scalar),
+    );
   const declarations = parameters.map((p) => emitter(p).declarations?.(p));
   declarations.push(output.declarations?.(result));
   const declarationBlocks = declarations.flatMap((block) =>
@@ -121,15 +134,20 @@ function adapterSource(name: string, binding: FfiBinding): string {
     "    OseoContext *context, const OseoValue *args, size_t argc",
     ") {",
     "    OseoResult result;",
-    `    OseoValue values[${Math.max(1, parameters.length)}];`,
-    `    OseoRootFrame frame = { NULL, values, ${parameters.length} };`,
   ];
-  if (parameters.length) {
+  if (slots.length) lines.push(...outputFrame(binding));
+  else {
     lines.push(
-      `    for (size_t i = 0; i < ${parameters.length}; ++i)`,
-      "        values[i] = i < argc ? args[i] : oseo_undefined();",
+      `    OseoValue values[${Math.max(1, parameters.length)}];`,
+      `    OseoRootFrame frame = { NULL, values, ${parameters.length} };`,
     );
-  } else lines.push("    (void)args;", "    (void)argc;");
+    if (parameters.length) {
+      lines.push(
+        `    for (size_t i = 0; i < ${parameters.length}; ++i)`,
+        "        values[i] = i < argc ? args[i] : oseo_undefined();",
+      );
+    } else lines.push("    (void)args;", "    (void)argc;");
+  }
   lines.push(
     "    oseo_roots_push(context, &frame);",
     "    if (context->collect_every_safepoint) oseo_collect(context);",
@@ -144,12 +162,13 @@ function adapterSource(name: string, binding: FfiBinding): string {
   }
   const args = parameters.map((p, slot) => emitter(p).argument(p, slot));
   const call = `${name}_target(${args.join(", ")})`;
-  lines.push(...output.convert(result, call));
+  if (slots.length) lines.push(...structuredResult(binding, returnType, call));
+  else lines.push(...output.convert(result, call));
   for (const [slot, parameter] of parameters.entries()) {
     const after = emitter(parameter).after?.(parameter, slot);
     if (after != null) lines.push(...after);
   }
-  if (parameters.length > 0) {
+  if (hasInputs) {
     lines.push(
       "    goto done;",
       "type_error:",

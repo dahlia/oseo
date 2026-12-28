@@ -37,6 +37,7 @@ import type {
   GeneratedRuntimeInput,
   PrivateIntrinsicRegistration,
   RegExpPatternExtensions,
+  RegisteredFfiCapability,
   RuntimeAsset,
   RuntimeInput,
   RuntimeInputProvider,
@@ -57,6 +58,8 @@ import {
   printMir,
   privateIntrinsicRegistrations,
   renderDiagnostic,
+  sameFfiCapabilities,
+  snapshotFfiCapabilities,
   targetForExecutionHost,
 } from "@oseo/compiler";
 import {
@@ -113,16 +116,18 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
-  captureNativeInputs,
+  captureProviderSdk,
   checkSdkEnvironment,
   snapshotSdkEnvironment,
   snapshotSdk,
-  type PreparedNativeInputs,
+  type PreparedProviderSdk,
 } from "./native-inputs.ts";
 import { cRuntimeProvider, createNodeHost } from "./cli-assets.ts";
 import { unicodeMatcherData } from "./regexp-unicode.ts";
 import {
   describeGeneratedAssets,
+  ffiCapabilityInputNames,
+  ffiCapabilityRefusal,
   GeneratedRuntimeInputError,
   generateRuntimeAssets,
   privateFfiAdapterGenerator,
@@ -609,13 +614,12 @@ function guardPrivateRuntimeEntries(
 function snapshotRuntimeInput(runtime: RuntimeInput): RuntimeInput {
   const generatedInputs = runtime.generatedInputs;
   const intrinsic = runtime.privateIntrinsicModule;
+  const capabilities = runtime.ffiCapabilities;
+  const sdk = runtime.providerSdk;
   return Object.freeze({
     abiVersion: runtime.abiVersion,
-    ...includePropertiesWhen(
-      () =>
-        runtime.nativeInputs && {
-          nativeInputs: snapshotSdk(runtime.nativeInputs),
-        },
+    ...includePropertiesWhen(() =>
+      sdk == null ? undefined : { providerSdk: snapshotSdk(sdk) },
     ),
     assets: Object.freeze(
       runtime.assets.map((asset) =>
@@ -645,6 +649,11 @@ function snapshotRuntimeInput(runtime: RuntimeInput): RuntimeInput {
               ),
             ),
           },
+    ),
+    ...includePropertiesWhen(() =>
+      capabilities == null
+        ? undefined
+        : { ffiCapabilities: snapshotFfiCapabilities(capabilities) },
     ),
   });
 }
@@ -1107,6 +1116,8 @@ export interface PreparedRuntimeAsset {
   readonly ffiInputDigest?: string;
   /** Original digest of a header that an authorized private module uses. */
   readonly privateHeaderDigest?: string;
+  /** Original digest of a native input that an FFI capability names. */
+  readonly capabilityInputDigest?: string;
   readonly kind: RuntimeAsset["kind"];
   readonly location: string;
   readonly name: string;
@@ -1131,12 +1142,13 @@ export interface PreparedRuntimeAsset {
  * is provenance for a failure report, not a per-execution check.
  *
  * Ordinary reviewed assets are fixed for the lifetime of the process.
- * An authorized private intrinsic module also pins its header, which is
- * rechecked alongside generated inputs before native build steps.
+ * An authorized private intrinsic module also pins its header, and an FFI
+ * capability pins its native inputs. Both are rechecked alongside generated
+ * inputs before native build steps.
  */
 export interface PreparedNativeRuntime {
   /** The approved provider SDK and its verified staging operations. */
-  readonly nativeInputs?: PreparedNativeInputs;
+  readonly providerSdk?: PreparedProviderSdk;
   readonly buildConfiguration: NativeBuildConfiguration;
   readonly archiveKey: string;
   readonly assetDigest: string;
@@ -1154,6 +1166,12 @@ export interface PreparedNativeRuntime {
   readonly generatedInputs?: readonly GeneratedRuntimeInput[];
   /** Trust records that admitted the prepared module entries. */
   readonly privateIntrinsicModule?: PrivateIntrinsicRegistration;
+  /**
+   * The capability registry the generated units were keyed with, copied at
+   * preparation. Every execution compares it, field by field and in order,
+   * with the active runtime's. Absent means the runtime registered none.
+   */
+  readonly ffiCapabilities?: readonly RegisteredFfiCapability[];
   /** The executable every build of this preparation invokes. */
   readonly compilerPath: string;
   readonly host: CompilerHost;
@@ -1283,8 +1301,8 @@ function requirePreparedNativeRuntime(
     throw new PreparedNativeRuntimeMismatchError("runtime ABI version");
   }
   if (
-    JSON.stringify(prepared.nativeInputs?.sdk) !==
-    JSON.stringify(observed.runtime.nativeInputs)
+    JSON.stringify(prepared.providerSdk?.sdk) !==
+    JSON.stringify(observed.runtime.providerSdk)
   )
     throw new PreparedNativeRuntimeMismatchError("native SDK registration");
   const registered = observed.runtime.assets;
@@ -1346,6 +1364,18 @@ function requirePreparedNativeRuntime(
       "private intrinsic registration",
     );
   }
+  // The comparison reads canonical text, which a URL object or a boxed
+  // string can share with the string a preparation validated. A registry
+  // that a fresh build would refuse therefore never matches one.
+  if (
+    ffiCapabilityRefusal(observed.runtime) != null ||
+    !sameFfiCapabilities(
+      prepared.ffiCapabilities,
+      observed.runtime.ffiCapabilities,
+    )
+  ) {
+    throw new PreparedNativeRuntimeMismatchError("FFI capability registration");
+  }
   if (
     observed.toolchainEnvironment == null ||
     !sameToolchainEnvironment(
@@ -1389,6 +1419,19 @@ async function requirePreparedGeneratedInputs(
       throw new PreparedNativeRuntimeMismatchError(`private ${label} header`);
     }
   }
+  for (const asset of prepared.assets) {
+    if (asset.capabilityInputDigest == null) continue;
+    // eslint-disable-next-line no-await-in-loop -- Check in order.
+    const captured = await readPrivateIntrinsicHeader(
+      host,
+      new URL(asset.location),
+    ).catch(() => undefined);
+    if (captured?.inputDigest !== asset.capabilityInputDigest) {
+      throw new PreparedNativeRuntimeMismatchError(
+        "FFI capability native input",
+      );
+    }
+  }
   for (const input of prepared.generatedInputs ?? []) {
     if (
       input.kind === "ffi-adapter" &&
@@ -1421,7 +1464,11 @@ async function requirePreparedGeneratedInputs(
   }
 }
 
-/** Capture registered private headers and providers once for archive builds. */
+/**
+ * Capture registered private headers, providers, and capability inputs once
+ * for archive builds. `pin` names the prepared-asset field that records the
+ * digest, which also selects how a later build rereads the file.
+ */
 async function captureBundledRuntimeInputs(
   host: CompilerHost,
   runtime: RuntimeInput,
@@ -1436,21 +1483,33 @@ async function captureBundledRuntimeInputs(
   const privateHeaders = privateIntrinsicHeaders(
     runtime.privateIntrinsicModule,
   );
-  const privateHeader = (asset: RuntimeAsset) =>
-    asset.kind === "header" && privateHeaders.has(asset.name);
+  const capabilityInputs = ffiCapabilityInputNames(runtime);
+  const pinOf = (asset: RuntimeAsset) =>
+    asset.kind === "header" && privateHeaders.has(asset.name)
+      ? "privateHeaderDigest"
+      : names.has(asset.name)
+        ? "ffiInputDigest"
+        : capabilityInputs.has(asset.name)
+          ? "capabilityInputDigest"
+          : undefined;
   return new Map(
     await Promise.all(
-      runtime.assets
-        .filter((asset) => privateHeader(asset) || names.has(asset.name))
-        .map(
-          async (asset) =>
+      runtime.assets.flatMap((asset) => {
+        const pin = pinOf(asset);
+        if (pin == null) return [];
+        return [
+          (async () =>
             [
               asset.name,
-              privateHeader(asset)
-                ? await readPrivateIntrinsicHeader(host, asset.url)
-                : await readGeneratedInput(host, asset.url.href, true),
-            ] as const,
-        ),
+              {
+                ...(pin === "ffiInputDigest"
+                  ? await readGeneratedInput(host, asset.url.href, true)
+                  : await readPrivateIntrinsicHeader(host, asset.url)),
+                pin,
+              },
+            ] as const)(),
+        ];
+      }),
     ),
   );
 }
@@ -1536,25 +1595,17 @@ export async function prepareNativeRuntime(
   // Generated inputs are copied at the same point, URLs included.
   const generatedInputs = runtime.generatedInputs ?? [];
   const bundled = await captureBundledRuntimeInputs(host, runtime);
-  const privateHeaders = privateIntrinsicHeaders(
-    runtime.privateIntrinsicModule,
-  );
   const registeredAssets: readonly PreparedRuntimeAsset[] = await Promise.all(
     descriptors.map(async (descriptor) => {
       const file = bundled.get(descriptor.name);
       if (file != null) {
-        const asset = {
+        return {
           kind: descriptor.kind,
           location: descriptor.location,
           name: descriptor.name,
           contents: file.source,
+          [file.pin]: file.inputDigest,
         };
-        return Object.assign(
-          asset,
-          descriptor.kind === "header" && privateHeaders.has(descriptor.name)
-            ? { privateHeaderDigest: file.inputDigest }
-            : { ffiInputDigest: file.inputDigest },
-        );
       }
       return {
         kind: descriptor.kind,
@@ -1585,15 +1636,15 @@ export async function prepareNativeRuntime(
         "cannot be rechecked.",
     );
   }
-  const nativeInputs = await captureNativeInputs(host, runtime, preparedTarget);
-  if (nativeInputs) {
+  const providerSdk = await captureProviderSdk(host, runtime, preparedTarget);
+  if (providerSdk) {
     // Planning executes nothing. Require the adapter to acknowledge the
     // target and staged SDK before even the first compiler identity probe.
     const plan = toolchain.createBuildPlan({
       buildConfiguration,
       environment: toolchainEnvironment,
       generatedSourcePath: "main.c",
-      linkInputs: nativeInputs.linkInputs,
+      linkInputs: providerSdk.linkInputs,
       runtimeDirectory: ".",
       runtimeSourcePaths: assets
         .filter((a) => a.kind === "source")
@@ -1607,7 +1658,7 @@ export async function prepareNativeRuntime(
         preparedTarget,
       ) ||
       !sameTargetDescription(plan.target, preparedTarget) ||
-      plan.linkInputs !== nativeInputs.linkInputs
+      plan.linkInputs !== providerSdk.linkInputs
     )
       throw new Error("The toolchain rejected the native SDK or target.");
   }
@@ -1620,7 +1671,7 @@ export async function prepareNativeRuntime(
       // path's start-failure conversion, so a host that refuses to run
       // reaches the composing caller as its own error rather than as a
       // missing identity. A composer prepares once and needs to see why.
-      await nativeInputs?.verify();
+      await providerSdk?.verify();
       identity = await host.run(
         reuse.createIdentityRequest(
           directory,
@@ -1702,12 +1753,12 @@ export async function prepareNativeRuntime(
         "again once it is stable.",
     );
   }
-  await nativeInputs?.verify();
+  await providerSdk?.verify();
   const archiveKey = await reuse.createKey({
     ...includePropertiesWhen(
       () =>
-        nativeInputs && {
-          linkInputs: nativeInputs.linkInputs,
+        providerSdk && {
+          linkInputs: providerSdk.linkInputs,
         },
     ),
     buildConfiguration,
@@ -1722,7 +1773,7 @@ export async function prepareNativeRuntime(
     toolchainIdentity,
   });
   const prepared: PreparedNativeRuntime = {
-    ...includePropertiesWhen(() => nativeInputs && { nativeInputs }),
+    ...includePropertiesWhen(() => providerSdk && { providerSdk }),
     buildConfiguration,
     archiveKey,
     assetDigest: await sha256Hex(
@@ -1743,6 +1794,11 @@ export async function prepareNativeRuntime(
       return privateIntrinsicModule == null
         ? undefined
         : { privateIntrinsicModule };
+    }),
+    // A runtime without capabilities keeps the ordinary record shape too.
+    ...includePropertiesWhen(() => {
+      const ffiCapabilities = runtime.ffiCapabilities ?? [];
+      return ffiCapabilities.length === 0 ? undefined : { ffiCapabilities };
     }),
     host,
     pinnedFiles,
@@ -1801,10 +1857,10 @@ export async function verifyPreparedNativeRuntime(
   prepared: PreparedNativeRuntime,
 ): Promise<void> {
   await requirePinnedToolchain(prepared, prepared.host);
-  if (prepared.nativeInputs) await verifySdk(prepared.nativeInputs);
+  if (prepared.providerSdk) await verifySdk(prepared.providerSdk);
 }
 
-async function verifySdk(inputs: PreparedNativeInputs, build?: string) {
+async function verifySdk(inputs: PreparedProviderSdk, build?: string) {
   try {
     await inputs.verify(build);
   } catch {
@@ -1958,15 +2014,15 @@ async function executeNativeWorkflow(
     );
   }
   if (
-    runtime.nativeInputs &&
+    runtime.providerSdk &&
     (prebuiltObjectPaths.length ||
-      runtime.nativeInputs.headers.some((h) =>
+      runtime.providerSdk.headers.some((h) =>
         sourceNames.has(h.name.toLowerCase()),
       ))
   )
     throw new Error("Unapproved native SDK input.");
   let execution = options.execution;
-  if (runtime.nativeInputs) {
+  if (runtime.providerSdk) {
     // Pin absence as well as the contents of an explicit environment.
     if (execution) {
       const { args, environment, ...rest } = execution;
@@ -1984,7 +2040,7 @@ async function executeNativeWorkflow(
   // An uncached SDK build still needs the same preflight and pinned bytes.
   const prepared =
     supplied ??
-    (runtime.nativeInputs &&
+    (runtime.providerSdk &&
       (await prepareNativeRuntime(
         host,
         toolchain,
@@ -1992,7 +2048,7 @@ async function executeNativeWorkflow(
         { getRuntimeInput: () => runtime },
         buildConfiguration,
       )));
-  const nativeInputs = prepared?.nativeInputs;
+  const providerSdk = prepared?.providerSdk;
   const reuse = toolchain.runtimeArchiveReuse;
   let toolchainEnvironment: ProcessEnvironment | undefined;
   const environmentPolicy = toolchain.environment;
@@ -2015,9 +2071,9 @@ async function executeNativeWorkflow(
       toolchain,
       toolchainEnvironment,
     });
-    if (nativeInputs) {
-      await verifySdk(nativeInputs);
-      await nativeInputs.stage(directory);
+    if (providerSdk) {
+      await verifySdk(providerSdk);
+      await providerSdk.stage(directory);
     }
     await requirePinnedToolchain(prepared, host);
     await requirePreparedGeneratedInputs(prepared, host);
@@ -2038,7 +2094,8 @@ async function executeNativeWorkflow(
       }));
   } else if (
     generatedDescriptors.length > 0 ||
-    runtime.privateIntrinsicModule != null
+    runtime.privateIntrinsicModule != null ||
+    runtime.ffiCapabilities != null
   ) {
     try {
       bundled = await captureBundledRuntimeInputs(host, runtime);
@@ -2194,8 +2251,8 @@ async function executeNativeWorkflow(
       buildConfiguration,
       ...includePropertiesWhen(
         () =>
-          nativeInputs && {
-            linkInputs: nativeInputs.linkInputs,
+          providerSdk && {
+            linkInputs: providerSdk.linkInputs,
           },
       ),
       ...includePropertiesWhen(() => {
@@ -2231,9 +2288,9 @@ async function executeNativeWorkflow(
     };
     const plan = toolchain.createBuildPlan(buildInput);
     if (
-      nativeInputs &&
+      providerSdk &&
       (!sameTargetDescription(plan.target, target) ||
-        plan.linkInputs !== nativeInputs.linkInputs)
+        plan.linkInputs !== providerSdk.linkInputs)
     )
       throw new PreparedNativeRuntimeMismatchError("native SDK or target");
     executablePath = plan.executablePath;
@@ -2252,7 +2309,7 @@ async function executeNativeWorkflow(
         await requirePreparedGeneratedInputs(prepared, host);
       }
       // eslint-disable-next-line no-await-in-loop -- Check both SDK copies.
-      if (nativeInputs) await verifySdk(nativeInputs, directory);
+      if (providerSdk) await verifySdk(providerSdk, directory);
       // eslint-disable-next-line no-await-in-loop -- Native steps are ordered.
       const attempt = await observeProcess(host, processRequest);
       if ("failure" in attempt) {
@@ -2281,7 +2338,7 @@ async function executeNativeWorkflow(
       await requirePinnedToolchain(prepared, host);
       await requirePreparedGeneratedInputs(prepared, host);
     }
-    if (nativeInputs) await verifySdk(nativeInputs, directory);
+    if (providerSdk) await verifySdk(providerSdk, directory);
     if (
       publishArchivePath != null &&
       plan.runtimeArchivePath != null &&
@@ -2308,7 +2365,7 @@ async function executeNativeWorkflow(
     );
     return { exitStatus: 0, stderr: "", stdout: "" };
   }
-  if (nativeInputs) await checkSdkEnvironment(host, execution?.environment);
+  if (providerSdk) await checkSdkEnvironment(host, execution?.environment);
   const attempt = await observeProcess(host, {
     ...execution,
     args: execution?.args ?? options.programArgs ?? [],
@@ -2702,7 +2759,7 @@ export async function executeCliInvocation(
         ...includePropertiesWhen(() =>
           parsed.value.command !== "run"
             ? undefined
-            : runtimeInput.nativeInputs
+            : runtimeInput.providerSdk
               ? {
                   execution: request.execution ?? {},
                   programArgs: parsed.value.programArgs,
