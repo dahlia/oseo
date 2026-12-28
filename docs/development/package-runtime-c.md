@@ -49,6 +49,16 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-162`
+--------------------
+
+The private realm ABI lets a trusted generated entry throw an intrinsic error
+of the running realm and create, resolve, or reject a promise without reading a
+global binding. `runtime_private_realm.h` declares the helpers, and
+*runtime\_realm.c* defines them. The public C header and ordinary call
+convention stay the same.
+
+
 Runtime ABI `m5-161`
 --------------------
 

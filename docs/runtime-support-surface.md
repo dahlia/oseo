@@ -72,6 +72,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_object.c`
  -  `runtime_object_builtin.c`
  -  `runtime_primitive.c`
+ -  `runtime_private_realm.h`
  -  `runtime_private_string.h`
  -  `runtime_process.c`
  -  `runtime_promise.c`
@@ -94,6 +95,8 @@ The following files under `packages/runtime-c/native/` are MIT:
 *runtime\_private\_string.h* carries the runtime's MIT notice and defines the
 shared UTF-16 builder layout and the helpers used by trusted generated
 entries. Its contents participate in the runtime archive key.
+*runtime\_private\_realm.h* carries the same notice and declares the realm
+error and promise helpers for those entries.
 
 `runtime_uri.c` includes the reviewed `runtime_uri_scan.generated.h` from
 the ordinary runtime assets. The header and its input at

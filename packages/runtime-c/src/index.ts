@@ -19,7 +19,7 @@
 import type { RuntimeInput, RuntimeInputProvider } from "@oseo/compiler";
 
 const runtimeInput: RuntimeInput = {
-  abiVersion: "m5-161",
+  abiVersion: "m5-162",
   assets: [
     {
       kind: "header",
@@ -45,6 +45,11 @@ const runtimeInput: RuntimeInput = {
       kind: "header",
       name: "runtime_unicode_tables.h",
       url: new URL("../native/runtime_unicode_tables.h", import.meta.url),
+    },
+    {
+      kind: "header",
+      name: "runtime_private_realm.h",
+      url: new URL("../native/runtime_private_realm.h", import.meta.url),
     },
     {
       kind: "source",
