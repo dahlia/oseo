@@ -66,15 +66,21 @@ assets takes the next ABI version when it merges.
  -  *packages/backend-c/src/ffi/scalars.ts* owns generated integer carrier
     checks and target width assertions. It uses the existing BigInt runtime
     helpers and adds no runtime assets or identifiers.
+ -  The private realm section of *runtime\_realm.c* owns the helpers that
+    *runtime\_private\_realm.h* declares for trusted generated entries. They
+    throw an intrinsic error of the running realm and create, resolve, or
+    reject a promise of that realm. Promise steps stay with
+    *runtime\_promise.c*. No heap kind, code ID, or intrinsic slot is used.
 
 
 Component ownership after extraction
 ------------------------------------
 
-The runtime input lists fifty-three reviewed assets in this order:
+The runtime input lists fifty-four reviewed assets in this order:
 *oseo\_runtime.h*, *runtime\_internal.h*,
 *runtime\_private\_string.h*, *runtime\_uri\_scan.generated.h*,
-*runtime\_unicode\_tables.h*, *runtime\_core.c*,
+*runtime\_unicode\_tables.h*, *runtime\_private\_realm.h*,
+*runtime\_core.c*,
 *runtime\_memory.c*, *runtime\_process.c*, *runtime\_binding.c*,
 *runtime\_string.c*, *runtime\_string\_match.c*, *runtime\_object.c*,
 *runtime\_property.c*, *runtime\_descriptor.c*, *runtime\_array.c*,
