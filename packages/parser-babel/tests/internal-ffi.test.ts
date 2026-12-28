@@ -50,7 +50,7 @@ test("parses byte bounds and retains declaration coordinates", () => {
   assert.equal(binding!.symbol, "recorded");
 });
 
-test("both versions accept the same pilot descriptors", () => {
+test("version 2 accepts pilot descriptors and checks the size_t width", () => {
   const pilot = [
     source,
     "// @oseo-ffi convert",
@@ -62,7 +62,22 @@ test("both versions accept the same pilot descriptors", () => {
   ].join("\n");
   const version1 = parse(pilot);
   assert.deepEqual(version1.diagnostics, []);
-  assert.deepEqual(parse(pilot.replace("version 1", "version 2")), version1);
+  const version2 = parse(pilot.replace("version 1", "version 2"));
+  assert.deepEqual(version2.diagnostics, []);
+  assert.deepEqual(version2.declaration?.bindings[0]?.parameters, [
+    { kind: "bytes", lengthIndex: 1 },
+    {
+      kind: "integer",
+      cType: "size_t",
+      bits: 64,
+      signed: false,
+      carrier: "number",
+    },
+  ]);
+  assert.deepEqual(
+    version2.declaration?.bindings.slice(1),
+    version1.declaration?.bindings.slice(1),
+  );
 });
 
 test("rejects an unknown declaration version at the directive", () => {
@@ -107,7 +122,7 @@ test("version 1 rejects a version 2 descriptor", () => {
     { kind: "int" },
   ]);
   assert.equal(parse(text).declaration, undefined);
-  assert.equal(parse(version2).declaration, undefined);
+  assert.deepEqual(parse(version2).diagnostics, []);
 });
 
 test("rejects repeated descriptor names when building the table", () => {
@@ -115,7 +130,7 @@ test("rejects repeated descriptor names when building the table", () => {
     () =>
       createFfiDeclarationParser([
         { name: "int32_t", since: 1 },
-        { name: "int32_t", since: 2 },
+        { name: "int32_t", since: 1 },
       ]),
     /duplicate FFI descriptor: int32_t/u,
   );

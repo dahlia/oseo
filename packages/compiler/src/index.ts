@@ -23,6 +23,7 @@ import {
 
 export type {
   FfiBinding,
+  FfiInteger,
   FfiDeclaration,
   FfiParameter,
   RegisteredFfiModule,

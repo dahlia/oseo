@@ -38,6 +38,7 @@ import {
   type FfiResultDescriptor,
   type FfiResultEmitter,
 } from "./pilot.ts";
+import { scalarParameter, scalarResult } from "./scalars.ts";
 
 type EmitterTable = {
   readonly [K in FfiParameter["kind"]]: FfiDescriptorEmitter<
@@ -50,6 +51,7 @@ const emitters: EmitterTable = {
   double: pilotDouble,
   size_t: pilotSize,
   bytes: pilotBytes,
+  integer: scalarParameter,
 };
 
 type ResultEmitterTable = {
@@ -62,6 +64,7 @@ const resultEmitters: ResultEmitterTable = {
   int: pilotNumberResult,
   double: pilotNumberResult,
   void: pilotVoidResult,
+  integer: scalarResult,
 };
 
 function emitter<K extends FfiParameter["kind"]>(
@@ -76,9 +79,17 @@ function resultEmitter<K extends FfiResultDescriptor["kind"]>(
   return resultEmitters[result.kind];
 }
 
+function isLegacyResult(
+  result: FfiBinding["result"],
+): result is Extract<FfiBinding["result"], string> {
+  return typeof result === "string";
+}
+
 function adapterSource(name: string, binding: FfiBinding): string {
   const { parameters, symbol } = binding;
-  const result = { kind: binding.result };
+  const result = isLegacyResult(binding.result)
+    ? { kind: binding.result }
+    : binding.result;
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(symbol)) {
     throw new Error("Invalid C function identifier.");
   }
@@ -87,16 +98,17 @@ function adapterSource(name: string, binding: FfiBinding): string {
   const output = resultEmitter(result);
   const returnType = output.cType(result);
   const resultBounds = output.rangeError?.(result) ?? false;
-  const declarations = parameters.flatMap(
-    (p) => emitter(p).declarations?.(p) ?? [],
+  const declarations = parameters.map((p) => emitter(p).declarations?.(p));
+  declarations.push(output.declarations?.(result));
+  const declarationBlocks = declarations.flatMap((block) =>
+    block == null || block.length === 0 ? [] : [block.join("\n")],
   );
-  declarations.push(...(output.declarations?.(result) ?? []));
   const otherArity = parameters.length > 0 ? "void" : "int";
   // In C11 a declaration without a prototype can match the expected
   // pointer type. It also matches this different arity, which a
   // prototyped function cannot. Check the header even for system includes.
   const lines = [
-    ...new Set(declarations),
+    ...new Set(declarationBlocks),
     `_Static_assert(!_Generic(&${symbol},`,
     `    ${returnType} (*)(${otherArity}): 1, default: 0),`,
     '    "FFI target requires a prototype");',

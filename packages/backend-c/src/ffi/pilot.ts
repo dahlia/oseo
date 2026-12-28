@@ -44,7 +44,9 @@ export interface FfiDescriptorEmitter<P extends FfiParameter> {
 }
 
 /** The generator normalizes legacy result strings for emitter dispatch. */
-export type FfiResultDescriptor = { readonly kind: FfiBinding["result"] };
+export type FfiResultDescriptor =
+  | { readonly kind: Extract<FfiBinding["result"], string> }
+  | Exclude<FfiBinding["result"], string>;
 
 /** Defines the C prototype and how its result reaches the runtime. */
 export interface FfiResultEmitter<R extends FfiResultDescriptor> {
