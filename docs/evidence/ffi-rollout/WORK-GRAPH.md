@@ -353,7 +353,14 @@ export interface PrivateIntrinsicExport {
   readonly arity: number;
   readonly helper: string;
   /** Activation-owned native state passed as the second argument. */
-  readonly activation?: "string-builder" | "lease" | "arena";
+  readonly activation?: PrivateIntrinsicActivation;
+}
+
+/** C names only, so a new kind of state needs no backend case. */
+export interface PrivateIntrinsicActivation {
+  readonly type: string;
+  readonly variable: string;
+  readonly release: string;
 }
 ~~~~
 
