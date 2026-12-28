@@ -5,6 +5,7 @@ import {
 import { shift, pair, fill, first } from "./lease.ffi.js";
 
 export function probe(op, capacity, n, report, index, value) {
+  if (op === 14) return shift(value, n, report);
   if (op === 10) {
     const limbs = acquireU32(capacity);
     fill(limbs, n);

@@ -23,10 +23,11 @@ static OseoResult probe(
         oseo_number(report), oseo_number(index), value
     };
     OseoRootFrame *roots = context->roots;
+    OseoPrivateLease *outer = context->ffi_lease;
     size_t before = lease_calls;
     OseoResult result = oseo_private_entry_ffi_lease_probe(
         context, oseo_undefined(), 6u, args);
-    assert(context->ffi_lease == NULL && context->roots == roots);
+    assert(context->ffi_lease == outer && context->roots == roots);
     assert(lease_calls - before == calls);
     return result;
 }
@@ -111,6 +112,13 @@ int main(void) {
     OseoValue range = checked(oseo_intrinsic(
         &ctx, OSEO_INTRINSIC_RANGE_ERROR_PROTOTYPE));
     OseoValue zero = oseo_number(0);
+    OseoPrivateLease outer = {0};
+    OseoValue token = checked(oseo_private_lease_u8(
+        &ctx, &outer, oseo_number(1)));
+    checked(oseo_private_lease_write(&ctx, &outer, token, zero, zero));
+    rejected(&ctx, probe(&ctx, 14, 0, 1, 1, 0, token, 0), type);
+    assert(checked(oseo_private_lease_read(&ctx, &outer, token, zero)) == zero);
+    checked(oseo_private_lease_close(&ctx, &outer, token));
     assert(checked(probe(&ctx, 0, 0, 0, 0, -1, zero, 1)) == zero);
     assert(checked(probe(&ctx, 0, 4, 3, 2, 1, zero, 1)) == oseo_number(2));
     rejected(&ctx, probe(&ctx, 0, 4, 3, 2, 2, zero, 1), range);

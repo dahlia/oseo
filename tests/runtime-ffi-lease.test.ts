@@ -94,7 +94,9 @@ async function withWorkspace(
   const original = cRuntimeProvider.getRuntimeInput();
   const adapter = ffiAdapterName(original.abiVersion, 0, 0);
   const widths: FfiScalarBits[] = [8, 16, 32, 64];
-  const trustedEntries = [url("entry.ts").href];
+  const primary = url("entry.ts");
+  const secondary = url("other.ts");
+  const trustedEntries = [primary.href, secondary.href];
   const runtime: RuntimeInputProvider = {
     getRuntimeInput: () => ({
       ...original,
@@ -118,7 +120,7 @@ async function withWorkspace(
       ffiCapabilities: widths.map((width) => ({
         id: `scratch${width}`,
         capability: { kind: "lease", width },
-        trustedEntries,
+        trustedEntries: width === 16 ? trustedEntries : [primary.href],
         nativeInputs: ["runtime_private_lease.h", "runtime_ffi_lease.c"],
       })),
       generatedInputs: [
@@ -135,16 +137,28 @@ async function withWorkspace(
         {
           kind: "private-ffi-entry",
           name: "entry.c",
-          url: url("entry.ts"),
+          url: primary,
           exportName: "probe",
           symbol: "oseo_private_entry_ffi_lease_probe",
+        },
+        {
+          kind: "private-ffi-entry",
+          name: "other.c",
+          url: secondary,
+          exportName: "other",
+          symbol: "oseo_private_entry_ffi_lease_other",
         },
       ],
     }),
   };
   try {
     await writeFile(declarationPath, declaration);
-    await writeFile(url("entry.ts"), await readFile(fixture("entry.ts.txt")));
+    await writeFile(primary, await readFile(fixture("entry.ts.txt")));
+    await writeFile(
+      secondary,
+      `import { acquireU16 } from "oseo:private/lease";
+       export function other() { return acquireU16(0); }`,
+    );
     await body({
       directory,
       declarationPath,
@@ -172,6 +186,20 @@ test(
           runtime,
           nativeBuildConfiguration,
         );
+      // Both entries may import the adapter. Only the primary has a
+      // byte grant. Pooling their grants would admit both calls below.
+      await prepare();
+      const other = join(directory, "other.ts");
+      const original = await readFile(other, "utf8");
+      await writeFile(other, original.replaceAll("acquireU16", "acquireU8"));
+      await assert.rejects(prepare(), /own parameters and locals/u);
+      await writeFile(
+        other,
+        `import { shift } from "./lease.ffi.js";
+         export function other(token) { return shift(token, 0, 0); }`,
+      );
+      await assert.rejects(prepare(), /own parameters and locals/u);
+      await writeFile(other, original);
       widths.pop();
       await assert.rejects(prepare(), /own parameters and locals/u);
       widths.shift();
