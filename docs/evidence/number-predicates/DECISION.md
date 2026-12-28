@@ -81,7 +81,9 @@ which omits function and environment objects. The final replay uses
 `OseoContext.allocation_attempts`, which counts allocator attempts for heap
 and work storage. The initial C frame and depth results stand.
 
-The scoped Node.js replay passed all three tests. The commit hooks ran
+The scoped Node.js replay passed all three tests. A later run of the same
+file through `deno test -A` with Deno 2.9.8 on `linux-x86_64-gnu` passed them
+too, with the same frame costs and allocator attempts. The commit hooks ran
 `mise run check`. The full test gate, test262 regeneration and extended
 properties are assigned to the coordinator.
 
@@ -93,7 +95,8 @@ Reopen when a candidate preserves the C public behavior at both ceilings
 and accounts for every real native frame and live root. Replay the same
 comparison first. The physical stack, handwritten operation count, public
 metadata and argument behavior, forced collection, optimized and host C
-sanitizer builds, Deno host, macOS execution, Linux AArch64 cross-link,
+sanitizer builds, later steps under the Deno host, macOS execution,
+Linux AArch64 cross-link,
 archive and standalone emission checks, size and timing remain open.
 No timing samples were collected on the shared workstation. The frozen
 limits still apply.

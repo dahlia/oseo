@@ -160,12 +160,14 @@ const floors: readonly ProbeBody[] = ["script", "module"].map((form) => ({
 
 async function driver(rows: readonly ProbeBody[]): Promise<string> {
   const names = new Set(rows.map((row) => row.symbol));
-  const wanted = inventory.functions.filter(
-    (entry) =>
-      names.has(entry.symbol) && !entry.symbol.startsWith("oseo_internal_"),
+  const probed = inventory.functions.filter((entry) => names.has(entry.symbol));
+  // An exported function is linked from the archive, so it is not cut, but
+  // its source must still be the one the inventory describes.
+  const wanted = probed.filter(
+    (entry) => !entry.symbol.startsWith("oseo_internal_"),
   );
   const paths = [...new Set(wanted.map((entry) => entry.path))];
-  for (const entry of wanted) {
+  for (const entry of probed) {
     const blob = execFileSync("git", ["hash-object", entry.path], {
       cwd: fileURLToPath(root),
       encoding: "utf8",

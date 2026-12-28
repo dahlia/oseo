@@ -100,6 +100,10 @@
           "adapter": "stays"
         }
       ],
+      "adapter": {
+        "moved": 1,
+        "baseline": 8
+      },
       "decision": "defer",
       "record": {
         "commit": "c29d28faa27b2feb9fbf3d95f7f34669d880ba63",
@@ -555,7 +559,6 @@
         "the public functions does."
       ],
       "evidence": [
-        "m5/array-prototype-index-search",
         "m5/array-prototype-index-search",
         "m5/array-prototype-copying",
         "m5/typed-array-core",
@@ -5574,8 +5577,8 @@
       "path": "docs/evidence/pow-ffi/README.md",
       "note": [
         "Outside the Type 2 list. All 37 Math methods complete in",
-        "C with 65,536 slots active, as that record and the",
-        "coordinator report."
+        "C with 65,536 slots active, as that record's screen",
+        "shows."
       ]
     }
   ]
