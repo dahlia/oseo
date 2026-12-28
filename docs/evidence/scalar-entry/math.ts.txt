@@ -1,0 +1,35 @@
+import { floor } from "./floor.ffi.js";
+
+export function scalar(op: number, x: number, y: number): number {
+  if (op === 0) {
+    if (x !== x) return x;
+    if (x === 0) return x;
+    if (x - x !== 0) return x;
+    if (x > 0) {
+      if (x < 0.5) return 0;
+    } else if (x >= -0.5) return -0;
+    const lower = floor(x);
+    if (x - lower < 0.5) return lower;
+    return lower + 1;
+  }
+  if (op === 1) {
+    if (x !== x) return x;
+    if (x === 0) return x;
+    if (x < 0) return -1;
+    return 1;
+  }
+  if (op === 2) {
+    let bits = x >>> 0;
+    for (let i = 0; i < 32; i++) {
+      if (bits >= 2147483648) return i;
+      // Only words below 2^31 reach the doubling step.
+      bits = bits + bits;
+    }
+    return 32;
+  }
+  // The two half-word cross products sum exactly in binary64.
+  const a = x & 65535;
+  const b = y & 65535;
+  const high = (x >>> 16) * b + (y >>> 16) * a;
+  return (a * b + (high << 16)) | 0;
+}
