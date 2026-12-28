@@ -199,7 +199,9 @@ export const nativeShardCosts = {
     "tests/property/ffi-scalars.property.test.ts": 60,
     // Local extended run, tree 19dccac4: one registration, 81.403059 ms.
     "tests/property/internal-ffi.property.test.ts": 1,
-    // Local extended run beside other work: 205.911773 seconds.
+    // Provisional: one local extended run each at a load average of 17 to
+    // 71, 38.624740 and 205.911773 seconds, pending CI measurements.
+    "tests/property/scalar-entry.property.test.ts": 39,
     "tests/property/ffi-bytes.property.test.ts": 206,
     "tests/property/erasable-typescript.property.test.ts": 423,
     "tests/property/preview-process.property.test.ts": 423,
