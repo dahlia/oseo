@@ -49,7 +49,8 @@ export interface FfiHeaderEntry {
 
 /**
  * The three targets agree on both fixture typedefs. Prototypes retain
- * the zero-based bound of each byte span as well as its pointer type.
+ * the zero-based bound of each byte span as well as its pointer type, and
+ * the access mode of each borrowed range.
  */
 function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
   return new Map<string, FfiHeaderEntry>([
@@ -105,6 +106,30 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
         ]),
       },
     ],
+    [
+      "ranges.h",
+      {
+        include: "ranges.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "ranges.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["sum_input", "int(in ubytes[1],size_t)"],
+          ["fill_output", "int(out bytes[1],size_t,int)"],
+          ["invert", "void(inout ubytes[1],size_t)"],
+          [
+            "exchange",
+            "int(size_t,in bytes[0],out ubytes[4],inout bytes[4],size_t)",
+          ],
+          ["same_input", "int(in bytes[2],in bytes[2],size_t)"],
+          ["touch_empty", "int(out bytes[1],size_t)"],
+          ["touch_two_empty", "int(out ubytes[2],inout ubytes[2],size_t)"],
+          ["call_count", "int()"],
+          ["reset_count", "void()"],
+          ["next_number", "double()"],
+        ]),
+      },
+    ],
   ]);
 }
 
@@ -155,6 +180,10 @@ export function admitsFfiBinding(
   const parameters = binding.parameters.map((parameter) => {
     if (parameter.kind === "integer") return parameter.cType;
     if (parameter.kind === "bytes") return `bytes[${parameter.lengthIndex}]`;
+    if (parameter.kind === "range") {
+      const { access, pointer, lengthIndex } = parameter;
+      return `${access} ${pointer}[${lengthIndex}]`;
+    }
     return parameter.kind;
   });
   return (

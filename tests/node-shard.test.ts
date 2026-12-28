@@ -49,7 +49,7 @@ const runner = fileURLToPath(
 
 /** The CI totals, which tests/macos-lanes.test.ts pins in the workflow. */
 function totalFor(platform: string): number {
-  return platform === "darwin" ? 6 : 4;
+  return platform === "darwin" ? 6 : 5;
 }
 
 function markers(stdout: string): readonly string[] {
