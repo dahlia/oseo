@@ -39,6 +39,7 @@ import {
   type FfiResultEmitter,
 } from "./pilot.ts";
 import { scalarParameter, scalarResult } from "./scalars.ts";
+import { utf16Parameter } from "./utf16.ts";
 
 type EmitterTable = {
   readonly [K in FfiParameter["kind"]]: FfiDescriptorEmitter<
@@ -52,6 +53,7 @@ const emitters: EmitterTable = {
   size_t: pilotSize,
   bytes: pilotBytes,
   integer: scalarParameter,
+  utf16: utf16Parameter,
 };
 
 type ResultEmitterTable = {

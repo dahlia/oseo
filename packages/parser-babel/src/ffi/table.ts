@@ -43,6 +43,7 @@ import {
   type FfiParsedResult,
 } from "./pilot.ts";
 import { scalarDescriptors } from "./scalars.ts";
+import { utf16Descriptor } from "./utf16.ts";
 
 function parameterDescriptors(
   signature: string,
@@ -248,6 +249,7 @@ export const standardFfiDescriptors: readonly FfiDescriptorParser[] = [
   pilotBytes,
   pilotVoid,
   ...scalarDescriptors,
+  utf16Descriptor,
 ];
 
 /** Read directives only from a declaration selected by the closed registry. */
