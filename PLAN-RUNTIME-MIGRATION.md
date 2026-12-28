@@ -6,40 +6,40 @@ Status
 
 This plan moves existing built-in behavior from handwritten C into the
 TypeScript subset that Oseo compiles. The first `Math.atan2()` candidate
-failed at the active native frame limit. The later statement candidate
-matched the logical limits but used more physical stack at a compiled
+failed at the active native frame limit. A later candidate emitted the
+TypeScript body as inline C statements. It matched the logical limits but
+used more physical stack at a compiled
 `Math.abs()` conversion callback in the checked Linux build. The C
 implementation remains the default. The
 [candidate decision](./docs/evidence/atan2-ts-candidate/README.md) records
-both comparisons and the conditions for another attempt. See
-[*PLAN-M6.md*](./PLAN-M6.md) for the implementation guidance for new web APIs.
+both comparisons and the conditions for another attempt.
 
-The private build path from step 2 exists. A runtime provider lists each
-entry in `RuntimeInput.generatedInputs` with a file name, the function it
-declares, and its exported C symbol, which starts with `oseo_private_entry_`
-and must be unique. Before any archive key is derived, the
-CLI reads each entry once and compiles it with the running host compiler. It
-appends the generated unit to the runtime assets after the reviewed sources.
-`prepareNativeRuntime` keeps that unit in the same snapshot it keys and stages.
-The unit records the generator name and an input digest in a comment, so an
-input edit that leaves the compiled body unchanged still changes the archive
-key. The digest is SHA-256 over the file's byte size and decoded text, because
-a host's decoder may drop a leading byte order mark; entries are therefore
-local files. A prepared runtime also records the generator, the
-compiler host, the target, the input location, and both digests. Before
-staging and again before linking, it rereads each input and compares the
-digest, and it repeats that check before every later build step. It also
-compares every entry field with the active runtime's, so an edited input or a
-different entry is refused before anything links. A user module or `import()`
-that reads a registered entry is refused with OSEO3001. The guard compares the
-file a module ID reads, so a query suffix, a symbolic link, or a hard link to
-the entry is refused too. While an entry is registered, a file import whose
-identity the host cannot report is refused, and so is every file import when
-an entry's identity is unknown. Built-in modules read no file and stay
-available. The wrapper completes a call
-that the entry leaves in tail position before it returns. The default runtime
-registers no entry. `runNativeCli` and `runNativeUnits` accept a runtime from a
-trusted composer, and no command-line option selects one.
+The private build path from the original pilot is available. A runtime provider
+lists each entry in `RuntimeInput.generatedInputs` with a file name, the
+function it declares, and its exported C symbol, which starts with
+`oseo_private_entry_` and must be unique. Before any archive key is derived,
+the CLI reads each entry once and compiles it with the running host compiler.
+It appends the generated unit to the runtime assets after the reviewed sources.
+`prepareNativeRuntime()` keeps that unit in the same snapshot it keys and
+stages. The unit records the generator name and an input digest in a comment,
+so an input edit that leaves the compiled body unchanged still changes the
+archive key. The digest is SHA-256 over the file's byte size and decoded text,
+because a host's decoder may drop a leading byte order mark. Entries must be
+local files. A prepared runtime also records the generator, the compiler host,
+the target, the input location, and both digests. Before staging and again
+before linking, it rereads each input and compares the digest, and it repeats
+that check before every later build step. It also compares every entry field
+with the active runtime's, so an edited input or a different entry is refused
+before anything links. A user module or `import()` that reads a registered
+entry is refused with `OSEO3001`. The guard compares the file a module ID
+reads, so a query suffix, a symbolic link, or a hard link to the entry is
+refused too. While an entry is registered, a file import whose identity the
+host cannot report is refused, and so is every file import when an entry's
+identity is unknown. Built-in modules read no file and stay available. The
+wrapper completes a call that the entry leaves in tail position before it
+returns. The default runtime registers no entry. `runNativeCli()` and
+`runNativeUnits()` accept a runtime from a trusted composer, and no
+command-line option selects one.
 
 *tests/private-runtime-native.test.ts* covers the test entry in
 *tests/fixtures/private-runtime/*. A native driver calls the entry through a
@@ -48,17 +48,18 @@ also runs an unprepared build with
 reuse disabled, edits the input in place, and checks mismatched preparations,
 import refusal, and the `--emit-c` output linked on its own against the
 prepared runtime. An optimized `linux-aarch64-musl` cross-link is inspected
-for the static profile. It passes under both the Node.js and
+for the static profile. The test passes under both the Node.js and
 Deno compiler hosts on `linux-x86_64-gnu`. The Node.js fixture also
 passed natively on `macos-aarch64` in the [macOS Node.js CI job].
 
 The Deno test task runs this fixture after the package and demonstration
 tests. The [macOS Deno CI job] passed the private runtime and composed
-FFI tests through the Deno host on `macos-aarch64`. Its AArch64 Linux test
-cross-links the private runtime and inspects the executable.
+FFI tests through the Deno host on `macos-aarch64`. The job's
+`linux-aarch64-musl` test cross-links the private runtime and inspects the
+executable.
 
-The original private entry form is a strict Script that declares one
-ordinary function and nothing else. That function may use only its own
+The original private entry form is a strict Script containing a single
+ordinary function declaration. That function may use only its own
 parameters and locals: no global binding, host intrinsic such as an
 unshadowed `console.log`, `arguments` object, nested function, generator, or
 async body. Its source must be well-formed UTF-8 without U+FFFD, because the
@@ -67,9 +68,9 @@ otherwise share a digest. A private unit has neither the user program's
 function dispatcher nor its Script environment, so these are missing
 prerequisites rather than oversights. Each call also allocates a fresh
 environment and a private function object, and source locations in a thrown
-error name the user program, not the entry. Step 3 needs none of the refused
-forms for the `Math.atan2()` wrapper. Its cost measurement must account for
-that per-call allocation, or remove it first.
+error name the user program, not the entry. The `Math.atan2()` pilot wrapper
+needed none of the refused forms. Candidate cost measurements account for those
+per-call allocations where they occur.
 
 A composing runtime can also supply a private module that exports one
 ordinary function and imports named bindings from registered FFI declarations.
@@ -109,6 +110,7 @@ value representation, allocation, and platform services under the
 [runtime boundary in *DESIGN.md*](./DESIGN.md#runtime-and-object-model).
 The [runtime component ownership record](./docs/runtime-components.md)
 continues to apply to the TypeScript source and the native code it calls.
+[*PLAN-M6.md*](./PLAN-M6.md) gives implementation guidance for new web APIs.
 
 [*M8 in the roadmap*](./ROADMAP.md#m8-self-hosting) builds a native compiler
 with the current host compiler, then uses the native compiler to rebuild
@@ -121,30 +123,130 @@ The pilot can begin with either supported compiler host. M8 owns the
 native-to-native rebuild and the functional comparison of the two compilers.
 
 
-First migration
----------------
-
-Use `Math.atan2()`, the first built-in candidate in the
-[FFI pilot](./PLAN-FFI.md#pilot-and-rollout). Its
-[existing C implementation](./packages/runtime-c/native/runtime_math.c)
-converts both operands in order, stops if either conversion throws, and
-passes the resulting numbers to the system `atan2()`. Keep the realm's
-existing built-in function and have its dispatch call the private
-TypeScript wrapper after the constructor check and before the first
-conversion. The wrapper implements the public behavior. It performs the
-conversions in order and calls the generated adapter once on success.
-
-Pass `undefined` for missing operands and preserve the liveness of the
-unconverted operand across user code and collection during the first
-conversion. Verify that the compiled profile can express `ToNumber`
-with the required behavior on objects, BigInt, and symbols. Use the
-registered FFI binding to reach the system function independently of the
-public `Math` object. Link only the selected implementation into each
-executable.
-
-
 Work plan
 ---------
+
+The
+[runtime inventory](./docs/evidence/runtime-migration-inventory/inventory.json)
+records shipped TypeScript as Type 1, candidates that can use today's private
+compiler and FFI as Type 2, and candidates that need additional capabilities as
+Type 3. Type 4 is the native responsibility in the current architecture. The
+[follow-up audit](./docs/evidence/runtime-migration-inventory/TYPE4-REVIEW.md)
+identified 89 Type 4 function definitions whose bodies are conditional Type 3
+candidates. Five further definitions may yield a TypeScript portion with
+extended FFI while retaining their native responsibility. The recorded lines
+measure existing source. Measure the net handwritten C change after adding
+required bridges. The
+[original pilot protocol](#original-pilot-validation-protocol) records the
+private build path checks in its step 2.
+
+### Migrate Type 2 with the current interfaces
+
+Refresh the Type 2 inventory at the start of the stage. Group scalar helpers
+and other small entries by semantic unit and exercise their real callers.
+Number predicates, scalar calendar arithmetic, and numeric or character
+helpers give the stage initial candidates. Keep the current private compiler,
+intrinsics, and FFI contract as the admission boundary. A candidate that needs
+a new ABI, intrinsic, or lowering feature belongs in Type 3. A working small
+helper must also qualify through its caller before it can replace native code.
+
+Close this stage with an adoption or a deferral for every unit in the
+refreshed Type 2 inventory.
+Record the failed criterion and the condition for reopening each deferral.
+Use a current-FFI built-in to seek qualification through its generated
+adapter. The [FFI preview gate](./PLAN-FFI.md#pilot-and-rollout) requires one
+such qualification. If every candidate is deferred, internal FFI work can
+continue while both previews remain pending. The historical `Math.atan2()`
+stack result remains a deferral. Its next attempt requires evidence at the
+matched conversion edges, including a sibling callback.
+
+### Complete the expanded FFI plan
+
+After the Type 2 stage closes, complete
+[FFI rollout steps 4–8](./PLAN-FFI.md#pilot-and-rollout) and verify the
+evidence for the full rollout. This includes the existing
+binding and provider probes, all eight
+[trusted runtime extensions](./PLAN-FFI.md#trusted-runtime-extensions), the
+root-project and installed-package previews, and format stabilization.
+Use private fixtures or probe consumers to exercise Type 3 prerequisites
+during this stage. Record completion against the FFI rollout criteria
+before beginning production Type 3 migrations. The preview gate still
+requires the current-FFI built-in qualification.
+
+### Migrate Type 3 in dependency order
+
+Refresh the Type 3 inventory after the FFI stage closes. Include the
+whole-function candidates from the follow-up audit and account separately
+for policy that can be extracted from mixed native functions. For each
+unit, confirm that its required FFI contracts have execution evidence and
+that its separate compiler or runtime prerequisites exist. Track native
+storage, GC, platform synchronization, and dispatcher responsibilities in
+the unit's design and measurements.
+
+Begin with units whose complete dependency set is available. For example,
+qualify decimal conversion and Unicode table consumers against the
+string, formatting, and table contracts, then qualify a RegExp validator
+or executor against the work-arena and frame contracts. BigInt limb
+algorithms require a protected limb lease and exact lowering without
+recursive calls to the operation under migration. Class initialization
+requires rooted value records and trusted compiler entry and call support.
+Choose the order within this stage from the verified dependencies. Keep a
+record of adoption or deferral for each unit and update the inventory as
+qualification changes.
+
+### Qualify and land each unit
+
+Freeze the C baseline, input shapes, measured call costs, build costs, and
+size limits before running comparisons. Use the same target, toolchain, and
+build configuration for both implementations. Measure cold builds and warm
+archive reuse separately. Compare public behavior, including exception
+identity and realm, coercion order, reentry, and forced collection where they
+apply. Show that execution reached the TypeScript code and any generated
+adapter. Check active frames and physical stack at corresponding callback
+edges and terminal peaks when a boundary changes. Count handwritten code
+including adapters, native helpers, and dispatch. Keep generated C and the
+original source footprint separate from the measured reduction.
+
+Run the applicable evidence lanes in `checked` and `optimized` builds. Verify
+with the Node.js and Deno compiler hosts, native execution on
+`linux-x86_64-gnu` and `macos-aarch64`, and compile, cross-link, and artifact
+inspection on `linux-aarch64-musl`. Keep execution and cross-link evidence
+separate. Exercise archive identity, stale preparation rejection, cold and
+warm reuse, and standalone linking of `--emit-c` output when the boundary
+changes. Run the repository check, test, and extended property gates for
+runtime changes as required by the contribution rules.
+
+Adopt each candidate after it meets the recorded compatibility, build,
+resource, and handwritten C criteria. Test the revert against a rebuilt
+C archive. Switch the default and remove the temporary selector and replaced
+native path in the adoption commit. Update the component, evidence, and
+distribution inventories with the change and apply the ABI version policy
+when the ABI changes. Record the blocking condition for a deferred candidate
+and retain its C implementation.
+
+
+The Math pilot
+--------------
+
+The [FFI pilot](./PLAN-FFI.md#pilot-and-rollout) used `Math.atan2()` as its
+first built-in candidate. Its
+[C implementation](./packages/runtime-c/native/runtime_math.c) converts both
+operands in order, stops if either conversion throws, and passes the resulting
+numbers to the system `atan2()`. The pilot design kept the realm's existing
+builtin and dispatched to a private wrapper after the constructor check.
+The wrapper converted both arguments in order and called the generated
+adapter once on success.
+
+The protocol supplied `undefined` for missing operands and required the
+unconverted operand to stay live during user code and collection in the
+first conversion. It checked `ToNumber` behavior on objects, BigInt, and
+symbols. The binding reached the system function independently of the
+public `Math` object, and each comparison executable linked one selection.
+
+### Original pilot validation protocol
+
+The original pilot used the following sequence. Its archive checks are in
+step 2. The [current work plan](#work-plan) governs further migrations.
 
 1.  Record the C baseline while the internal FFI pilot is underway. Use the
     [Math evidence record](./docs/language-profile-m5/families/math-namespace.yaml)
@@ -201,7 +303,7 @@ Work plan
     For either conversion failure, assert that the original thrown value
     reaches the caller with zero calls to the adapter. Test runtime-generated
     errors by their observable contract, including the realm of the error.
-    Run the Math evidence lanes in checked and optimized builds and the
+    Run the Math evidence lanes in `checked` and `optimized` builds and the
     available sanitizer lane. Run the repository check, test, and extended
     property gates before submitting the native change.
 
@@ -259,9 +361,9 @@ each candidate, record the behavior that can move, the native operations
 it still needs, and any missing profile or runtime support. The
 [URI handling functions evidence record](./docs/language-profile-m5/families/uri-handling-functions.yaml)
 is a starting point for evaluating whether coercion, escaping, and errors can
-move with the current string primitives. A unit that uses existing runtime
-interfaces can proceed independently of new FFI features. Record a required
-generated binding under [*PLAN-FFI.md*](./PLAN-FFI.md).
+move with the current string primitives. Use the stage order in the
+[work plan](#work-plan) and record each unit's required generated bindings
+under [*PLAN-FFI.md*](./PLAN-FFI.md).
 
 Compare each replacement at its original public entry points using the
 unit's evidence record. Keep native execution evidence separate from
@@ -272,31 +374,30 @@ helpers, and meets the limits set for that unit. Retain the C implementation
 when a prerequisite is missing and record what would make the next attempt
 possible.
 
-The URI family's first unit is Encode, reached through `encodeURI()` and
+The first shipped URI migration covers Encode, reached through `encodeURI()` and
 `encodeURIComponent()`. Its
 [baseline record](./docs/evidence/uri-encode-c-baseline/README.md) fixes
 twenty handwritten boundary operations and the comparison limits. A
 private-entry probe compiled the operand conversion, but the body read code
-units through the replaceable `String.prototype.charCodeAt` and could not throw
-the called function's realm `URIError`. Each concatenation copies the
+units through the replaceable `String.prototype.charCodeAt()` and could not
+throw the called function's realm `URIError`. Each concatenation copies the
 accumulated output, so total copying grows with the square of the output
 length. A balanced variant merges fixed chunks in levels and produces the
 expected output. On the 3,584-unit input, its modeled allocation before
 interning savings is 15.4 times the C builder's units. Ordinary runs retain the
-allocated units until the context is destroyed. The next unit is a trusted
-string-construction primitive for private code, designed together with an
-unobservable code-unit read. The generated wrapper charged 1,268 frame slots
-before conversion, while both C functions succeed at the 65,536-slot ceiling.
-Retain the C implementation until the prerequisites in the baseline record
-exist.
+allocated units until the context is destroyed. That attempt identified two
+prerequisites for a scanner, bounded string construction and an unobservable
+code-unit read. The private-entry wrapper charged 1,268 frame slots before
+conversion, while both C functions succeeded at the 65,536-slot ceiling.
 
 A registered scan candidate moved source operations into generated C inside
 the URI dispatcher. The checked GCC sanitizer build used 240 more bytes of
-stack at a compiled conversion callback. A later shared-span build passed
-that callback and used 80 more bytes in seven paired dispatches. The staged
-triplet successor reduced stack-pointer movement in all measured Linux
+stack at a compiled conversion callback. A later build shared the temporary
+escape span across branches. It passed that callback and used 80 more bytes
+in seven paired dispatches. The shipped scan stages escaped triplets before
+appending them. It reduced stack-pointer movement in all measured Linux
 dispatches in both configurations. Its focused native macOS comparison
-passed with Node.js and Deno in checked and optimized builds. The paired
+passed with Node.js and Deno in `checked` and `optimized` builds. The paired
 Linux comparison passed the frozen call, build, and executable size limits.
 The default runtime stages the generated scan header as a regular asset.
 `runtime:uri-scan:update` regenerates it from the TypeScript scan during

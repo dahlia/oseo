@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "features": {
+    "ffi-wide-scalars": {
+      "scope": "ffi-plan",
+      "references": ["PLAN-FFI.md#types-for-the-runtime-probes"],
+      "contract": [
+        "Verify target widths and signedness. Carry exact 64-bit values as",
+        "bigint, or enforce the declared safe Number range for sizes and",
+        "offsets."
+      ]
+    },
+    "ffi-view-borrow": {
+      "scope": "ffi-plan",
+      "references": ["PLAN-FFI.md#types-for-the-runtime-probes"],
+      "contract": [
+        "Borrow a checked ArrayBuffer or Uint8Array byte range at the view",
+        "offset, with an explicit access mode and capacity. Validate",
+        "detachment, bounds, and returned length. Retain no borrow past a",
+        "synchronous call."
+      ]
+    },
+    "ffi-out-results": {
+      "scope": "ffi-plan",
+      "references": ["PLAN-FFI.md#types-for-the-runtime-probes"],
+      "contract": [
+        "Keep scalar or handle out-slots native. Check native status before",
+        "reading outputs and return a typed result without exposing an",
+        "uninitialized slot or an address."
+      ]
+    },
+    "ffi-owned-handles": {
+      "scope": "ffi-plan",
+      "references": ["PLAN-FFI.md#opaque-handles"],
+      "contract": [
+        "Use provider-checked opaque handles with ownership and closed-",
+        "state checks, a designated destructor, and no pointer exposure in",
+        "compiled TypeScript."
+      ]
+    },
+    "ffi-completion": {
+      "scope": "ffi-plan",
+      "references": ["PLAN-FFI.md#asynchronous-binding-sketch"],
+      "contract": [
+        "Publish an owned operation token, deliver one terminal completion",
+        "on the owning agent, and preserve cancellation, error, buffer",
+        "lifetime, and cleanup rules."
+      ]
+    },
+    "ffi-utf16-view": {
+      "scope": "ffi-plan-option",
+      "references": ["PLAN-FFI.md#types-for-the-runtime-probes"],
+      "contract": [
+        "Read private String UTF-16 code units without observable property",
+        "access. Bound the view and define its GC lifetime. The plan",
+        "permits a trusted compiler intrinsic in place of an FFI",
+        "descriptor."
+      ]
+    },
+    "vm-builtin-entry": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Enter a trusted compiled intrinsic at its public call boundary",
+        "while preserving realm, callable identity, receiver, new.target,",
+        "and constructor rules."
+      ]
+    },
+    "vm-frame-budget": {
+      "scope": "compiler-runtime",
+      "references": ["PLAN-RUNTIME-MIGRATION.md#work-plan"],
+      "contract": [
+        "Lower a private call without consuming extra active-frame slots or",
+        "physical native stack at matched reentry edges. Keep intermediate",
+        "stack peaks and roots bounded."
+      ]
+    },
+    "vm-internal-call": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Perform trusted call, construct, and ToPrimitive operations",
+        "without consulting replaceable helpers. Preserve ordering, realm,",
+        "abrupt completion, reentry, and roots."
+      ]
+    },
+    "vm-realm-errors": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Create a specified intrinsic error or diagnostic in the correct",
+        "realm and propagate a previously thrown value by identity."
+      ]
+    },
+    "vm-object-ops": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Expose private object internal methods and descriptor operations",
+        "without mutable JS built-in lookups. Preserve Proxy effects,",
+        "receiver, order, and invariants."
+      ]
+    },
+    "vm-internal-slots": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Read and update branded internal slots through typed, GC-aware",
+        "operations. Do not expose object addresses or allow writes that",
+        "bypass validation and tracing."
+      ]
+    },
+    "vm-argument-view": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#memory-management"],
+      "contract": [
+        "Read bounded arguments with stable liveness across reentry.",
+        "Preserve absent versus explicit undefined where observable and do",
+        "not expose a raw C argument pointer."
+      ]
+    },
+    "vm-string-builder": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#value-representation"],
+      "contract": [
+        "Provide a bounded, non-observable UTF-16 writer and String",
+        "materialization, with checked growth, prompt abort and cleanup,",
+        "and preserved allocation errors."
+      ]
+    },
+    "vm-string-ops": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#value-representation"],
+      "contract": [
+        "Provide intrinsic string length, read, equality, slicing and",
+        "comparison semantics without user lookups or access to a movable",
+        "raw heap pointer."
+      ]
+    },
+    "vm-byte-storage": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#value-representation"],
+      "contract": [
+        "Provide typed, validated backing-store operations with endianness,",
+        "resize, detach and error behavior. Retain actual bytes and",
+        "indivisible shared access in native code."
+      ]
+    },
+    "vm-collection-storage": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#memory-management"],
+      "contract": [
+        "Expose opaque, traced collection records and ordered iteration or",
+        "mutation with stable tombstone/cursor behavior and no references",
+        "to raw table storage."
+      ]
+    },
+    "vm-bigint-limbs": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#value-representation"],
+      "contract": [
+        "Provide exact protected BigInt inspection and bounded",
+        "transformations without deriving the implementation from the",
+        "public operation that is being replaced."
+      ]
+    },
+    "vm-iterators": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Provide opaque iterator records, trusted lookup and call, and",
+        "explicit next/close/delegation completion with stable roots and",
+        "effect order."
+      ]
+    },
+    "vm-promise-jobs": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Provide trusted Promise capabilities and reaction scheduling in",
+        "the owning realm, preserving job order, single settlement and",
+        "allocation failure handling."
+      ]
+    },
+    "vm-native-program": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Lookup and use an opaque validated native program or compiler",
+        "descriptor. Keep program pointers, target layout and native",
+        "execution in the bridge."
+      ]
+    },
+    "vm-numeric-primitives": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#value-representation"],
+      "contract": [
+        "Provide primitive numeric coercion and representation operations",
+        "with exact IEEE-754, NaN, signed-zero and integer semantics",
+        "without public built-in lookup."
+      ]
+    },
+    "vm-realm-install": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Install trusted realm-owned built-ins and descriptors in bootstrap",
+        "order with stable identity, without widening the public private-",
+        "module access rules."
+      ]
+    },
+    "vm-completion": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Carry normal, thrown, suspended and fatal completion across",
+        "trusted generated/native entries while preserving order and",
+        "diagnostic identity."
+      ]
+    },
+    "vm-weak-operations": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#memory-management"],
+      "contract": [
+        "Expose opaque weak-cell, ephemeron and finalization operations.",
+        "Keep tracing, fixpoint, weak clearing and native queue ownership",
+        "in the collector."
+      ]
+    },
+    "vm-continuation": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#memory-management"],
+      "contract": [
+        "Use protected generator and async resume handles and traced state.",
+        "Keep raw continuation storage, generated resume entry and root",
+        "accounting native."
+      ]
+    },
+    "vm-value-materialization": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#value-representation"],
+      "contract": [
+        "Materialize trusted JS values and runtime objects without direct",
+        "tagged word construction or replaceable constructors. Preserve",
+        "class, allocation and realm."
+      ]
+    },
+    "vm-property-keys": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Use trusted property-key construction, identity and enumeration",
+        "with JS ordering and observable conversion. Preserve Symbol",
+        "identity and array-index rules."
+      ]
+    },
+    "vm-module-cells": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Use typed module records, liveness-aware binding cells and native",
+        "evaluator lookup without giving compiled code arbitrary access to",
+        "VM graph pointers."
+      ]
+    },
+    "vm-compiler-helper-entry": {
+      "scope": "compiler-runtime",
+      "references": ["DESIGN.md#runtime-and-object-model"],
+      "contract": [
+        "Lower generated syntax operations to private compiled helpers with",
+        "stable calling and multi-result conventions, including entry",
+        "arguments, for-in, rest/spread, and coercibility checks."
+      ]
+    }
+  }
+}

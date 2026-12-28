@@ -13,7 +13,7 @@ It emits a direct call for an ordinary identifier callee and rejects other
 uses of the binding. The [private runtime archive](./PLAN-RUNTIME-MIGRATION.md)
 holds both the entry module and its adapters.
 
-With Zig 0.17.1 targeting arm64 macOS, the adapter's archive member
+With Zig 0.17.1 targeting `macos-aarch64`, the adapter's archive member
 references `_memcmp` in both Oseo build configurations. In a `checked`
 executable, `_memcmp` resolves to Zig's compiler-rt implementation and
 shares its address in `__TEXT,__text` with `_compiler_rt.memcmp`. An
@@ -38,6 +38,16 @@ resource lifetimes for TLS and native I/O. Package bindings depend on the
 installed package track in [*PLAN-PKG.md*](./PLAN-PKG.md) and on approval tied
 to resolved package instances.
 
+The [runtime migration work plan](./PLAN-RUNTIME-MIGRATION.md#work-plan)
+places the remaining FFI work after the migrations that use today's
+interfaces. All completion criteria in [Pilot and rollout](#pilot-and-rollout)
+apply before the runtime moves on to candidates that need new capabilities.
+The
+[runtime inventory](./docs/evidence/runtime-migration-inventory/inventory.json)
+and
+[native boundary reassessment](./docs/evidence/runtime-migration-inventory/TYPE4-REVIEW.md)
+identify the consumers for the extensions below.
+
 
 Declarations and closed builds
 ------------------------------
@@ -50,7 +60,7 @@ graph resolves each binding to a canonical identity. The C backend emits
 its adapter, and the selected toolchain compiles and links it ahead of time.
 The executable includes the Oseo runtime and adapters.
 
-The following syntax is proposed for the pilot:
+The private parser accepts the following version 1 syntax:
 
 ~~~~ ts
 // @oseo-ffi-version 1
@@ -234,17 +244,19 @@ Keep each output slot's address inside the generated adapter.
 
 Consider `_Bool` and `float` when a probe needs them. They would map to
 `boolean` and `number`, respectively, with target-specific ABI checks
-and rounding for `float`. C strings need a separate encoding, terminator,
-and ownership contract. Keep platform-specific strings, aggregate layouts,
-and callback types in native bridges. Define and test
-layout and calling convention before admitting compound types by value.
+and rounding for `float`. The
+[trusted runtime extensions](#trusted-runtime-extensions) define the bounded C
+strings, typed native storage, and reverse adapters required by the surveyed
+runtime. Keep platform-specific layouts and foreign callback types in native
+bridges. Define and test layout and calling convention before admitting
+compound types by value.
 
-A compiled URI Encode needs to read a String's UTF-16 code units without a
-property lookup that user code can replace, as its
-[baseline record](./docs/evidence/uri-encode-c-baseline/README.md#code-unit-reads)
-shows. The pilot has no descriptor that reads a String. A read-only UTF-16
-descriptor or a compiler intrinsic could provide that access. Either needs
-rules for how long the read stays valid and how it interacts with collection.
+The shipped URI Encode scan reads UTF-16 through a dedicated compiler
+intrinsic. Provide a reusable read-only UTF-16 descriptor or intrinsic for
+the extended probes. Keep code-unit access independent of replaceable
+properties, as required by the
+[URI baseline](./docs/evidence/uri-encode-c-baseline/README.md#code-unit-reads).
+Specify its validity at safepoints before exposing it to consumers.
 
 [windows-data-types]: https://learn.microsoft.com/en-us/windows/win32/winprog/windows-data-types
 [windows-iocp]: https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getqueuedcompletionstatus
@@ -472,6 +484,100 @@ read unaffected. Apply the scheduler and fallback rules in
 [abort-algorithms]: https://dom.spec.whatwg.org/#abortsignal-abort-algorithms
 
 
+Trusted runtime extensions
+--------------------------
+
+The
+[extension inventory](./docs/evidence/runtime-migration-inventory/ffi-extensions.json)
+records eight capabilities beyond the scalar, buffer, handle, and completion
+work above. Give each capability a declaration or private compiler operation, a
+generated boundary, and a focused native probe. Keep the extensions in the
+trusted runtime registry. Apply the same authentication to reverse entries and
+native table registrations as to imports of private bindings.
+
+### Native working storage and tables
+
+ -  Implement a bounded scratch lease for a single synchronous operation
+    (`ffi-scratch-buffer`). The native owner checks element width, capacity,
+    alignment, and initialized ranges. The compiled body receives typed indexed
+    access and may pass an admitted range to a generated adapter. Check a
+    reported output length against the written range before consuming it.
+    Reject overlapping use of an exclusive lease and release the lease on
+    every outcome.
+ -  Provide a scoped work arena and an immutable artifact builder
+    (`ffi-work-arena`). Support bounded growth and checked access to typed
+    arrays and records used for instructions, captures, registers, and
+    backtracking state. Charge the same deterministic native allocation-attempt
+    budget as the C control. Publish a complete program through a typed handle,
+    or release its storage on failure. The native bridge owns the layout,
+    publication, and release. Verify each failure point and preserve the
+    instruction, step, register, and backtracking limits.
+ -  Lend read-only BigInt magnitude limbs through a rooted lease
+    (`ffi-bigint-limb-view`). Give the consumer a separate writable native
+    scratch lease and validate the result before native normalization and
+    publication. Qualify at least one exact limb operation without using the
+    BigInt operator it replaces. Use bounded scalar arithmetic or a compiler
+    primitive for intermediate products, carries, and division.
+ -  Register read-only static tables through checked typed views
+    (`ffi-static-table-view`). Verify field widths, offsets, alignment, and
+    layout at build time. Check the index before reading and return scalars
+    with the correct target representation. Use a Unicode lookup probe to
+    show that the native and TypeScript consumers can share a single table
+    without copying it into the managed heap.
+
+Test empty, maximum, and invalid ranges, uninitialized reads, stale leases,
+overflow, failed publication, and cleanup. Native storage managed through
+these capabilities carries scalars or declared native records. Managed values
+use the separate rooted protocol below.
+
+### C strings and fixed formats
+
+ -  Provide a bounded C string span (`ffi-cstring-span`). Verify an in-range
+    NUL terminator or write one into reserved capacity. Declare the input
+    encoding and keep a returned end pointer inside the adapter, where it
+    becomes a checked offset into the input. Test missing terminators, empty
+    spans, out-of-range results, and the locale used by decimal conversion.
+ -  Generate calls to approved formatters with a build-time format string
+    (`ffi-constant-format`). Verify the declared argument types after C
+    default promotions and the bounds on precision and destination capacity.
+    Restrict the admitted conversions to those exercised by the probe.
+    Treat negative results and truncation separately. Expose only the
+    verified written prefix. Test that format and argument mismatches fail
+    before probing the provider. Compare decimal round trips, signed zero,
+    and rounding at the limits on each admitted provider.
+
+### Reverse entries and managed values
+
+ -  Generate a reverse adapter for a fixed, registered native call site
+    (`ffi-entry-hook`). Extend the existing native-to-private entry path
+    with declared native leases, result contracts, and the owning-agent
+    execution check. A hook runs synchronously on that agent's mutator
+    thread. Native code keeps collection phases and foreign thread callbacks
+    outside this path. For calls with safepoints, keep managed inputs rooted
+    and reacquire any interior address after the call. Direct interior
+    spans belong to verified regions without collection or reentry.
+ -  Exchange bounded records of rooted values (`ffi-rooted-value-records`).
+    Expose declared keys, values, and callable handles through typed access.
+    Bind them to their owner, realm, agent, and scope. Keep the native layout
+    and root frames in the runtime and preserve value identity, including
+    thrown values, across reentry. Reject use outside the scope or from a
+    different owner before reading the record. A probe can exercise class
+    initialization order through a helper with native field insertion.
+
+Verify reverse entries at the active frame and call-depth limits, at matched
+conversion callbacks, and under forced collection during reentry. Include
+unwind, failed root preparation, and borrowed-value invalidation. Preserve the
+available physical stack at shared dispatcher edges and bound terminal stack
+peaks. Assess bootstrap ordering, primitive lowering, and realm operations as
+compiler or runtime work with their own checks. The generated FFI boundary
+depends on those checks wherever it uses those operations.
+
+Include capability registrations, descriptor layouts, generated adapters,
+and their native inputs in the runtime archive key and prepared-runtime
+checks. Change a registered target or layout in a fixture and verify that
+the earlier preparation is rejected before linking.
+
+
 Runtime boundary probes
 -----------------------
 
@@ -525,10 +631,10 @@ and failure paths that leave output slots uninitialized.
     schedule JavaScript-visible results on the Oseo scheduler. These probes
     follow the target checkpoints in [*PLAN-WINDOWS.md*](./PLAN-WINDOWS.md).
 
-Use the probes to choose the next additions to the binding contract. A
-synchronous crypto operation can drive owned handles, bounded writable
-buffers, and structured results from output parameters. A completion-driven
-I/O operation needs an explicit request lifetime and scheduler handoff.
+Use the probes to qualify the binding contract. A synchronous crypto
+operation exercises owned handles, bounded writable buffers, and structured
+results from output parameters. Completion-driven I/O exercises request
+lifetime and scheduler handoff.
 Keep platform layouts, inline helpers, and foreign callback glue in native
 bridges until a concrete use case warrants moving them. Generalizing a
 signature to accept a pointer does not establish any of these lifetimes.
@@ -553,33 +659,52 @@ Pilot and rollout
 -----------------
 
 1.  Record the target toolchains, runtime archive inputs, required host
-    test lanes, and a baseline for the proposed built-in. List the
+    test lanes, and a baseline for each Type 2 candidate. List the
     handwritten C operations at its existing call boundary and set
     comparison limits for call cost, build time, and binary size before
     measuring.
-2.  Implement and test the declaration parser, graph registration, and
-    adapter generation. Use `memcmp()` and a synthetic external function
-    with an observable call count to cover buffer bounds, error precedence,
-    zero-length calls, and signature mismatches. Rejected calls must leave
-    the count unchanged. Use the same header-loading path to verify that a
-    declaration such as `int probe();` is rejected even when C11 considers it
-    compatible with the expected pointer type. Exercise rooting under forced
-    collection and the relevant sanitizer configurations.
-3.  Evaluate `Math.atan2()` as the first built-in candidate. The existing C path
-    converts two arguments to numbers in order and calls the system
-    `atan2()`. A TypeScript wrapper can perform the conversions, with the
-    generated adapter calling C. Check conversion order, exceptions,
-    missing arguments, special numeric values, and function identity and
-    properties against the current implementation on each native execution
-    target. Repeat the conformance checks listed in the
-    [`Math` evidence record][math-evidence]. Adopt the candidate
-    only if at least half of the baseline boundary operations move out of
-    handwritten C, the generator takes over at least one of them, and the
-    number of handwritten C operations falls after counting new helpers.
-    The existing conformance and build compatibility checks and the step 1
-    comparison limits must also pass.
-    If no candidate qualifies, stop before opening the preview.
-4.  Open an opt-in preview for bindings owned by the root project. Admit
+2.  The private pilot implemented the version 1 declaration parser, graph
+    registration, and adapter generation. Keep the `memcmp()` and synthetic
+    external function tests for buffer bounds, error precedence, zero-length
+    calls, and signature mismatches. Rejected calls must leave the provider
+    call count unchanged. Keep the test that rejects `int probe();` through
+    the same header-loading path even when C11 considers it compatible with
+    the expected pointer type. Exercise rooting under forced collection and
+    the relevant sanitizer configurations.
+3.  The pilot evaluated `Math.atan2()` and
+    [retained its C implementation][atan2-decision]. Apply the pilot's
+    adoption checks to current-FFI candidates in the
+    [first runtime stage][migration-work-plan]. Check ordered conversion,
+    thrown values, missing arguments, special numeric values, and function
+    identity and properties where they apply. Repeat the
+    [Math evidence lanes][math-evidence] for Math candidates. Require at
+    least half of the baseline boundary operations to move out of
+    handwritten C, including one or more taken over by the generator.
+    Count new helpers in the total handwritten work and require a decrease.
+    Apply the conformance, build compatibility, and cost criteria from
+    step 1. A qualifying built-in must exercise a generated adapter before
+    either preview opens. If every candidate is deferred, the internal
+    rollout can continue while both previews remain pending.
+4.  Complete the synchronous binding and [asynchronous completion
+    contracts](#asynchronous-binding-sketch). Implement the reusable UTF-16
+    read, scalar and width checks, access-mode and range checks, structured
+    outputs, resource ownership, and terminal completion rules. Run the
+    [digest](#web-crypto-digest) and [positioned-read](#positioned-file-read)
+    probes with a real provider on supported execution hosts. Record native
+    platform probe results and any provider or target admission decisions
+    under the owning platform plans. This step supplies the cryptography and
+    completion-driven I/O evidence required for stabilization.
+5.  Implement all eight [trusted runtime
+    extensions](#trusted-runtime-extensions). Use a decimal conversion probe
+    for the fixed format, C string span, scratch lease, and reverse entry.
+    Exercise the work arena and program output in a bounded RegExp probe,
+    BigInt limb reads and writes to separate scratch storage in an arithmetic
+    probe, static tables in a Unicode lookup, and rooted values in a
+    reentrant native-to-TypeScript call. Test the actual generated adapters
+    through the composed runtime. These probes can use private fixtures
+    before any Type 3 implementation becomes the default.
+6.  Publish the supported build and runtime combinations and deployment
+    requirements before opening the opt-in root-project preview. Admit
     target system providers and verified static archives on combinations
     with reproducible build inputs and verified symbol provenance.
     Record the SDK or sysroot, headers, link inputs, and deployment
@@ -587,8 +712,10 @@ Pilot and rollout
     missing or unapproved inputs before running C tools. Compile and link
     from the same verified snapshot. Check archives for symbols that can
     collide with the runtime or the target's system libraries.
-5.  Extend the preview to installed packages once entry points and locked
-    package identities are available. A package can declare a binding.
+7.  Extend the preview to installed packages once
+    [*PLAN-PKG.md*](./PLAN-PKG.md) provides entry points and locked package
+    identities. Publish any additional combinations or deployment
+    requirements before opening this preview. A package can declare a binding.
     The root project approves the resolved instance, binding, target,
     provider, link kind, and native inputs. Changes to package content,
     provider, or link kind require renewed approval. An SDK update can
@@ -597,13 +724,17 @@ Pilot and rollout
     imports grant no native access. Apply approval checks to transitive value
     imports and re-exports. Reject dynamic paths to user bindings during the
     preview, including paths through a wrapper.
-6.  Stabilize the declaration and registration formats after verifying the
-    digest and positioned-read sketches through the runtime probes and
-    proving compatibility, packaging, and recovery. Test
-    packaged bindings in a fresh consumer project and verify that approving one
-    version of a package grants no approval to a different installed instance.
-    Before opening either preview, publish the supported build and runtime
-    combinations and their deployment requirements.
+8.  Stabilize the declaration and registration formats after both previews,
+    the runtime probes, and the trusted extensions pass. Prove compatibility,
+    packaging, and recovery. Test packaged bindings in a fresh consumer
+    project and verify that approving one version of a package grants no
+    approval to a different installed instance.
+
+The remaining rollout starts after the first runtime stage closes.
+Stabilization closes the FFI stage when the probes, trusted extensions, and
+both previews have evidence. Record that result in the
+[runtime migration work plan][migration-work-plan] before starting Type 3
+migrations.
 
 Record compile and link evidence separately from native execution.
 The pilot requires native execution on `linux-x86_64-gnu` and
@@ -615,4 +746,6 @@ follow the admission rules in
 [ADR 0014](./docs/adr/0014-native-target-support.md).
 [*PLAN-WINDOWS.md*](./PLAN-WINDOWS.md) defines the Windows-specific checks.
 
+[atan2-decision]: ./docs/evidence/atan2-ts-candidate/README.md
+[migration-work-plan]: ./PLAN-RUNTIME-MIGRATION.md#work-plan
 [math-evidence]: ./docs/language-profile-m5/families/math-namespace.yaml

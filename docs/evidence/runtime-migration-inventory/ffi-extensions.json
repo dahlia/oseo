@@ -1,0 +1,256 @@
+{
+  "schema_version": 1,
+  "features": {
+    "ffi-bigint-limb-view": {
+      "contract": [
+        "Provide a read-only, rooted, bounds-checked lease of a",
+        "BigInt's magnitude limbs and a separate writable native",
+        "scratch lease for intermediate limbs. No OseoValue,",
+        "address, or mutable published BigInt storage is exposed."
+      ],
+      "retained_native": [
+        "GC roots for the source, checked representation, limb",
+        "allocation, BigInt resource limits and publication of",
+        "normalized data remain native."
+      ],
+      "beyond_plan": [
+        "The proposed wide-scalar ABI boxes full-width values as",
+        "bigint and the proposed byte borrow starts from",
+        "ArrayBuffer or Uint8Array. Neither lends protected BigInt",
+        "limbs to a primitive kernel without invoking the operation",
+        "under implementation."
+      ],
+      "risks": [
+        "The compiled kernel needs nonrecursive exact carry and",
+        "multiply, for example unboxed full-width operations or",
+        "bounded smaller limb arithmetic. Preserve deterministic",
+        "allocation behavior, abort cleanup, and native",
+        "implementation limits."
+      ]
+    },
+    "ffi-constant-format": {
+      "contract": [
+        "Call a variadic formatter (snprintf) whose format literal",
+        "is fixed in the declaration, such as \"%.*g\", \"%.*e\", \"%s\"",
+        "or \"e%+d\". Argument types after promotion are declared,",
+        "for example an int precision range-checked to 0..17 and a",
+        "double. Output goes into a bounded writable span. The int",
+        "result is checked for a negative value and for truncation",
+        "(a count at or above capacity), and only the written",
+        "prefix is exposed."
+      ],
+      "retained_native": [
+        "The libc formatter, the _Generic-checked variadic",
+        "prototype and the NUL termination."
+      ],
+      "beyond_plan": [
+        "PLAN admits only prototyped, non-variadic functions with",
+        "int, double, size_t or bytes descriptors and no C string",
+        "output. No descriptor can carry a format."
+      ],
+      "risks": [
+        "A format must never come from data. The precision bound",
+        "must be enforced. snprintf must be correctly rounded and",
+        "use '.' as the decimal point on glibc, libSystem and",
+        "static musl, which needs per-target evidence. Up to 17",
+        "snprintf and strtod round trips per value need a",
+        "performance gate against C."
+      ]
+    },
+    "ffi-cstring-span": {
+      "contract": [
+        "Pass a bounded byte span, either a scratch lease or a",
+        "Uint8Array range, as const char *. The adapter verifies,",
+        "or writes into reserved capacity, a NUL terminator inside",
+        "the bound. A char ** end-pointer output parameter is",
+        "converted into a checked offset in [0, length], and an end",
+        "pointer outside the span is a fatal adapter error. This",
+        "covers strtod and strtol in the C locale."
+      ],
+      "retained_native": [
+        "The libc call, the C-locale and round-to-nearest",
+        "assumptions, and the pointer-to-offset arithmetic."
+      ],
+      "beyond_plan": [
+        "PLAN defers C strings, which need 'a separate encoding,",
+        "terminator, and ownership contract'. Its output slots hold",
+        "scalars or handles only, not pointers into an argument",
+        "buffer."
+      ],
+      "risks": [
+        "The NUL must lie within the declared bound. The end offset",
+        "must be validated. errno and ERANGE behavior must match",
+        "the current code, which ignores errno. Embedded NUL units",
+        "must be rejected before the copy, as string_number does",
+        "today. Per-call overhead counts on generic ToNumber."
+      ]
+    },
+    "ffi-entry-hook": {
+      "contract": [
+        "A trusted built-in reverse adapter calls a registered",
+        "TypeScript body on the owning mutator thread with a typed",
+        "scratch lease and closed status/result. Access to managed",
+        "inputs is through rooted tokens when a safepoint is",
+        "possible. A direct interior span is valid only in a",
+        "verified non-reentrant, non-GC slice."
+      ],
+      "retained_native": [
+        "The call-site registration table, root frames around the",
+        "call, pointer re-derivation, status and length validation,",
+        "diagnostic mapping, all fast paths that must not pay the",
+        "hook cost, and the native caller itself (operators,",
+        "regexp_matcher_create, value_text)."
+      ],
+      "beyond_plan": [
+        "The existing private runtime entry already supports",
+        "native-to-generated calls. This extension adds an adapter",
+        "contract for native-owned leases, protected managed input,",
+        "and closed results across that direction. PLAN-FFI",
+        "describes TypeScript-to-native calls and defers callback",
+        "contracts."
+      ],
+      "risks": [
+        "It must never run during collection, weak processing,",
+        "finalization queue maintenance, stop-the-world phases or",
+        "on another agent's thread. Recursion must be bounded: a",
+        "StringToNumber hook must not reach string ToNumber again,",
+        "and a formatter hook must not reach value_text. The native",
+        "stack and active-frame budget at the reentry edge need",
+        "evidence, since the Math.atan2 candidate already failed",
+        "the checked-build stack criterion. Performance gates apply",
+        "to generic ToNumber, == and Number-to-String in",
+        "concatenation, with native fast paths kept."
+      ]
+    },
+    "ffi-rooted-value-records": {
+      "contract": [
+        "Accept and return bounded sealed records of rooted VM",
+        "values. A typed read yields handles for an individual key,",
+        "value or callable without exposing an OseoValue pointer.",
+        "Each handle is tied to the originating realm/agent and",
+        "remains rooted until the declared scope exits."
+      ],
+      "retained_native": [
+        "Raw class element arrays, tracing and root allocation,",
+        "native realm and private-name checks, and the",
+        "implementation of private field insertion stay in the",
+        "native runtime."
+      ],
+      "beyond_plan": [
+        "The planned opaque native-resource handle and scalar or",
+        "handle out-slot do not transport groups of VM values with",
+        "identity and liveness across a reentrant call or allow an",
+        "owner to snapshot protected VM records."
+      ],
+      "risks": [
+        "Preserve entry error ordering, root liveness under forced",
+        "collection, the two-pass method/field order, active realm",
+        "and original thrown completions. A bounded iteration must",
+        "avoid hidden extra native frames or result allocations at",
+        "the old limit."
+      ]
+    },
+    "ffi-scratch-buffer": {
+      "contract": [
+        "A per-agent, nonreentrant, native-owned scratch region",
+        "with typed elements (uint8, uint16, uint32 or size-sized).",
+        "It is leased to compiled TypeScript for one synchronous",
+        "operation, with a capacity computed and overflow-checked",
+        "from the inputs. TypeScript reads and writes it through",
+        "bounds-checked indexes only, and reads are limited to the",
+        "written prefix. The lease can be passed to a generated",
+        "adapter as a bounded writable span. When the region",
+        "carries output to native code, the declared output length",
+        "and byte class are checked before native code consumes it.",
+        "Allocation failure yields a fixed status that the native",
+        "side maps to the existing OSEO2001 text."
+      ],
+      "retained_native": [
+        "Allocation and growth, sizing arithmetic, lease state,",
+        "release on every terminal path, and output verification."
+      ],
+      "beyond_plan": [
+        "PLAN borrows only JavaScript-owned ArrayBuffer and",
+        "Uint8Array ranges for one call. It has no native-owned",
+        "working storage that TypeScript can index without",
+        "allocating a managed buffer, and no protocol for verified",
+        "output that a native consumer reads."
+      ],
+      "risks": [
+        "There is one lease at a time, and a nested request fails",
+        "closed. The address is never exposed and nothing persists",
+        "past the lease. The region cannot hold OseoValue words,",
+        "because it is not traced. Uninitialized bytes must not be",
+        "readable. Allocation-failure precedence must match the",
+        "current C. Gate on lease overhead in StringToNumber and",
+        "number formatting, which currently use stack or malloc",
+        "buffers."
+      ]
+    },
+    "ffi-static-table-view": {
+      "contract": [
+        "Expose a native static const table as a read-only typed",
+        "view to trusted TypeScript. The table is either a scalar",
+        "array or a record array whose field offsets and widths are",
+        "pinned by generated static assertions. Reads are by",
+        "bounds-checked index and return scalars, never pointers.",
+        "The view lives for the whole program, and the table is",
+        "never copied into the managed heap."
+      ],
+      "retained_native": [
+        "The generated tables themselves (runtime_unicode_tables.h)",
+        "and their layout assertions."
+      ],
+      "beyond_plan": [
+        "PLAN only borrows buffers that the TypeScript caller owns,",
+        "and it keeps aggregate layouts in native bridges. There is",
+        "no export of native read-only data to TypeScript."
+      ],
+      "risks": [
+        "Layout drift between generator and view must be caught by",
+        "static assertions. The view must stay in read-only data",
+        "with no write path. Per-code-point lookup cost in case",
+        "mapping and normalization loops needs a gate.",
+        "Compiler-emitted TypeScript constant data is an",
+        "alternative that makes this feature unnecessary."
+      ]
+    },
+    "ffi-work-arena": {
+      "contract": [
+        "Provides a scoped, non-GC, typed scratch arena and",
+        "immutable artifact builder backed by",
+        "`oseo_internal_allocate_work_bytes` /",
+        "`oseo_internal_reallocate_work_bytes`, supporting checked",
+        "typed arrays (`uint32_t`, `uint16_t`, `int64_t`,",
+        "instruction/repeat/capture records) that charge",
+        "`context->allocation_attempts` and respect",
+        "`context->fail_allocation_at` without triggering garbage",
+        "collection, plus atomic publication or deterministic",
+        "release of the resulting native `OseoRegExpProgram`",
+        "handle."
+      ],
+      "retained_native": [
+        "Retains the unmanaged work-area allocator, deterministic",
+        "allocation-failure injection accounting,",
+        "`OseoRegExpProgram` C struct layout consumed by",
+        "ahead-of-time literal descriptors, and `free()` on program",
+        "release or compilation abort."
+      ],
+      "beyond_plan": [
+        "`PLAN-FFI.md` covers borrows of JS",
+        "`ArrayBuffer`/`Uint8Array` views, scalar/handle output",
+        "slots, and opaque resource handles, but has no contract",
+        "for growable unmanaged scratch buffers or constructing",
+        "multi-array immutable C program descriptors under the",
+        "runtime's deterministic allocation-attempt budget."
+      ],
+      "risks": [
+        "Every growable buffer operation must preserve exact",
+        "`allocation_attempts` counts for fault-injection sweep",
+        "tests, enforce instruction/register/backtrack/trail",
+        "resource limits, and guarantee leak-free cleanup on every",
+        "failure path without touching the GC heap."
+      ]
+    }
+  }
+}
