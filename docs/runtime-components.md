@@ -63,6 +63,15 @@ assets takes the next ABI version when it merges.
 | Property seed blocks      | One 256-seed block per new property file, from `0x6000b200`                                                                          | F4-03                 |
 | Architecture decisions    | The next free ADR numbers for the completion model and the format freeze                                                             | F4-09, F8-01          |
 
+Each descriptor family owns the C it adds to the generated adapters:
+
+ -  *packages/backend-c/src/ffi/bytes.ts*: borrowed byte ranges of an
+    `ArrayBuffer` or a `Uint8Array` with an `in`, `out`, or `inout` access
+    mode. The template owns the storage checks, the view bound, and the
+    overlap check between ranges of one call. It compares buffer objects and
+    offsets, and it takes the data address in the provider call's argument
+    list, after the adapter's last check and safepoint.
+
 
 Component ownership after extraction
 ------------------------------------
