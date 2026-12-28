@@ -7,6 +7,7 @@ positional `--test-shard=INDEX/2` to four weighted shards, and macOS from
 four positional shards to six weighted ones. *tools/node-shard.ts* now
 assigns files on both hosts by the weights in *tools/node-shard-costs.ts*.
 The dedicated macOS Array job and the unsharded Windows job are unchanged.
+Linux later moved to five shards; see [*Fifth Linux shard*](#fifth-linux-shard).
 
 
 Problem
@@ -164,7 +165,7 @@ largest observed sum, with the fallback only for files never observed:
 | Host and total    | Weights                            | Largest sums                       |
 | ----------------- | ---------------------------------- | ---------------------------------- |
 | Linux, 3          | 44.5, 44.5, 44.4                   | 40.5, 40.2, 40.4                   |
-| Linux, 4 (chosen) | 35.2, 35.2, 35.1, 35.3             | 35.2, 33.0, 33.4, 33.0             |
+| Linux, 4 (then)   | 35.2, 35.2, 35.1, 35.3             | 35.2, 33.0, 33.4, 33.0             |
 | macOS, 5          | 35.5, 35.5, 35.6, 35.6, 35.4       | 32.1, 32.1, 32.1, 32.4, 33.0       |
 | macOS, 6 (chosen) | 29.7, 29.6, 29.7, 29.7, 29.6, 29.7 | 28.0, 27.4, 27.3, 26.9, 27.7, 27.4 |
 
@@ -245,6 +246,43 @@ Capacity remains a concern. The train C pieces add 2,317 weighted seconds
 to the three hosted macOS lanes that carry Node shards, which would put the
 run maximum near 60 minutes whatever the Node total is. That needs a
 separate decision about hosted macOS capacity.
+
+
+Fifth Linux shard
+-----------------
+
+The FFI units and the number predicate resource test filled the four Linux
+shards by 2026-12-29. *tests/node-shard.test.ts* allows 2,340 modeled
+seconds per shard, which is 40 minutes less one for setup. With the F4-02 and
+F4-03 suites the longest shard modeled at 2,337. The F4-04 suites, at a
+provisional 155 and 41 seconds, raised it to 2,347. The limit and the weights
+stayed, and the Linux total went from four to five:
+
+| Total | Modeled shard walls, s            | Longest, s |
+| ----: | --------------------------------- | ---------: |
+|     4 | 2,345, 2,347, 2,336, 2,335        |      2,347 |
+|     5 | 2,055, 2,052, 2,054, 2,052, 2,054 |      2,055 |
+
+The residual evidence file sets the floor of 2,055 seconds, so a sixth shard
+would not shorten the longest one. Each Linux shard now has 285 to 288
+seconds of headroom. Adding files until the model exceeds the limit
+gives the capacity for later units:
+
+| Weight of each new file, s | Files that fit, Linux 5 | Files that fit, macOS 6 |
+| -------------------------: | ----------------------: | ----------------------: |
+|                         90 |                      69 |                      37 |
+|                        155 |                      42 |                      21 |
+|                        300 |                      23 |                      10 |
+
+These counts are for one weight at a time and change with every file added.
+Several weights here are provisional: they scale local runs on a shared host,
+so CI observations can lower or raise them.
+
+The fifth shard adds one hosted Ubuntu job to a run. U48 in *PLAN-GATE.md*
+counts those jobs against the slots a run receives, so the job can wait where
+four would not have. *CONTRIBUTING.md*, the workflow template, and the checks
+in *tests/macos-lanes.test.ts* carry the new total. The macOS total and lanes
+are unchanged.
 
 
 Reproduction
