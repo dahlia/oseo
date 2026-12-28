@@ -163,6 +163,12 @@ test(
         site: "scalar_probe.c",
         include: () => site,
       });
+    await writeFile(
+      declaration,
+      declarationText.replace("version 1", "version 2"),
+    );
+    await assert.rejects(select(), /version 1 scalar fixture/u);
+    await writeFile(declaration, declarationText);
     const { runtime, host, header } = await select();
     assert.match(header, /_Generic\(&oseo_internal_number_exponentiate/u);
     assert.doesNotMatch(header, /OseoContext|OseoResult|oseo_collect/u);

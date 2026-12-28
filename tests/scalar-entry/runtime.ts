@@ -89,8 +89,13 @@ export async function selectScalar(
   ) {
     throw new Error("Expected a unique bundled scalar registration.");
   }
+  const declarationText = read(declaration);
+  // The shared parser also accepts v2 and erases the version marker.
+  if (declarationText.split(/\r?\n/u, 1)[0] !== "// @oseo-ffi-version 1") {
+    throw new Error("Expected the version 1 scalar fixture header.");
+  }
   const parsed = parseFfiDeclaration({
-    source: read(declaration),
+    source: declarationText,
     sourceId: declaration.href,
   });
   if (!parsed.declaration) throw new ScalarError(parsed.diagnostics[0]!);

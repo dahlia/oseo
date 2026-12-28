@@ -53,7 +53,12 @@ infinite exponents of ±1 and the runtime's signed-zero and finite power rules.
 
 Use `oseo_internal_number_to_uint32()` for bitwise operands. It maps zeros
 and nonfinite inputs to zero and reduces truncated values modulo 2³² before
-casting. Mask counts by 31, shift unsigned words, and sign-fill `>>` by
+casting. For `x >>> 0`, convert directly through `uint32_t` when both
+`x >= 0` and `x < 4294967296` hold. That excludes nonfinite values and
+preserves truncation, including a positive result for either zero sign.
+All other inputs still reach the helper.
+
+Mask counts by 31, shift unsigned words, and sign-fill `>>` by
 complementing before and after the logical shift for negative inputs. Return
 `>>>` unsigned. For other operations subtract 2³² in binary64 when bit 31
 is set. Never cast an out-of-range double or shift a negative signed value.
@@ -62,7 +67,9 @@ is set. Never cast an out-of-range double or shift a negative signed value.
 Binding and archive
 -------------------
 
-Allow only direct, exact-arity calls to a trusted registered version 1
+Require the version 1 line comment on the first line of the fixture
+before the shared parser erases the version. Allow only direct,
+exact-arity calls to a trusted registered version 1
 binding with `double` arguments and result. Integer arguments need a range
 proof or an abrupt exit, so exclude them. The reviewed bundled provider
 must return normally without allocation, reentry or changes to floating-point

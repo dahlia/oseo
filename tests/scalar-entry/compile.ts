@@ -247,8 +247,24 @@ function emit(
       }
       case "binary": {
         const a = expression(node.left);
-        const b = expression(node.right);
         const op = node.operator;
+        // ToUint32 truncates directly inside this half-open interval.
+        // Both comparisons reject NaN. Converting back from uint32_t
+        // makes either sign of zero positive.
+        if (
+          op === ">>>" &&
+          node.right.kind === "number" &&
+          node.right.value === 0 &&
+          a.kind === "number"
+        ) {
+          const x = a.code;
+          return temp(
+            "number",
+            `(double)(${x} >= 0.0 && ${x} < 4294967296.0` +
+              ` ? (uint32_t)${x} : ${bits(x)})`,
+          );
+        }
+        const b = expression(node.right);
         const equality = op === "===" || op === "!==";
         requireScalar(
           id,
@@ -447,6 +463,8 @@ function emit(
   }
   return [
     ...header,
+    // Keep the scalar body and adapter out of the caller's frame.
+    "__attribute__((noinline))",
     `static ${types[signature.result]} oseo_scalar(${args}) {`,
     ...lines,
     "}",
