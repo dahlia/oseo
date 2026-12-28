@@ -7,9 +7,9 @@ C path completes when none are left. All 19 units that remain in Type 2 are
 therefore deferred on `slot-ceiling`. Two units moved to Type 3. The C
 implementations stay, and this change touches no runtime source.
 
-The [protocol](./PROTOCOL.md) was committed at `8ef62c7f`, with input shapes
-for six missed functions added at `958d27e5`. Both commits precede the first
-probe run.
+The [protocol](./PROTOCOL.md) was first committed at `ee14fab1`. `8ef62c7f`
+defined the two forms a deferral must cover, and `958d27e5` added input shapes
+for six missed functions. All three commits precede the first probe run.
 The [unit record](./UNITS.md) numbers each unit's operations, and
 [*inventory.json*](./inventory.json) holds the refreshed classification,
 callers, and probe figures.

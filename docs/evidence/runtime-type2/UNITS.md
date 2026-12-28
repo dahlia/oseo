@@ -43,7 +43,7 @@ does.
 8.  Box the Boolean (moves).
 
 Decision: deferred. Failed: `slot-ceiling`. The decision record is
-*docs/evidence/number-predicates/`DECISION.md()`* at commit `c29d28fa`.
+*docs/evidence/number-predicates/DECISION.md* at commit `c29d28fa`.
 
 Evidence:
 [number-intrinsic](../../../docs/language-profile-m5/families/number-intrinsic.yaml).
@@ -204,7 +204,6 @@ Decision: deferred. Failed: `slot-ceiling`. The entries need 95 to 124 free
 slots.
 
 Evidence:
-[array-prototype-index-search](../../../docs/language-profile-m5/families/array-prototype-index-search.yaml),
 [array-prototype-index-search](../../../docs/language-profile-m5/families/array-prototype-index-search.yaml),
 [array-prototype-copying](../../../docs/language-profile-m5/families/array-prototype-copying.yaml),
 [typed-array-core](../../../docs/language-profile-m5/families/typed-array-core.yaml),
