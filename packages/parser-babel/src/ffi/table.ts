@@ -31,6 +31,7 @@ import {
   diagnosticAt,
   sourceRange,
 } from "../locations.ts";
+import { byteRanges } from "./bytes.ts";
 import {
   pilotBytes,
   pilotDouble,
@@ -252,6 +253,7 @@ export const standardFfiDescriptors: readonly FfiDescriptorParser[] = [
   pilotBytes,
   pilotVoid,
   ...scalarDescriptors,
+  ...byteRanges,
 ];
 
 const parseStandard = createFfiDeclarationParser(standardFfiDescriptors);

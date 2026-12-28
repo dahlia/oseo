@@ -27,7 +27,8 @@ boundary changes.
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in
 `packages/backend-c/src/index.ts`, `packages/backend-c/src/bounded-body.ts`,
-`packages/backend-c/src/internal-ffi.ts`, and
+`packages/backend-c/src/internal-ffi.ts`,
+`packages/backend-c/src/ffi/bytes.ts`, and
 `packages/backend-c/src/regexp-program.ts` that become part of generated
 programs are also covered. These include ordinary, agent, outlined-body,
 fragment, private runtime entry, internal FFI adapter, and launcher code,

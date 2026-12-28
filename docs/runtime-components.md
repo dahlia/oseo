@@ -63,6 +63,8 @@ assets takes the next ABI version when it merges.
 | Property seed blocks      | One 256-seed block per new property file, from `0x6000b200`                                                                          | F4-03                 |
 | Architecture decisions    | The next free ADR numbers for the completion model and the format freeze                                                             | F4-09, F8-01          |
 
+The private FFI components own these parts of the generated adapters:
+
  -  *packages/compiler/src/ffi-inventory.ts* selects private FFI headers,
     prototypes, typedefs, and providers for each target.
     *packages/backend-c/src/ffi/adapter.ts* emits the selected feature-test
@@ -75,6 +77,12 @@ assets takes the next ABI version when it merges.
     throw an intrinsic error of the running realm and create, resolve, or
     reject a promise of that realm. Promise steps stay with
     *runtime\_promise.c*. No heap kind, code ID, or intrinsic slot is used.
+ -  *packages/backend-c/src/ffi/bytes.ts* owns borrowed byte ranges of an
+    `ArrayBuffer` or a `Uint8Array` with an `in`, `out`, or `inout` access
+    mode. The template owns the storage checks, the view bound, and the
+    overlap check between ranges of one call. It compares buffer objects and
+    offsets, and it takes the data address in the provider call's argument
+    list, after the adapter's last check and safepoint.
 
 
 Component ownership after extraction

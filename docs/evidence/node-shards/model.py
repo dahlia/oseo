@@ -39,7 +39,7 @@ HERE = Path(__file__).resolve().parent
 ARRAY = "tests/property/m5-array-constructor.property.test.ts"
 RESIDUAL = "tests/dynamic-source-residual-evidence.test.ts"
 WIDTH = {"linux": 3, "macos": 2}
-TOTAL = {"linux": 4, "macos": 6}
+TOTAL = {"linux": 5, "macos": 6}
 THRESHOLD = 30
 SETUP = 60
 

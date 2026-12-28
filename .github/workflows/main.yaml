@@ -267,13 +267,15 @@ jobs:
       matrix:
         include:
           - shard: 1
-            total: 4
+            total: 5
           - shard: 2
-            total: 4
+            total: 5
           - shard: 3
-            total: 4
+            total: 5
           - shard: 4
-            total: 4
+            total: 5
+          - shard: 5
+            total: 5
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1551,7 +1553,7 @@ jobs:
           tests/property/m5-regexp-literal-exhaustive.property.test.ts
 
   # Linux. The same wrapper assigns Node's discovery, without the dedicated
-  # exhaustive RegExp literal file, to four shards by measured file
+  # exhaustive RegExp literal file, to five shards by measured file
   # weights. Positional --test-shard left late-sorted heavy files as tails:
   # run 41238903460 ended shard 2/2 at 56.0 minutes while 1/2 took 37.4.
   # The weights, the model and its modeled maxima are in

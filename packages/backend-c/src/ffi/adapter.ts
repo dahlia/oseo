@@ -28,6 +28,7 @@ import {
   type RegisteredFfiModule,
 } from "@oseo/compiler";
 import { emittedCNotice } from "../emitted-c.ts";
+import { byteRange } from "./bytes.ts";
 import {
   pilotBytes,
   pilotDouble,
@@ -53,6 +54,7 @@ const emitters: EmitterTable = {
   size_t: pilotSize,
   bytes: pilotBytes,
   integer: scalarParameter,
+  range: byteRange,
 };
 
 type ResultEmitterTable = {
