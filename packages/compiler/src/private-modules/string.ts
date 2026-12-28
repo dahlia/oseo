@@ -31,12 +31,13 @@ const builder: PrivateIntrinsicActivation = {
   release: "oseo_private_string_release",
 };
 
-/** Raw code-unit reads and one bounded string builder per activation. */
+/** Raw UTF-16 reads and one bounded string builder per activation. */
 export const privateStringModule: PrivateIntrinsicModuleDefinition = {
   id: privateStringModuleId,
   header: "runtime_private_string.h",
   exports: {
     codeUnitAt: { arity: 2, helper: "oseo_private_string_code_unit" },
+    length: { arity: 1, helper: "oseo_private_string_length" },
     appendUnit: {
       arity: 1,
       helper: "oseo_private_string_append_unit",

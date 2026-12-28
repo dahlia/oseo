@@ -48,6 +48,7 @@ import {
   scalarTypedefDescriptors,
   type FfiTypedefWidth,
 } from "./scalars.ts";
+import { utf16Descriptor } from "./utf16.ts";
 
 function parameterDescriptors(
   signature: string,
@@ -254,6 +255,7 @@ export const standardFfiDescriptors: readonly FfiDescriptorParser[] = [
   pilotVoid,
   ...scalarDescriptors,
   ...byteRanges,
+  utf16Descriptor,
 ];
 
 const parseStandard = createFfiDeclarationParser(standardFfiDescriptors);
