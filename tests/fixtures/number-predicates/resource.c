@@ -36,7 +36,7 @@ static void observe(
 
     context.call_depth = depth;
     context.active_frame_slots = used;
-    size_t allocations = context.allocations;
+    size_t allocation_attempts = context.allocation_attempts;
     OseoActivation *activation = context.activation;
     OseoValue realm = context.realm_record;
     OseoConstructorScope *scope = context.constructor_scope;
@@ -50,7 +50,7 @@ static void observe(
     CHECK(context.realm_record == realm);
     CHECK(context.constructor_scope == scope);
     printf("%s %zu %zu %zu ", name, depth, used,
-        context.allocations - allocations);
+        context.allocation_attempts - allocation_attempts);
     if (result.status == OSEO_STATUS_NORMAL) {
         CHECK(result.value == oseo_boolean(true));
         CHECK(!context.has_diagnostic);

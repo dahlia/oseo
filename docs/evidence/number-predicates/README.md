@@ -23,7 +23,7 @@ with a primitive operand that yields `true`. The driver crosses active-slot
 counts 0, 65,535, and 65,536 with call depths 0, 255, and 256. The C path
 returns `true` at every slot count when the depth is below 256. At depth 256
 the ordinary call path reports `OSEO2001: Maximum call depth exceeded.`
-for every slot count. The test also checks zero tracked heap allocations
+for every slot count. The test also checks zero allocator attempts
 across each call and restoration of the caller's counters, roots,
 activation, realm and constructor scope.
 
@@ -38,3 +38,5 @@ The existing
 covers the public semantics beyond these resource boundaries. The
 [comparison protocol](./PROTOCOL.md) fixes the order and acceptance criteria
 for replacing the C implementation.
+
+The [decision record](./DECISION.md) gives the comparison and replay.
