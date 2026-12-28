@@ -63,7 +63,7 @@ assets takes the next ABI version when it merges.
 | Property seed blocks      | One 256-seed block per new property file, from `0x6000b200`                                                                          | F4-03                 |
 | Architecture decisions    | The next free ADR numbers for the completion model and the format freeze                                                             | F4-09, F8-01          |
 
-The private FFI components own these parts of the generated adapters:
+The private runtime units own these parts:
 
  -  *packages/compiler/src/ffi-inventory.ts* selects private FFI headers,
     prototypes, typedefs, and providers for each target.
@@ -83,6 +83,10 @@ The private FFI components own these parts of the generated adapters:
     overlap check between ranges of one call. It compares buffer objects and
     offsets, and it takes the data address in the provider call's argument
     list, after the adapter's last check and safepoint.
+ -  *packages/backend-c/src/ffi/outputs.ts* owns scalar output storage,
+    status and reported length checks, and construction of the result array.
+    The borrow ends when the provider returns. The adapter roots the array
+    and each converted element across subsequent allocations.
  -  *packages/compiler/src/ffi-capabilities.ts* owns the record, validation,
     and canonical form of `RuntimeInput.ffiCapabilities`. It adds no runtime
     assets or identifiers; a unit that implements a capability registers data

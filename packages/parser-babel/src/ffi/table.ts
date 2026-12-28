@@ -31,6 +31,7 @@ import {
   diagnosticAt,
   sourceRange,
 } from "../locations.ts";
+import { isOutput, matchesResult, parseOutput } from "./outputs.ts";
 import { byteRanges } from "./bytes.ts";
 import {
   pilotBytes,
@@ -60,20 +61,31 @@ function parameterDescriptors(
     signature.trim() === ""
       ? []
       : signature.split(",").map((part) => part.trim());
-  if (parts.length !== formals.length) return undefined;
   const names = formals.map((param) => param.name);
   if (new Set(names).size !== names.length) return undefined;
-  const context = { names, parts };
+  const scalar = (text: string) => parseResult(text, descriptors, version);
+  // Resolve forward references in C positions, including hidden slots.
+  const slots = parts.map((part) => version === 2 && isOutput(part));
+  let next = 0;
+  const inputs = slots.map((slot) => (slot ? undefined : formals[next++]));
+  if (next !== formals.length) return undefined;
+  const context = { names: inputs.map((input) => input?.name), parts };
   const parameters: FfiParameter[] = [];
-  for (const [index, formal] of formals.entries()) {
+  for (const [index, text] of parts.entries()) {
+    if (slots[index]) {
+      const output = parseOutput(text, scalar, context);
+      if (!output) return undefined;
+      parameters.push(output);
+      continue;
+    }
+    const formal = inputs[index];
     if (
-      formal.type !== "Identifier" ||
+      formal?.type !== "Identifier" ||
       formal.optional ||
       formal.name === "this"
     )
       return undefined;
     const type = node(node(formal.typeAnnotation)?.typeAnnotation);
-    const text = parts[index]!;
     const parameter = parseParameter(text, type, context, descriptors, version);
     if (parameter == null) return undefined;
     parameters.push(parameter);
@@ -179,8 +191,11 @@ function parseDeclaration(
     const abiComment = directives[cursor++];
     const symbol = symbolDirective.exec(symbolComment?.value.trim() ?? "")?.[1];
     const abi = abiDirective.exec(abiComment?.value.trim() ?? "");
+    const status = version === 2 && abi?.[2] === "status";
     const result =
-      abi == null ? undefined : parseResult(abi[2]!, descriptors, version);
+      abi == null
+        ? undefined
+        : parseResult(status ? "int" : abi[2]!, descriptors, version);
     const declaration = node(statement.declaration);
     const name = node(declaration?.id)?.name;
     if (
@@ -209,11 +224,14 @@ function parseDeclaration(
       descriptors,
       version,
     );
-    const returnType = node(node(declaration.returnType)?.typeAnnotation)?.type;
-    if (parameters == null || returnType !== result.type) {
+    const returnType = node(node(declaration.returnType)?.typeAnnotation);
+    if (
+      parameters == null ||
+      !matchesResult(returnType, result, parameters, status)
+    ) {
       return fail("FFI signature and declaration disagree.", statement.start);
     }
-    bindings.push({
+    const binding: FfiBinding = {
       name,
       symbol,
       parameters,
@@ -221,7 +239,8 @@ function parseDeclaration(
       sourceId: input.sourceId,
       range: sourceRange(index, statement),
       byteRange: bytes(index, statement),
-    });
+    };
+    bindings.push(status ? { ...binding, success: "zero" } : binding);
     previousEnd = statement.end!;
   }
   if (bindings.length === 0 || cursor !== directives.length) {

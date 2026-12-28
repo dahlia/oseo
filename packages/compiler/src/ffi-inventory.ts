@@ -71,7 +71,10 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
         featureMacros: [],
         provider: { kind: "system", library: target.math },
         typedefs: new Map(),
-        prototypes: new Map([["ldexp", "double(double,int)"]]),
+        prototypes: new Map([
+          ["ldexp", "double(double,int)"],
+          ["frexp", "double(double,out int)"],
+        ]),
       },
     ],
     [
@@ -103,6 +106,23 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
         typedefs: new Map([["inventory_count_t", { bits: 16, signed: true }]]),
         prototypes: new Map([
           ["inventory_exponent", "inventory_count_t(inventory_count_t)"],
+        ]),
+      },
+    ],
+    [
+      "outputs.h",
+      {
+        include: "outputs.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "outputs.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          [
+            "write_probe",
+            "status(out int[1],out ubytes[3],out uint64_t,size_t,int)",
+          ],
+          ["pair_probe", "void(out double,out int64_t)"],
+          ["output_calls", "int()"],
         ]),
       },
     ],
@@ -191,6 +211,13 @@ export function admitsFfiBinding(
       ? result
       : result.cType;
   const parameters = binding.parameters.map((parameter) => {
+    if (parameter.kind === "output") {
+      const { scalar, rangeIndex } = parameter;
+      const type =
+        scalar === "int" || scalar === "double" ? scalar : scalar.cType;
+      const bound = rangeIndex == null ? "" : `[${rangeIndex}]`;
+      return `out ${type}${bound}`;
+    }
     if (parameter.kind === "integer") return parameter.cType;
     if (parameter.kind === "bytes" || parameter.kind === "utf16") {
       return `${parameter.kind}[${parameter.lengthIndex}]`;
@@ -201,8 +228,9 @@ export function admitsFfiBinding(
     }
     return parameter.kind;
   });
+  if (binding.success && result !== "int") return false;
+  const rule = binding.success ? "status" : returnType;
   return (
-    header.prototypes.get(binding.symbol) ===
-    `${returnType}(${parameters.join(",")})`
+    header.prototypes.get(binding.symbol) === `${rule}(${parameters.join(",")})`
   );
 }

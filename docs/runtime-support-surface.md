@@ -23,6 +23,8 @@ boundary changes.
     the target header and defines its selected feature-test macros.
  -  The fixed C templates in *packages/backend-c/src/ffi/scalars.ts* cover
     integer value checks, conversions, and target assertions.
+ -  The fixed C templates in *packages/backend-c/src/ffi/outputs.ts* cover
+    output slots, status and length checks, and result array construction.
  -  The fixed C templates in *packages/backend-c/src/ffi/utf16.ts* check
     String arguments and pass borrowed UTF-16 prefixes to native callees.
 

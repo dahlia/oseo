@@ -54,12 +54,20 @@ export interface FfiByteRange {
   readonly exclusive: readonly number[];
 }
 
+/** A private C slot. A length names its writable range by C position. */
+export interface FfiOutput {
+  readonly kind: "output";
+  readonly scalar: "int" | "double" | FfiInteger;
+  readonly rangeIndex?: number;
+}
+
 /** Borrowed spans use a prefix bounded by the indexed size_t parameter. */
 export type FfiParameter =
   | FfiInteger
   | { readonly kind: "int" | "double" | "size_t" }
   | { readonly kind: "bytes"; readonly lengthIndex: number }
   | FfiByteRange
+  | FfiOutput
   | { readonly kind: "utf16"; readonly lengthIndex: number };
 
 /** One checked declaration, retaining its original diagnostic location. */
@@ -68,6 +76,8 @@ export interface FfiBinding {
   readonly symbol: string;
   readonly parameters: readonly FfiParameter[];
   readonly result: "int" | "double" | "void" | FfiInteger;
+  /** A nonzero int return suppresses all output reads. */
+  readonly success?: "zero";
   readonly sourceId: string;
   readonly range: SourceRange;
   readonly byteRange: ByteRange;
@@ -125,11 +135,13 @@ export function ffiModuleSyntax(module: RegisteredFfiModule): SyntaxModule {
       range,
     })),
     body: bindings.map(({ name, parameters, range }, index) => {
-      const formals = parameters.map((_, i) => ({
-        name: `p${i}`,
-        hints: [],
-        range,
-      }));
+      const formals = parameters
+        .filter((p) => p.kind !== "output")
+        .map((_, i) => ({
+          name: `p${i}`,
+          hints: [],
+          range,
+        }));
       return {
         kind: "function",
         name,
