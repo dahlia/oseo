@@ -74,6 +74,8 @@ interface Workspace {
   readonly directory: string;
   /** Uses an archive cache that no other test shares. */
   readonly host: CompilerHost;
+  /** Published archives that a later build found in the cache. */
+  readonly found: readonly string[];
   /** Runtime archives published so far. */
   readonly published: readonly string[];
   readonly runtime: RuntimeInputProvider;
@@ -87,6 +89,7 @@ async function withRuntime(
   const directory = await mkdtemp(join(tmpdir(), "oseo-private-realm-"));
   const cache = baseHost.cache;
   assert.ok(cache);
+  const found: string[] = [];
   const published: string[] = [];
   try {
     const generatedInputs = await Promise.all(
@@ -110,13 +113,18 @@ async function withRuntime(
         cache: {
           acquireFileLock: (path) => cache.acquireFileLock(path),
           getDirectory: async () => directory,
-          hasFile: (path) => cache.hasFile(path),
+          hasFile: async (path) => {
+            const exists = await cache.hasFile(path);
+            if (exists) found.push(path);
+            return exists;
+          },
           publishFile: async (from, to) => {
             await cache.publishFile(from, to);
             published.push(to);
           },
         },
       },
+      found,
       published,
       runtime: {
         getRuntimeInput: () => ({
@@ -167,7 +175,7 @@ test(
   async () => {
     assert.ok(nativeTarget);
     await withRuntime(await readFixture("entry.js"), async (workspace) => {
-      const { directory, host, published, runtime } = workspace;
+      const { directory, found, host, published, runtime } = workspace;
       const driver = await readFixture("driver.c");
       const prepare = () =>
         prepareNativeRuntime(
@@ -198,11 +206,13 @@ test(
       assert.match(cold.stdout, /private realm services ok\n$/u);
       assert.match(cold.stderr, /error\[OSEO2001\]: TypeError: uncaught\n/u);
       assert.match(cold.stderr, /OSEO_THROWN TypeError\n$/u);
-      const archives = published.length;
+      assert.equal(published.length, 1, "the cold run publishes an archive");
+      const lookups = found.length;
       const warm = await run();
       assert.equal(warm.exitStatus, 0, warm.stderr);
       assert.equal(warm.stdout, cold.stdout);
-      assert.equal(published.length, archives, "the archive is reused");
+      assert.deepEqual(found.slice(lookups), published, "it is reused");
+      assert.equal(published.length, 1, "it is not published again");
 
       const unit = prepared.assets.find(({ name }) => /enabled/u.test(name));
       assert.match(unit?.contents ?? "", /runtime_private_realm\.h/u);

@@ -561,6 +561,14 @@ static size_t check_allocation(int mode, bool cold, bool force) {
         } else {
             expect_error(&context, thrown(&context, result), oseo_undefined(),
                 THROW_TYPE, "a failed allocation");
+            if (mode == REJECT_AND_THROW) {
+                const OseoValue promise =
+                    get(&context, live[STATE], "promise");
+                expect_promise(&context, promise, oseo_undefined(),
+                    OSEO_PROMISE_REJECTED);
+                assert(require_normal(oseo_promise_result(&context, promise)) ==
+                    live[RESULT]);
+            }
         }
         oseo_roots_pop(&context, &frame);
         oseo_context_destroy(&context);
