@@ -222,6 +222,12 @@ export type { NativeSourceFile } from "./native.ts";
 export type { NativeBackend } from "./native.ts";
 export type { RuntimeAsset } from "./native.ts";
 export type { GeneratedRuntimeInput } from "./native.ts";
+export {
+  admitsFfiBinding,
+  resolveFfiHeader,
+  type FfiFeatureMacro,
+  type FfiHeaderEntry,
+} from "./ffi-inventory.ts";
 export type { PrivateUriScan } from "./private-uri-scan.ts";
 export { isProvedPrivateUriScan } from "./private-uri-scan.ts";
 export { createPrivateUriScanRegistry } from "./private-uri-scan-registry.ts";

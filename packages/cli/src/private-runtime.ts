@@ -25,6 +25,7 @@ import type {
   MirProgram,
   Diagnostic,
   RegisteredFfiModule,
+  FfiHeaderEntry,
   PrivateIntrinsicRegistration,
   PrivateFfiAdapter,
   RuntimeInput,
@@ -32,7 +33,9 @@ import type {
   TargetName,
 } from "@oseo/compiler";
 import {
+  admitsFfiBinding,
   buildModuleGraph,
+  resolveFfiHeader,
   compilePrivateFfiEntry,
   compileSource,
   createFfiModuleLoader,
@@ -513,7 +516,10 @@ export async function generateRuntimeAssets(
 ): Promise<readonly GeneratedRuntimeAsset[]> {
   const inputs = runtime.generatedInputs ?? [];
   const compiler = compilerHostName();
-  const modules = new Map<GeneratedRuntimeInput, RegisteredFfiModule>();
+  const modules = new Map<
+    GeneratedRuntimeInput,
+    RegisteredFfiModule & { readonly header: FfiHeaderEntry }
+  >();
   const names = new Set(runtime.assets.map((a) => a.name.toLowerCase()));
   if (
     inputs.some((i) => i.kind !== "private-entry") &&
@@ -631,29 +637,21 @@ export async function generateRuntimeAssets(
     ) {
       fail("Invalid private FFI registration.");
     }
-    const parsed = parseFfiDeclaration({ sourceId: location, source });
+    const header = resolveFfiHeader(target, input, runtime.assets);
+    if (!header) return fail("Unregistered FFI target header or provider.");
+    const parsed = parseFfiDeclaration(
+      { sourceId: location, source },
+      header.typedefs,
+    );
     if (!parsed.declaration) return refuseDiagnostic(parsed.diagnostics[0]!);
-    const system = input.provider == null;
     if (
       parsed.declaration.header !== input.logicalHeader ||
-      !/^[A-Za-z0-9_]+\.h$/u.test(input.header) ||
-      (system &&
-        (input.header !== "string.h" ||
-          parsed.declaration.bindings.some((b) => b.symbol !== "memcmp"))) ||
-      (system &&
-        runtime.assets.some((a) => a.name.toLowerCase() === "string.h")) ||
-      (!system &&
-        (input.header === "string.h" ||
-          !runtime.assets.some(
-            (a) => a.kind === "header" && a.name === input.header,
-          ) ||
-          !runtime.assets.some(
-            (a) => a.kind === "source" && a.name === input.provider,
-          )))
+      !parsed.declaration.bindings.every((b) => admitsFfiBinding(header, b))
     ) {
-      fail("Unregistered FFI target header or provider.");
+      fail("Unregistered FFI target header, provider, or prototype.");
     }
     modules.set(input, {
+      header,
       declaration: parsed.declaration,
       canonicalId,
       moduleIndex: input.moduleIndex,
@@ -695,9 +693,11 @@ export async function generateRuntimeAssets(
             : bundled.get(input.provider)?.inputDigest,
         ];
         const digest = await sha256Hex(JSON.stringify([mapping, inputDigest]));
+        const module = modules.get(input)!;
         const emitted = emitFfiAdapter(
-          modules.get(input)!,
-          new Map([[input.logicalHeader, input.header]]),
+          module,
+          new Map([[input.logicalHeader, module.header.include]]),
+          module.header.featureMacros,
         );
         contents = [
           `/* ${generator}; input sha256 ${digest} */`,

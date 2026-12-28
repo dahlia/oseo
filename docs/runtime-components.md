@@ -63,8 +63,12 @@ assets takes the next ABI version when it merges.
 | Property seed blocks      | One 256-seed block per new property file, from `0x6000b200`                                                                          | F4-03                 |
 | Architecture decisions    | The next free ADR numbers for the completion model and the format freeze                                                             | F4-09, F8-01          |
 
-Each descriptor family owns the C it adds to the generated adapters:
+The private FFI components own these parts of the generated adapters:
 
+ -  *packages/compiler/src/ffi-inventory.ts* selects private FFI headers,
+    prototypes, typedefs, and providers for each target.
+    *packages/backend-c/src/ffi/adapter.ts* emits the selected feature-test
+    macros before the first include.
  -  *packages/backend-c/src/ffi/scalars.ts* owns generated integer carrier
     checks and target width assertions. It uses the existing BigInt runtime
     helpers and adds no runtime assets or identifiers.

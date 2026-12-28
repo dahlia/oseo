@@ -43,7 +43,11 @@ import {
   type FfiDescriptorParser,
   type FfiParsedResult,
 } from "./pilot.ts";
-import { scalarDescriptors } from "./scalars.ts";
+import {
+  scalarDescriptors,
+  scalarTypedefDescriptors,
+  type FfiTypedefWidth,
+} from "./scalars.ts";
 
 function parameterDescriptors(
   signature: string,
@@ -252,6 +256,16 @@ export const standardFfiDescriptors: readonly FfiDescriptorParser[] = [
   ...byteRanges,
 ];
 
-/** Read directives only from a declaration selected by the closed registry. */
-export const parseFfiDeclaration: (input: SourceInput) => FfiParseResult =
-  createFfiDeclarationParser(standardFfiDescriptors);
+const parseStandard = createFfiDeclarationParser(standardFfiDescriptors);
+
+/** A caller without a selected target header admits no typedef aliases. */
+export function parseFfiDeclaration(
+  input: SourceInput,
+  aliases?: ReadonlyMap<string, FfiTypedefWidth>,
+): FfiParseResult {
+  if (!aliases?.size) return parseStandard(input);
+  return createFfiDeclarationParser([
+    ...standardFfiDescriptors,
+    ...scalarTypedefDescriptors(aliases),
+  ])(input);
+}

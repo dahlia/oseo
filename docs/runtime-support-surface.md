@@ -19,6 +19,8 @@ compiler logic, the grant covers the template portions identified here, not
 the entire file. Update this inventory and the artifact checks whenever the
 boundary changes.
 
+ -  The fixed C prelude in *packages/backend-c/src/ffi/adapter.ts* includes
+    the target header and defines its selected feature-test macros.
  -  The fixed C templates in *packages/backend-c/src/ffi/scalars.ts* cover
     integer value checks, conversions, and target assertions.
 

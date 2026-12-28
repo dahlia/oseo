@@ -38,9 +38,13 @@ import {
   runNativeUnits,
 } from "../packages/cli/src/index.ts";
 import {
+  admitsFfiBinding,
   describeTarget,
+  resolveFfiHeader,
   targetForExecutionHost,
   type CompilerHost,
+  type FfiByteRange,
+  type PrivateFfiAdapter,
   type ProcessRequest,
   type RuntimeInputProvider,
 } from "../packages/compiler/src/index.ts";
@@ -231,6 +235,58 @@ const cases: readonly (readonly [string, string])[] = [
   ["outcome(() => sumInput(new Bytes(storage(8), 2, 4), 4))", "18/1"],
   ["hooks", "0"],
 ];
+
+test("the inventory pins the access, pointee, and bound", async () => {
+  const { declaration } = await rangesModule();
+  const url = new URL("ranges.ffi.d.ts", fixtures);
+  const registration: PrivateFfiAdapter = {
+    kind: "ffi-adapter",
+    name: "internal_ffi_0.c",
+    moduleIndex: 0,
+    url,
+    logicalHeader: "ranges.h",
+    header: "ranges.h",
+    provider: "ranges.c",
+    trustedEntries: [],
+  };
+  const changes: readonly Partial<FfiByteRange>[] = [
+    { access: "in" },
+    { access: "out" },
+    { access: "inout" },
+    { pointer: "bytes" },
+    { pointer: "ubytes" },
+    { lengthIndex: 9 },
+  ];
+  for (const target of [
+    "linux-x86_64-gnu",
+    "linux-aarch64-musl",
+    "macos-aarch64",
+  ] as const) {
+    const header = resolveFfiHeader(target, registration, [
+      { kind: "header", name: "ranges.h", url },
+      { kind: "source", name: "ranges.c", url },
+    ])!;
+    for (const binding of declaration.bindings) {
+      assert.ok(admitsFfiBinding(header, binding), binding.symbol);
+      for (const [index, range] of binding.parameters.entries()) {
+        if (range.kind !== "range") continue;
+        for (const change of changes) {
+          const changed: FfiByteRange = { ...range, ...change };
+          const parameters = binding.parameters.with(index, changed);
+          const same: boolean =
+            changed.access === range.access &&
+            changed.pointer === range.pointer &&
+            changed.lengthIndex === range.lengthIndex;
+          assert.equal(
+            admitsFfiBinding(header, { ...binding, parameters }),
+            same,
+            `${binding.symbol} ${JSON.stringify(change)}`,
+          );
+        }
+      }
+    }
+  }
+});
 
 test("no data address exists before the provider call", async () => {
   const adapters = rangesAdapter(await rangesModule())
@@ -525,16 +581,19 @@ test(
       requests.length = 0;
       for (const name of inputs) {
         const old = await readFile(url(name), "utf8");
-        const edited =
-          name === "ranges.ffi.d.ts"
-            ? old.replace("(out bytes[capacity]", "(inout bytes[capacity]")
-            : old + "\n";
-        assert.notEqual(edited, old);
-        await writeFile(url(name), edited);
+        await writeFile(url(name), old + "\n");
         await assert.rejects(run(), /generated runtime input/u);
         assert.notEqual((await prepare()).archiveKey, prepared.archiveKey);
         await writeFile(url(name), old);
       }
+      // Another access mode is a prototype the inventory does not list.
+      const declaration = await readFile(url("ranges.ffi.d.ts"), "utf8");
+      const edited = declaration.replace("(out bytes", "(inout bytes");
+      assert.notEqual(edited, declaration);
+      await writeFile(url("ranges.ffi.d.ts"), edited);
+      await assert.rejects(run(), /generated runtime input/u);
+      await assert.rejects(prepare(), /provider, or prototype/u);
+      await writeFile(url("ranges.ffi.d.ts"), declaration);
       assert.ok(!requests.some((r) => r.args.includes("-o")));
       assert.equal((await prepare()).archiveKey, prepared.archiveKey);
     } finally {
