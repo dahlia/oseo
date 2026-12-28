@@ -205,6 +205,7 @@ Object.defineProperty(Array.prototype, "0", {
   set() { hooks++; throw 2; }
 });
 function check(ok) { if (!ok) throw "bad outputs"; }
+check(frexp.length === 1 && write.length === 3 && pair.length === 0);
 const x = frexp(6);
 const y = frexp(6, "ignored");
 check(x !== y && Array.isArray(x) && x.length === 2);
@@ -389,10 +390,16 @@ test(
       const adapter = prepared.assets.find(
         (a) => a.name === "internal_ffi_1.c",
       )!.contents;
-      const afterCall = adapter.split(/^.*_target\(&out0,.*$/mu)[1]!;
-      assert.match(afterCall, /returned == 0[^]*out0 < 0/u);
-      assert.doesNotMatch(afterCall.split("returned == 0")[0]!, /out[02]/u);
-      assert.doesNotMatch(afterCall.split("oseo_array_create")[0]!, /out2/u);
+      const [before, after] = adapter.split(/^.*_target\(&out0,.*$/mu);
+      assert.match(before!, /int out0 = 0;/u);
+      assert.match(before!, /uint64_t out2 = 0;/u);
+      const [guarded, success] = after!.split("if (returned != 0) goto done;");
+      assert.ok(success);
+      const lengthGuard = /if \(returned == 0\) \{[^]*?\n    \}/u;
+      const check = guarded!.match(lengthGuard)?.[0];
+      assert.match(check ?? "", /out0 < 0 \|\| \(uint64_t\)out0 > s1/u);
+      assert.doesNotMatch(check!, /out2/u);
+      assert.doesNotMatch(guarded!.replace(lengthGuard, ""), /out[02]/u);
       const variables = hostCcLane
         ? {}
         : nativeTarget!.operatingSystem === "linux"
