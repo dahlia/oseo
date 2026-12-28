@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { createHarnessObjectKey } from "@oseo/compiler";
+import { createHarnessObjectKey, nativeArchivePaths } from "@oseo/compiler";
 import type {
   NativeToolchain,
   NativeBuildConfiguration,
@@ -141,12 +141,20 @@ export function createHostCcToolchain(options: HostCcOptions): NativeToolchain {
       const objects = input.runtimeSourcePaths.map((_, index) =>
         join(input.workingDirectory, `runtime-${index}.o`),
       );
-      const common = [...flags, "-I", input.runtimeDirectory];
+      const { linkInputs } = input;
+      const archives = nativeArchivePaths(input.target, linkInputs);
+      const common = [
+        ...flags,
+        "-I",
+        input.runtimeDirectory,
+        ...(linkInputs ? ["-iquote", "oseo-sdk"] : []),
+      ];
       // A composer that pinned this toolchain supplies the resolved path.
       const compiler = input.compilerPath ?? options.compiler;
       return {
         buildConfiguration: "checked",
         executablePath,
+        ...includePropertiesWhen(() => linkInputs && { linkInputs }),
         target: input.target,
         ...includePropertiesWhen(() => {
           if (input.prebuiltRuntimeArchivePath != null) return undefined;
@@ -181,6 +189,7 @@ export function createHostCcToolchain(options: HostCcOptions): NativeToolchain {
               ...(input.additionalGeneratedSourcePaths ?? []),
               ...(input.prebuiltObjectPaths ?? []),
               archive,
+              ...archives,
               ...libraries,
               "-o",
               executablePath,
@@ -278,6 +287,7 @@ export function createHostCcToolchain(options: HostCcOptions): NativeToolchain {
             libraries,
             input: {
               buildConfiguration: input.buildConfiguration ?? "checked",
+              linkInputs: input.linkInputs,
               runtimeAbiVersion: input.runtimeAbiVersion,
               runtimeAssets: input.runtimeAssets,
               target: input.target,

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { createHarnessObjectKey } from "@oseo/compiler";
+import { createHarnessObjectKey, nativeArchivePaths } from "@oseo/compiler";
 import type {
   NativeBuildInput,
   NativeBuildConfiguration,
@@ -232,6 +232,7 @@ function relativePath(
 
 function archiveKeyRecord(input: RuntimeArchiveKeyInput) {
   requireZigEnvironment(input.toolchainEnvironment);
+  const sdk = input.linkInputs == null ? [] : ["-iquote", "oseo-sdk"];
   const runtimeCommon = runtimeCompileFlags(
     input.target,
     ".",
@@ -253,6 +254,7 @@ function archiveKeyRecord(input: RuntimeArchiveKeyInput) {
     compileInvocation: [
       "cc",
       ...runtimeCommon,
+      ...sdk,
       ...runtimePathFlags(),
       "-c",
       "<runtime-source>",
@@ -262,11 +264,14 @@ function archiveKeyRecord(input: RuntimeArchiveKeyInput) {
     linkInvocation: [
       "cc",
       ...linkCommon,
+      ...sdk,
       "<generated-source>",
       "<runtime-archive>",
+      ...nativeArchivePaths(input.target, input.linkInputs),
       "-o",
       "<executable>",
     ],
+    linkInputs: input.linkInputs,
     runtimeAbiVersion: input.runtimeAbiVersion,
     runtimeAssets: input.runtimeAssets.map((asset) => ({
       contents: asset.contents,
@@ -342,6 +347,10 @@ export const zigToolchain: NativeToolchain = {
     ) {
       throw new Error("A native build requires at least one runtime source.");
     }
+    const { linkInputs } = input;
+    const archives = nativeArchivePaths(input.target, linkInputs);
+    if (linkInputs && input.environment == null)
+      throw new Error("A native SDK requires a captured environment.");
     const suffix = input.target.name;
     const operations = pathOperations([
       input.generatedSourcePath,
@@ -390,12 +399,14 @@ export const zigToolchain: NativeToolchain = {
       input.buildConfiguration,
     );
     const runtimePaths = runtimePathFlags();
+    const sdk = join(operations, input.workingDirectory, "oseo-sdk");
     // A composer that pinned this toolchain supplies the absolute path the
     // recorded identity describes; otherwise the host resolves "zig".
     const compiler = input.compilerPath ?? "zig";
     return {
       buildConfiguration: input.buildConfiguration ?? "checked",
       executablePath,
+      ...includePropertiesWhen(() => linkInputs && { linkInputs }),
       requests: [
         ...runtimeSources.map((source) =>
           request(
@@ -404,6 +415,12 @@ export const zigToolchain: NativeToolchain = {
             [
               "cc",
               ...runtimeCommon,
+              ...(linkInputs
+                ? [
+                    "-iquote",
+                    relativePath(operations, input.runtimeDirectory, sdk),
+                  ]
+                : []),
               ...runtimePaths,
               "-c",
               source.sourceArgument,
@@ -434,6 +451,7 @@ export const zigToolchain: NativeToolchain = {
           [
             "cc",
             ...linkCommon,
+            ...(linkInputs ? ["-iquote", "oseo-sdk"] : []),
             ...((input.prebuiltObjectPaths?.length ?? 0) > 0 ||
             (input.additionalGeneratedSourcePaths?.length ?? 0) > 0
               ? ["-fno-lto"]
@@ -442,6 +460,7 @@ export const zigToolchain: NativeToolchain = {
             ...(input.additionalGeneratedSourcePaths ?? []),
             ...(input.prebuiltObjectPaths ?? []),
             archivePath,
+            ...archives,
             "-o",
             executablePath,
           ],
