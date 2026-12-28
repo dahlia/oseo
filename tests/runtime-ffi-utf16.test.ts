@@ -58,13 +58,17 @@ const declaration = `
 // @oseo-ffi utf16_checksum
 // @oseo-ffi-abi (utf16[count], size_t) -> double
 export function checksum(text: string, count: number): number;
+// @oseo-ffi utf16_checksum_count_first
+// @oseo-ffi-abi (size_t, utf16[count]) -> double
+export function checksumCountFirst(count: number, text: string): number;
 `;
 const entry = `
 import { length as unitCount, codeUnitAt } from "oseo:private/string";
-import { checksum } from "./utf16_probe.ffi.js";
+import { checksum, checksumCountFirst } from "./utf16_probe.ffi.js";
 export function probe(text: string, index: number, operation: number) {
   if (operation === 0) return unitCount(text);
   if (operation === 1) return codeUnitAt(text, index);
+  if (operation === 3) return checksumCountFirst(index, text);
   return checksum(text, index);
 }
 `;
@@ -73,6 +77,7 @@ const header = `
 #include <stdint.h>
 extern size_t utf16_calls;
 double utf16_checksum(const uint16_t *units, size_t count);
+double utf16_checksum_count_first(size_t count, const uint16_t *units);
 `;
 const provider = `
 #include "utf16_probe.h"
@@ -85,6 +90,9 @@ double utf16_checksum(const uint16_t *units, size_t count) {
     uint32_t hash = 0;
     for (size_t i = 0; i < count; ++i) hash = hash * 31u + units[i];
     return (double)hash;
+}
+double utf16_checksum_count_first(size_t count, const uint16_t *units) {
+    return utf16_checksum(units, count);
 }
 `;
 const driver = `
@@ -119,11 +127,12 @@ static OseoResult probe(
 }
 
 static void reject(
-    OseoContext *context, OseoValue text, OseoValue count, OseoIntrinsic kind
+    OseoContext *context, OseoValue text, OseoValue count, int operation,
+    OseoIntrinsic kind
 ) {
     size_t before = utf16_calls;
     OseoValue prototype = checked(oseo_intrinsic(context, kind));
-    OseoResult result = probe(context, text, count, 2);
+    OseoResult result = probe(context, text, count, operation);
     assert(utf16_calls == before);
     assert(result.status == OSEO_STATUS_THROW && !context->has_diagnostic);
     assert(checked(oseo_internal_get_prototype(context, result.value)) ==
@@ -166,7 +175,7 @@ static void check_maximum(OseoContext *context, OseoValue *text) {
         0xdc00);
     expect_number(probe(context, *text, oseo_number((double)count), 2), 0xdc00);
     bad_index(context, *text, oseo_number((double)count));
-    reject(context, *text, oseo_number((double)(count + 1u)),
+    reject(context, *text, oseo_number((double)(count + 1u)), 2,
         OSEO_INTRINSIC_RANGE_ERROR_PROTOTYPE);
 }
 
@@ -199,6 +208,9 @@ int main(int argc, char **argv) {
     expect_number(probe(&context, text, oseo_number(2), 1), 0xdc00);
     expect_number(probe(&context, text, oseo_number(3), 2), 53195776);
     expect_number(probe(&context, text, oseo_number(4), 2), 1649134591);
+    expect_number(probe(&context, text, oseo_number(3), 3), 53195776);
+    reject(&context, text, oseo_number(5), 3,
+        OSEO_INTRINSIC_RANGE_ERROR_PROTOTYPE);
     /* The seven code units of the URI baseline, repeated 512 times. */
     const uint16_t uri[] = {'a', ' ', '/', 0xe9, 0x4e2d, 0xd83d, 0xde00};
     uint16_t long_units[3584];
@@ -211,12 +223,12 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
         OseoValue index = oseo_number(invalid[i]);
         bad_index(&context, text, index);
-        reject(&context, text, index, OSEO_INTRINSIC_RANGE_ERROR_PROTOTYPE);
+        reject(&context, text, index, 2, OSEO_INTRINSIC_RANGE_ERROR_PROTOTYPE);
     }
-    reject(&context, text, oseo_undefined(),
+    reject(&context, text, oseo_undefined(), 2,
         OSEO_INTRINSIC_TYPE_ERROR_PROTOTYPE);
-    reject(&context, wrapper, zero, OSEO_INTRINSIC_TYPE_ERROR_PROTOTYPE);
-    reject(&context, zero, zero, OSEO_INTRINSIC_TYPE_ERROR_PROTOTYPE);
+    reject(&context, wrapper, zero, 2, OSEO_INTRINSIC_TYPE_ERROR_PROTOTYPE);
+    reject(&context, zero, zero, 2, OSEO_INTRINSIC_TYPE_ERROR_PROTOTYPE);
     assert(probe(&context, wrapper, zero, 0).status == OSEO_STATUS_THROW);
     assert(context.has_diagnostic);
     context.has_diagnostic = false;
@@ -254,11 +266,15 @@ const parse = (source: string) =>
 
 test("UTF-16 descriptors require a v2 primitive and safe size_t count", () => {
   for (const count of ["size_t", "size_t as safe"]) {
-    const result = parse(declaration.replace("size_t", count));
+    const result = parse(declaration.replaceAll("size_t", count));
     assert.deepEqual(result.diagnostics, []);
     assert.deepEqual(result.declaration?.bindings[0]?.parameters[0], {
       kind: "utf16",
       lengthIndex: 1,
+    });
+    assert.deepEqual(result.declaration?.bindings[1]?.parameters[1], {
+      kind: "utf16",
+      lengthIndex: 0,
     });
   }
   for (const source of [
