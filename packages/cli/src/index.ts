@@ -115,6 +115,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   captureNativeInputs,
   checkSdkEnvironment,
+  snapshotSdkEnvironment,
   snapshotSdk,
   type PreparedNativeInputs,
 } from "./native-inputs.ts";
@@ -1857,6 +1858,7 @@ interface StagedRuntimeAsset {
 }
 
 interface NativeWorkflowOptions {
+  readonly programArgs?: readonly string[];
   readonly execution?: NativeExecutionOptions;
   readonly buildConfiguration: NativeBuildConfiguration;
   /** Runtime provider for this execution; the default runtime otherwise. */
@@ -1967,11 +1969,15 @@ async function executeNativeWorkflow(
   if (runtime.nativeInputs) {
     // Pin absence as well as the contents of an explicit environment.
     if (execution) {
-      const { environment, ...rest } = execution;
-      execution =
-        environment == null
-          ? rest
-          : { ...rest, environment: snapshotEnvironment(environment) };
+      const { args, environment, ...rest } = execution;
+      execution = {
+        ...rest,
+        args: [...(args ?? options.programArgs ?? [])],
+        ...includePropertiesWhen(
+          () =>
+            environment && { environment: snapshotSdkEnvironment(environment) },
+        ),
+      };
     }
     await checkSdkEnvironment(host, execution?.environment);
   }
@@ -2305,7 +2311,7 @@ async function executeNativeWorkflow(
   if (nativeInputs) await checkSdkEnvironment(host, execution?.environment);
   const attempt = await observeProcess(host, {
     ...execution,
-    args: execution?.args ?? [],
+    args: execution?.args ?? options.programArgs ?? [],
     command: executablePath,
     cwd: directory,
   });
@@ -2696,12 +2702,17 @@ export async function executeCliInvocation(
         ...includePropertiesWhen(() =>
           parsed.value.command !== "run"
             ? undefined
-            : {
-                execution: {
-                  ...request.execution,
-                  args: request.execution?.args ?? parsed.value.programArgs,
+            : runtimeInput.nativeInputs
+              ? {
+                  execution: request.execution ?? {},
+                  programArgs: parsed.value.programArgs,
+                }
+              : {
+                  execution: {
+                    ...request.execution,
+                    args: request.execution?.args ?? parsed.value.programArgs,
+                  },
                 },
-              },
         ),
       },
     );

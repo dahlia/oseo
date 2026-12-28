@@ -207,6 +207,26 @@ test(
               return { variables: { [name]: "/host" } };
             }
           }
+          const variables: Record<string, string> = {};
+          if (name === "LD_AUDIT")
+            Object.setPrototypeOf(variables, { [name]: "/host" });
+          else variables[name] = "/host";
+          if (name === "LD_PRELOAD") {
+            const program = join(directory, "test.js");
+            await writeFile(program, "console.log(42);");
+            const cli = await runNativeCli(
+              {
+                version: "0.0.0",
+                args: ["run", program],
+                execution: new Execution(),
+              },
+              host,
+              undefined,
+              undefined,
+              { runtime: runtime() },
+            );
+            assert.match(cli.stderr, /does not admit LD_PRELOAD/u);
+          }
           const refused = await runNativeUnits(
             {
               sources: [{ source: driver, sourceName: "driver.c" }],
@@ -220,7 +240,7 @@ test(
             nativeBuildConfiguration,
             name === "LD_PRELOAD"
               ? new Execution()
-              : { environment: { variables: { [name]: "/host" } } },
+              : { environment: { variables } },
             runtime(),
           );
           assert.notEqual(refused.exitStatus, 0);
@@ -259,7 +279,12 @@ test(
         nativeTarget!,
       );
       const path = join(sdk.directory, "answer.h");
-      const execution = {};
+      class Execution {
+        get args() {
+          return ["sdk"];
+        }
+      }
+      const execution = new Execution();
       let linked = false;
       const objects: string[] = [];
       let appendObject = false;
@@ -279,6 +304,8 @@ test(
         async run(request) {
           if (request.args.includes("oseo-sdk/provider.a")) linked = true;
           assert.equal(request.environment?.variables.LD_PRELOAD, undefined);
+          if (request.command.includes("/fixture-"))
+            assert.deepEqual(request.args, ["sdk"]);
           if (appendObject) {
             appendObject = false;
             objects.push(join(directory, "unapproved.o"));

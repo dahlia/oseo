@@ -62,6 +62,19 @@ export function snapshotSdk(sdk: NativeSdk): NativeSdk {
   });
 }
 
+/** Match the host spawn delegate, including inherited enumerable keys. */
+export function snapshotSdkEnvironment(
+  environment: ProcessEnvironment,
+): ProcessEnvironment {
+  const entries: [string, string][] = [];
+  const { variables } = environment;
+  for (const name in variables) {
+    const value = variables[name];
+    if (value != null) entries.push([name, value]);
+  }
+  return { variables: Object.freeze(Object.fromEntries(entries)) };
+}
+
 /** Reject overrides even when the ordinary toolchain policy filters them. */
 export async function checkSdkEnvironment(
   host: CompilerHost,
