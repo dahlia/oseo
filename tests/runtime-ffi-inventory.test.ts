@@ -301,7 +301,7 @@ test(
   "musl libc supplies ldexp to the static AArch64 link",
   { skip: crossSkip },
   async () => {
-    const directory = await mkdtemp(join(tmpdir(), "oseo-musl-inventory-"));
+    const directory = await mkdtemp(join(tmpdir(), "oseo musl inventory-"));
     try {
       const target = describeTarget("linux-aarch64-musl");
       const prepared = await prepareNativeRuntime(
@@ -351,14 +351,20 @@ test(
         .split("\n")
         .find((line) => line.startsWith("ld.lld "));
       assert.ok(invocation, built.stderr);
+      // Zig prints unquoted paths, including its cache directories.
+      // After the output, this static link takes object files, archives
+      // and single-word flags. Keep spaces inside each input path.
+      const [flags, inputs] = invocation.split(` -o ${plan.executablePath} `);
+      assert.ok(flags && inputs);
+      const files = inputs.match(/\/.*?\.[oa](?= |$)|\S+/gu);
+      assert.ok(files && files.includes(plan.runtimeArchivePath!));
       const traced = await concrete.run({
         ...link,
         args: [
-          // Zig prints temporary paths without quoting spaces.
-          ...invocation
-            .replaceAll(directory, "<stage>")
-            .split(" ")
-            .map((arg) => arg.replaceAll("<stage>", directory)),
+          ...flags.split(" "),
+          "-o",
+          plan.executablePath,
+          ...files,
           "--trace-symbol=ldexp",
           "--trace-symbol=inventory_exponent",
         ],

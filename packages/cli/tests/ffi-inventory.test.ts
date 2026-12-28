@@ -121,7 +121,6 @@ test("only a reviewed header and prototype reach the C prelude", async () => {
     assert.rejects(
       generate(declaration, { ...math, provider: "fake.c" }, [
         { kind: "source", name: "fake.c", url },
-        { kind: "header", name: "math.h", url },
       ]),
       refused,
     ),
@@ -183,6 +182,13 @@ export function put(n: number): void;`;
   await Promise.all([
     assert.rejects(generate(source, registration, assets.slice(0, 1)), refused),
     assert.rejects(generate(source, registration, assets.slice(1)), refused),
+    assert.rejects(
+      generate(source, registration, [
+        ...assets,
+        { kind: "header", name: "math.h", url },
+      ]),
+      refused,
+    ),
     assert.rejects(
       generate(source, { ...registration, provider: "other.c" }, [
         ...assets,
