@@ -1878,9 +1878,10 @@ async function executeNativeWorkflow(
   supplied: PreparedNativeRuntime | undefined,
   options: NativeWorkflowOptions,
 ): Promise<CliResult> {
-  const { buildConfiguration, publication, execution } = options;
+  const { buildConfiguration, publication } = options;
   const runtimeProvider = options.runtime ?? defaultComponents.runtime;
   const units = "sources" in input ? input : undefined;
+  const prebuiltObjectPaths = [...(units?.prebuiltObjectPaths ?? [])];
   const sources =
     "sources" in input
       ? input.sources
@@ -1956,12 +1957,21 @@ async function executeNativeWorkflow(
   }
   if (
     runtime.nativeInputs &&
-    (units?.prebuiltObjectPaths?.length ||
+    (prebuiltObjectPaths.length ||
       runtime.nativeInputs.headers.some((h) =>
         sourceNames.has(h.name.toLowerCase()),
       ))
   )
     throw new Error("Unapproved native SDK input.");
+  const execution =
+    !runtime.nativeInputs || options.execution?.environment == null
+      ? options.execution
+      : {
+          ...options.execution,
+          environment: snapshotEnvironment(options.execution.environment),
+        };
+  if (runtime.nativeInputs)
+    await checkSdkEnvironment(host, execution?.environment);
   // An uncached SDK build still needs the same preflight and pinned bytes.
   const prepared =
     supplied ??
@@ -1997,7 +2007,6 @@ async function executeNativeWorkflow(
       toolchainEnvironment,
     });
     if (nativeInputs) {
-      await checkSdkEnvironment(host);
       await verifySdk(nativeInputs);
       await nativeInputs.stage(directory);
     }
@@ -2197,7 +2206,7 @@ async function executeNativeWorkflow(
           additionalGeneratedSourcePaths: buildNames
             .slice(1)
             .map((name) => join(directory, name)),
-          prebuiltObjectPaths: units?.prebuiltObjectPaths ?? [],
+          prebuiltObjectPaths,
         };
       }),
       ...includePropertiesWhen(() => {
@@ -2290,6 +2299,7 @@ async function executeNativeWorkflow(
     );
     return { exitStatus: 0, stderr: "", stdout: "" };
   }
+  if (nativeInputs) await checkSdkEnvironment(host, execution?.environment);
   const attempt = await observeProcess(host, {
     ...execution,
     args: execution?.args ?? [],

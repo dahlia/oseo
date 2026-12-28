@@ -31,6 +31,7 @@ import type {
   NativeLinkInputs,
   NativeSdk,
   NativeSdkFile,
+  ProcessEnvironment,
   RuntimeInput,
   TargetDescription,
 } from "@oseo/compiler";
@@ -62,11 +63,16 @@ export function snapshotSdk(sdk: NativeSdk): NativeSdk {
 }
 
 /** Reject overrides even when the ordinary toolchain policy filters them. */
-export async function checkSdkEnvironment(host: CompilerHost): Promise<void> {
+export async function checkSdkEnvironment(
+  host: CompilerHost,
+  execution?: ProcessEnvironment,
+): Promise<void> {
   const inherit = [
     "LIBRARY_PATH",
     "LD_LIBRARY_PATH",
     "DYLD_LIBRARY_PATH",
+    "DYLD_FALLBACK_LIBRARY_PATH",
+    "DYLD_VERSIONED_LIBRARY_PATH",
     "SDKROOT",
     "CPATH",
     "C_INCLUDE_PATH",
@@ -75,7 +81,10 @@ export async function checkSdkEnvironment(host: CompilerHost): Promise<void> {
   if (!environment)
     throw new Error("Cannot verify the native SDK environment.");
   for (const name of inherit) {
-    if (environment.variables[name] != null)
+    if (
+      environment.variables[name] != null ||
+      execution?.variables[name] != null
+    )
       throw new Error(`The native SDK does not admit ${name}.`);
   }
 }
@@ -164,8 +173,12 @@ export async function captureNativeInputs(
     },
     async verify(build?: string) {
       await readSdk(directory, files);
-      if (build != null)
-        await readSdk(join(await realpath(build), "oseo-sdk"), files);
+      if (build == null) return;
+      // The including file's directory precedes every -iquote directory.
+      const names = new Set((await readdir(build)).map((n) => n.toLowerCase()));
+      if (sdk.headers.some((h) => names.has(h.name.toLowerCase())))
+        throw new Error("A build file shadows an approved SDK header.");
+      await readSdk(join(await realpath(build), "oseo-sdk"), files);
     },
   });
 }

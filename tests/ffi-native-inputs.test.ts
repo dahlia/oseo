@@ -177,20 +177,41 @@ test(
         ),
         /target/u,
       );
-      await assert.rejects(
-        prepareNativeRuntime(
-          {
-            ...host,
-            captureEnvironment: async () => ({
-              variables: { LIBRARY_PATH: "/host" },
-            }),
-          },
-          nativeToolchain,
-          nativeTarget!,
-          runtime(),
-        ),
-        /LIBRARY_PATH/u,
+      await Promise.all(
+        ["LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"].map(async (name) => {
+          await assert.rejects(
+            prepareNativeRuntime(
+              {
+                ...host,
+                captureEnvironment: async (policy) => ({
+                  variables: policy.inherit.includes(name)
+                    ? { [name]: "/host" }
+                    : {},
+                }),
+              },
+              nativeToolchain,
+              nativeTarget!,
+              runtime(),
+            ),
+            /LIBRARY_PATH/u,
+          );
+        }),
       );
+      const refused = await runNativeUnits(
+        {
+          sources: [{ source: driver, sourceName: "driver.c" }],
+          prebuiltObjectPaths: [],
+        },
+        "driver.c",
+        host,
+        nativeToolchain,
+        "disabled",
+        undefined,
+        nativeBuildConfiguration,
+        { environment: { variables: { LD_LIBRARY_PATH: "/host" } } },
+        runtime(),
+      );
+      assert.notEqual(refused.exitStatus, 0);
       const extra = join(sdk.directory, "extra.h");
       await writeFile(extra, header);
       await assert.rejects(prepare(), /unapproved/u);
@@ -224,11 +245,17 @@ test(
         nativeTarget!,
       );
       const path = join(sdk.directory, "answer.h");
+      const objects: string[] = [];
+      let appendObject = false;
       let steps = 0;
       let change: ((cwd: string) => Promise<void>) | undefined;
       const host: CompilerHost = {
         ...concrete,
         async run(request) {
+          if (appendObject) {
+            appendObject = false;
+            objects.push(join(directory, "unapproved.o"));
+          }
           if (!change) return await concrete.run(request);
           steps++;
           assert.ok(request.args.includes("-c"));
@@ -259,10 +286,11 @@ test(
           undefined,
           runtime(inputs),
         );
+      appendObject = true;
       const uncached = await runNativeUnits(
         {
           sources: [{ source: driver, sourceName: "driver.c" }],
-          prebuiltObjectPaths: [],
+          prebuiltObjectPaths: objects,
         },
         "driver.c",
         host,
@@ -273,6 +301,7 @@ test(
         undefined,
         runtime(),
       );
+      assert.equal(objects.length, 1);
       assert.equal(uncached.exitStatus, 0, uncached.stderr);
       change = async () => assert.fail("Unexpected build step.");
       await assert.rejects(
@@ -297,13 +326,16 @@ test(
         await writeFile(join(cwd, "oseo-sdk", "answer.h"), "");
       await assert.rejects(run(), /SDK input/u);
       assert.equal(steps, 2);
+      change = async (cwd) => await writeFile(join(cwd, "answer.h"), "");
+      await assert.rejects(run(), /SDK input/u);
+      assert.equal(steps, 3);
       change = async () => {
         const replacement = join(directory, "other.a");
         await writeFile(replacement, "!<arch>\n");
         await rename(replacement, archive);
       };
       await assert.rejects(run(), /SDK input/u);
-      assert.equal(steps, 3);
+      assert.equal(steps, 4);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
