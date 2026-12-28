@@ -252,13 +252,26 @@ test(
         nativeTarget!,
       );
       const path = join(sdk.directory, "answer.h");
+      const execution = {};
+      let linked = false;
       const objects: string[] = [];
       let appendObject = false;
       let steps = 0;
       let change: ((cwd: string) => Promise<void>) | undefined;
       const host: CompilerHost = {
         ...concrete,
+        async captureEnvironment(policy) {
+          if (linked) {
+            linked = false;
+            Object.assign(execution, {
+              environment: { variables: { LD_PRELOAD: "/host" } },
+            });
+          }
+          return await concrete.captureEnvironment!(policy);
+        },
         async run(request) {
+          if (request.args.includes("oseo-sdk/provider.a")) linked = true;
+          assert.equal(request.environment?.variables.LD_PRELOAD, undefined);
           if (appendObject) {
             appendObject = false;
             objects.push(join(directory, "unapproved.o"));
@@ -305,9 +318,10 @@ test(
         "disabled",
         undefined,
         nativeBuildConfiguration,
-        undefined,
+        execution,
         runtime(),
       );
+      assert.ok(Object.hasOwn(execution, "environment"));
       assert.equal(objects.length, 1);
       assert.equal(uncached.exitStatus, 0, uncached.stderr);
       change = async () => assert.fail("Unexpected build step.");

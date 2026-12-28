@@ -1963,15 +1963,19 @@ async function executeNativeWorkflow(
       ))
   )
     throw new Error("Unapproved native SDK input.");
-  const execution =
-    !runtime.nativeInputs || options.execution?.environment == null
-      ? options.execution
-      : {
-          ...options.execution,
-          environment: snapshotEnvironment(options.execution.environment),
+  let execution = options.execution;
+  if (runtime.nativeInputs) {
+    // Pin absence as well as the contents of an explicit environment.
+    if (execution) {
+      execution = { ...execution };
+      if (execution.environment)
+        execution = {
+          ...execution,
+          environment: snapshotEnvironment(execution.environment),
         };
-  if (runtime.nativeInputs)
+    }
     await checkSdkEnvironment(host, execution?.environment);
+  }
   // An uncached SDK build still needs the same preflight and pinned bytes.
   const prepared =
     supplied ??
