@@ -160,6 +160,13 @@ continue while both previews remain pending. The historical `Math.atan2()`
 stack result remains a deferral. Its next attempt requires evidence at the
 matched conversion edges, including a sibling callback.
 
+The [version 1 screen](./docs/evidence/pow-ffi/SCREEN.md) found a
+bundled provider for `Math.pow()`. The
+[private entry](./docs/evidence/pow-ffi/README.md) reached its generated
+adapter but changed successful calls at the slot ceiling into `OSEO2001`
+and changed which limit failed first during coercion. Keep the C implementation.
+Both previews remain pending. A new entry lowering belongs in Type 3.
+
 ### Complete the expanded FFI plan
 
 After the Type 2 stage closes, complete
