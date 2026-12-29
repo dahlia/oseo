@@ -83,6 +83,15 @@ const formats: ReadonlySet<string> = new Set([
   "native-addon",
 ]);
 
+/**
+ * The findings that must keep a selected file out of the program, by the
+ * format that ADR 0033 gives it. The other formats are admitted.
+ */
+export const refusals: Readonly<Record<string, readonly string[]>> = {
+  commonjs: ["commonjs-dependency", "commonjs-entry"],
+  "native-addon": ["native-addon"],
+};
+
 /** The class of a lookup that selected no file. */
 export function hostFailure(finding: Diagnostic | undefined): {
   readonly failure: ResolutionFailure;

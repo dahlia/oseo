@@ -320,8 +320,8 @@ const externalTargets = [
   "@scope/plain",
   "@scope/plain/a.js",
   "@scope/plain/*",
-  "absent",
-  "absent/a.js",
+  "absent-fixture",
+  "absent-fixture/a.js",
   "owner",
   "owner/a",
   // None of these is a package name, which ends the whole request.
@@ -369,7 +369,9 @@ export const importsCase: fc.Arbitrary<ResolutionCase> = fc
               imports,
             }),
           }),
-          ...inDirectory(`${owner}/lib/node_modules/absent`, { "a.js": "" }),
+          ...inDirectory(`${owner}/lib/node_modules/absent-fixture`, {
+            "a.js": "",
+          }),
           ...inDirectory("node_modules/dep", {
             ...packageFiles,
             "package.json": manifestText({
@@ -389,7 +391,8 @@ export const importsCase: fc.Arbitrary<ResolutionCase> = fc
     };
   });
 
-const installNames = ["one", "two", "@scope/three"] as const;
+/** Not every tree has each of these, so none may exist above the tree. */
+const installNames = ["one-fixture", "two-fixture", "@scope/three"] as const;
 
 interface GeneratedPackage {
   readonly children: readonly (readonly [string, GeneratedPackage])[];

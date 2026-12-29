@@ -56,9 +56,11 @@ runs under both hosts and has the seed block `0x6000a300` to `0x6000a3ff`.
 | Installs       | `0x6000a302` | 150   | nested and linked copies, legacy entries, missing manifests, `type`, and self-reference |
 
 Every request must give the same real file or the same failure class, and a
-selected file must have the format that the ADR gives it. The classes join
-errors that differ only in name. A malformed specifier and a malformed target
-are one class, for example, because Node.js can blame either for a target.
+selected file must have the format that the ADR gives it. A selected CommonJS
+file or native addon must also be refused with its own finding, and any other
+selected file must be admitted. The classes join errors that differ only in
+name. A malformed specifier and a malformed target are one class, for example,
+because Node.js can blame either for a target.
 
 These inputs are outside the domain, because the two resolvers differ on them
 by decision or because Node.js contradicts itself. The integration tests ask

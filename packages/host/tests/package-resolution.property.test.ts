@@ -33,6 +33,7 @@ import {
   hostOutcome,
   installedFormat,
   openResolver,
+  refusals,
   resolveSpecifier,
 } from "../../../tests/fixtures/package-resolution/host-resolver.ts";
 import {
@@ -86,11 +87,20 @@ async function agreesWithNode(
       }
       assert.deepEqual(outcome, expected, request);
       if (answer.kind === "url") {
-        assert.equal(
-          result.observation?.format,
-          installedFormat(answer),
-          request,
+        const format = installedFormat(answer);
+        assert.equal(result.observation?.format, format, request);
+        const reasons = result.diagnostics.map(
+          (finding) => finding.packageProvenance?.classification.reason ?? "",
         );
+        const refusal = refusals[format];
+        if (refusal == null) {
+          assert.deepEqual(reasons, [], request);
+          assert.notEqual(result.canonicalId, undefined, request);
+        } else {
+          assert.equal(reasons.length, 1, request);
+          assert.ok(refusal.includes(reasons[0]!), request);
+          assert.equal(result.canonicalId, undefined, request);
+        }
       }
     }
   });
