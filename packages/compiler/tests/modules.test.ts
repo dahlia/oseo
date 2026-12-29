@@ -3158,6 +3158,18 @@ test("repeats lookups that a late package assignment outdates", async () => {
     );
     const traced = result.trace.requests[2];
     assert.equal(result.trace.packages[traced!.package!]?.name, "dependency");
+    // Diagnostics take a module's package from the graph, even when the lookup
+    // that found the package selected another file.
+    const early = `${libraryRoot}/early.js`;
+    assert.deepEqual(
+      result.graph?.modules.find(({ canonicalId }) => canonicalId === early)
+        ?.observation?.package,
+      libraryPackage,
+    );
+    const visit = result.trace.visits.find(
+      ({ canonicalId }) => canonicalId === early,
+    );
+    assert.equal(result.trace.packages[visit!.package!]?.name, "library");
   }
 });
 

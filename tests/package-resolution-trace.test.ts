@@ -378,6 +378,36 @@ test("an entry with a JSON name keeps its byte order mark", async () => {
   });
 });
 
+test("supplied text keeps the path that it was written with", async () => {
+  await tree(
+    {
+      "actual/nested/keep.txt": "",
+      "actual/value.js": "export {};\n",
+      "main.mjs": "export {};\n",
+    },
+    async (root) => {
+      await symlink("actual/nested", join(root, "link"), "dir");
+      const linked = await build(`${root}/link/../absent.mjs`, {
+        source: 'import "./value.js";\n',
+      });
+      assert.equal(linked.stderr, "");
+      assert.equal(
+        linked.traces[0]?.roots[0]?.canonicalId,
+        fileId(root, "actual/absent.mjs"),
+      );
+      if (platform === "win32") return;
+      // A URL would trim the last character and name the file beside it.
+      const similar = await build(`${root}/main.mjs\u0001`, {
+        source: 'import "./main.mjs";\n',
+      });
+      assert.equal(similar.stderr, "");
+      const id = fileId(root, "main.mjs");
+      assert.equal(similar.traces[0]?.roots[0]?.canonicalId, `${id}%01`);
+      assert.deepEqual(targets(similar.traces[0]), [["./main.mjs", id]]);
+    },
+  );
+});
+
 test("a cycle through supplied text ignores a query", async () => {
   await tree({}, async (root) => {
     for (const suffix of ["?x", "#x"]) {

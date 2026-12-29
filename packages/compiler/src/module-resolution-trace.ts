@@ -626,9 +626,36 @@ export function createModuleTraceRecorder(
     };
   };
 
+  const packageRoot: ModuleTraceRecorder["packageRoot"] = (canonicalId) => {
+    let innermost: string | undefined;
+    for (const { rootUrl } of packages.values()) {
+      if (
+        rootUrl != null &&
+        rootUrl.length > (innermost?.length ?? 0) &&
+        isInPackage(canonicalId, rootUrl)
+      ) {
+        innermost = rootUrl;
+      }
+    }
+    return innermost;
+  };
+
+  /**
+   * A module's package, which a lookup reported or whose directory contains
+   * the module. A lookup can find that directory after the module was visited.
+   */
+  const modulePackage = (
+    canonicalId: string,
+  ): ModulePackageObservation | undefined => {
+    const reported = facts.get(canonicalId)?.package;
+    if (reported != null) return reported;
+    const rootUrl = packageRoot(canonicalId);
+    return rootUrl == null ? undefined : { rootUrl };
+  };
+
   const moduleFacts: ModuleTraceRecorder["facts"] = (canonicalId) => {
     const module = facts.get(canonicalId);
-    const instance = completePackage(module?.package);
+    const instance = completePackage(modulePackage(canonicalId));
     return instance == null ? module : { ...module, package: instance };
   };
 
@@ -775,7 +802,7 @@ export function createModuleTraceRecorder(
         index,
         kind: visit.kind,
         outcome: visit.outcome,
-        ...traceFacts(facts.get(visit.canonicalId)),
+        ...traceFacts(moduleFacts(visit.canonicalId), visit.canonicalId),
         ...known({
           sourceDigest: facts.get(visit.canonicalId)?.sourceDigest,
           sourceHash: visit.sourceHash,
@@ -792,19 +819,7 @@ export function createModuleTraceRecorder(
     facts: moduleFacts,
     finish,
     observe,
-    packageRoot(canonicalId) {
-      let innermost: string | undefined;
-      for (const { rootUrl } of packages.values()) {
-        if (
-          rootUrl != null &&
-          rootUrl.length > (innermost?.length ?? 0) &&
-          isInPackage(canonicalId, rootUrl)
-        ) {
-          innermost = rootUrl;
-        }
-      }
-      return innermost;
-    },
+    packageRoot,
     request(site, attributes) {
       requests.push({ attributes, outcome: "resolved", site });
       return requests.length - 1;

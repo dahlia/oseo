@@ -76,7 +76,9 @@ Decisions
     trace. The request keeps the manifests of every attempt. No package is
     known in step 2, so nothing is repeated yet.
  -  Compilation diagnostics in a module get package provenance with the reason
-    `compile`. A Script's own diagnostics get none.
+    `compile`. A module that no lookup assigned belongs to the innermost known
+    package whose directory contains it, up to a nested *node\_modules/*. A
+    Script's own diagnostics get none.
 
 
 FFI confinement

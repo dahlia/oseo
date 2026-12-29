@@ -164,10 +164,17 @@ function isSameFile(
  * Name a file that does not exist through the real path of its nearest
  * existing directory, as the modules beside it are named.
  */
-async function filelessUrl(host: CompilerHost, url: string): Promise<string> {
+async function filelessUrl(
+  host: CompilerHost,
+  path: string,
+  url: string,
+): Promise<string> {
+  // A URL drops a link before ".." and a control character at the end, so
+  // the search starts from the path as it was written.
+  const location = sourceReadLocation(path);
   let directory: string;
   try {
-    directory = fileURLToPath(url);
+    directory = location instanceof URL ? fileURLToPath(location) : location;
   } catch {
     return url;
   }
@@ -253,7 +260,7 @@ function indexedFiles(
     async identifyEntry(path) {
       const { opens, url } = await locateEntry(host, path);
       const fileless = async (): Promise<EntryIdentity> => ({
-        canonicalId: await filelessUrl(host, url),
+        canonicalId: await filelessUrl(host, path, url),
         fileless: true,
         root: { writtenPath: path },
       });
