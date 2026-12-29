@@ -374,6 +374,12 @@ function invocationDiagnostic(
   value: CliInvocation,
   sourceId: string,
 ): Diagnostic | undefined {
+  if (value.extraConditions?.includes("types")) {
+    return hostDiagnostic(
+      sourceId,
+      "The 'types' condition cannot select executable source.",
+    );
+  }
   if (value.mode !== "execute") {
     const invalid =
       value.zig != null
@@ -1023,6 +1029,7 @@ function isModuleSource(
   sourcePath: string,
 ): boolean {
   if (
+    identity?.root.observation?.package?.rootUrl != null ||
     hasModulePathIntent(sourcePath) ||
     (identity != null && hasModulePathIntent(identity.canonicalId))
   ) {
@@ -2823,7 +2830,11 @@ export async function executeCliInvocation(
       );
     }
   }
-  const files = openModuleFiles(host, runtimeInput.abiVersion);
+  const files = openModuleFiles(
+    host,
+    runtimeInput.abiVersion,
+    invocation.extraConditions,
+  );
   let entry: EntryFile;
   try {
     if (manifest != null) {

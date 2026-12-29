@@ -1,0 +1,266 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import assert from "node:assert/strict";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+import {
+  targetForExecutionHost,
+  type ModuleResolutionTrace,
+} from "@oseo/compiler";
+import { createDenoHost, createNodeHost } from "@oseo/host";
+import {
+  defaultComponents,
+  parseCliRequest,
+  runNativeCli,
+} from "../src/index.ts";
+
+const host = "Deno" in globalThis ? createDenoHost() : createNodeHost();
+
+async function withInstall(use: (root: string, pkg: string) => Promise<void>) {
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), "oseo-conditions-")),
+  );
+  try {
+    const pkg = join(root, "node_modules", "pkg");
+    await mkdir(pkg, { recursive: true });
+    await use(root, pkg);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test("conditions apply to the root shortcut, run and build", () => {
+  for (const command of [[], ["run"], ["build"]]) {
+    const args = [
+      ...command,
+      "--conditions",
+      "node",
+      "app.js",
+      "--conditions=bun",
+    ];
+    const parsed = parseCliRequest({ args, version: "test" });
+    assert.equal(parsed.kind, "invoke");
+    assert.deepEqual(parsed.value.extraConditions, ["node", "bun"]);
+    const invalid = parseCliRequest({
+      args: [...args, "--conditions=types"],
+      version: "test",
+    });
+    assert.equal(invalid.kind, "result");
+    assert.match(invalid.value.stderr, /'types' condition/u);
+  }
+});
+
+test("package conditions select in manifest order", async () => {
+  await withInstall(async (root, pkg) => {
+    const entry = join(root, "entry.mjs");
+    await writeFile(entry, 'import "pkg";');
+    await writeFile(
+      join(pkg, "package.json"),
+      JSON.stringify({
+        exports: {
+          types: "./bad",
+          bun: "./bun.js",
+          browser: "./bad",
+          import: "./ok.js",
+        },
+        type: "module",
+      }),
+    );
+    await writeFile(join(pkg, "bun.js"), "export const bun = 1;");
+    await writeFile(join(pkg, "ok.js"), "export const ok = 2;");
+    for (const flags of [[], ["--conditions", "browser", "--conditions=bun"]]) {
+      const traces: ModuleResolutionTrace[] = [];
+      // eslint-disable-next-line no-await-in-loop -- Use separate builds.
+      const result = await runNativeCli(
+        {
+          args: ["build", "--dump-mir", ...flags, entry],
+          version: "test",
+        },
+        host,
+        undefined,
+        undefined,
+        {
+          observeModuleResolution(trace) {
+            traces.push(trace);
+          },
+        },
+      );
+      assert.equal(result.exitStatus, 0, result.stderr);
+      assert.deepEqual(
+        traces[0]?.conditions.active,
+        flags.length
+          ? ["browser", "bun", "import", "oseo"]
+          : ["import", "oseo"],
+      );
+      assert.deepEqual(traces[0]?.requests[0]?.selection?.[0]?.path, [
+        flags.length ? "bun" : "import",
+      ]);
+    }
+  });
+});
+
+test("installed entries use module goal and reject CommonJS", async () => {
+  await withInstall(async (_root, pkg) => {
+    const entry = join(pkg, "index.js");
+    await writeFile(entry, "console.log(this);");
+    const request = { args: ["build", "--dump-mir", entry], version: "test" };
+    const rejected = await runNativeCli(request, host);
+    assert.equal(rejected.exitStatus, 1);
+    assert.match(rejected.stderr, /commonjs-entry/u);
+    await writeFile(join(pkg, "package.json"), '{"type":"module"}');
+    const traces: ModuleResolutionTrace[] = [];
+    const built = await runNativeCli(request, host, undefined, undefined, {
+      observeModuleResolution(trace) {
+        traces.push(trace);
+      },
+    });
+    assert.equal(built.exitStatus, 0, built.stderr);
+    assert.equal(traces[0]?.visits[0]?.format, "esm");
+  });
+});
+
+test("installed JSON keeps the static attribute requirement", async () => {
+  await withInstall(async (root, pkg) => {
+    const entry = join(root, "main.mjs");
+    const request = { args: ["build", "--dump-mir", entry], version: "test" };
+    await writeFile(join(pkg, "data.json"), "{}");
+    await writeFile(entry, 'import "pkg/data.json";');
+    const rejected = await runNativeCli(request, host);
+    assert.equal(rejected.exitStatus, 1);
+    assert.match(rejected.stderr, /format finding: module-kind/u);
+    await writeFile(entry, 'import "pkg/data.json" with {type:"json"};');
+    const built = await runNativeCli(request, host);
+    assert.equal(built.exitStatus, 0, built.stderr);
+  });
+});
+
+test("package exports cannot expose private runtime entries", async () => {
+  await withInstall(async (root, pkg) => {
+    const entry = join(root, "main.mjs");
+    const secret = join(pkg, "private.ts");
+    await writeFile(entry, 'import "pkg";');
+    await writeFile(join(pkg, "package.json"), '{"exports":"./private.ts"}');
+    await writeFile(secret, "function hidden() { return 1; }");
+    const result = await runNativeCli(
+      {
+        args: ["build", "--dump-mir", entry],
+        version: "test",
+      },
+      host,
+      undefined,
+      undefined,
+      {
+        runtime: {
+          getRuntimeInput() {
+            return {
+              ...defaultComponents.runtime.getRuntimeInput(),
+              generatedInputs: [
+                {
+                  kind: "private-entry",
+                  name: "secret.c",
+                  url: pathToFileURL(secret),
+                  symbol: "oseo_private_entry_hidden",
+                  exportName: "hidden",
+                },
+              ],
+            };
+          },
+        },
+      },
+    );
+    assert.equal(result.exitStatus, 1);
+    assert.match(result.stderr, /private runtime entry/u);
+  });
+});
+
+test(
+  "a linked package cannot borrow a registered wrapper",
+  {
+    skip:
+      targetForExecutionHost(host.executionHost!) == null
+        ? "requires a supported native host"
+        : false,
+  },
+  async () => {
+    await withInstall(async (root) => {
+      const entry = join(root, "entry.ts");
+      const manifest = join(root, "ffi.json");
+      const wrapper = join(root, "lib", "wrapper.ts");
+      await mkdir(join(root, "lib"));
+      await symlink(
+        join(root, "lib"),
+        join(root, "node_modules", "linked"),
+        "dir",
+      );
+      await writeFile(
+        manifest,
+        JSON.stringify({
+          declarations: ["bytes.ffi.d.ts"],
+          importers: ["lib/wrapper.ts"],
+        }),
+      );
+      await writeFile(
+        join(root, "bytes.ffi.d.ts"),
+        [
+          "// @oseo-ffi-version 1",
+          '// @oseo-ffi-include "math.h"',
+          "// @oseo-ffi ldexp",
+          "// @oseo-ffi-abi (double, int) -> double",
+          "export function scale(value: number, exponent: number): number;",
+        ].join("\n"),
+      );
+      await writeFile(
+        wrapper,
+        'import {scale} from "../bytes.ffi.js"; scale(1,2);',
+      );
+      const build = () =>
+        runNativeCli(
+          {
+            args: ["build", "--module", "--dump-mir", "--ffi", manifest, entry],
+            version: "test",
+          },
+          host,
+          undefined,
+          undefined,
+          { experimentalUserFfi: true },
+        );
+      await writeFile(entry, 'import "./lib/wrapper.ts";');
+      const direct = await build();
+      assert.equal(direct.exitStatus, 0, direct.stderr);
+      await writeFile(
+        entry,
+        'import "./lib/wrapper.ts"; import "linked/wrapper.ts";',
+      );
+      const linked = await build();
+      assert.equal(linked.exitStatus, 1);
+      assert.match(linked.stderr, /Only root project modules/u);
+    });
+  },
+);

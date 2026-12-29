@@ -3831,9 +3831,20 @@ test("classifies module negatives by owned diagnostic phase", async () => {
       'import { gone } from "package-name";\n',
       "resolution",
     );
-    assert.equal(bareSpecifier.classification, "unsupported-profile-feature");
+    // A missing installation supplies no SyntaxError phase evidence.
+    assert.equal(bareSpecifier.classification, "semantic-failure");
+    assert.equal(bareSpecifier.observation.failedPhase, undefined);
+    assert.match(
+      bareSpecifier.observation.detail ?? "",
+      /Package not found: package-name\./u,
+    );
+    const unsupported = await run(
+      'import "https://example.org/dep.js";\n',
+      "resolution",
+    );
+    assert.equal(unsupported.classification, "unsupported-profile-feature");
     assert.equal(
-      bareSpecifier.observation.unsupportedCapability,
+      unsupported.observation.unsupportedCapability,
       "module-resolution-profile",
     );
   } finally {

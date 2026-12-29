@@ -238,9 +238,13 @@ export function entryObservation(
 function indexedFiles(
   host: CompilerHost,
   runtimeAbiVersion: string,
+  extraConditions: readonly string[],
 ): ModuleFiles {
   const index = createPackageIndex();
-  const files = createFileModuleResolution(index, { runtimeAbiVersion });
+  const files = createFileModuleResolution(index, {
+    runtimeAbiVersion,
+    extraConditions,
+  });
   /**
    * The text of an indexed entry. The loader strips a byte order mark from a
    * JSON module, but an entry with a JSON name is still JavaScript.
@@ -349,9 +353,10 @@ function suppliedFiles(
 export function openModuleFiles(
   host: CompilerHost,
   runtimeAbiVersion: string,
+  extraConditions: readonly string[] = [],
 ): ModuleFiles {
   return readsLocalFiles(host)
-    ? indexedFiles(host, runtimeAbiVersion)
+    ? indexedFiles(host, runtimeAbiVersion, extraConditions)
     : suppliedFiles(host, runtimeAbiVersion);
 }
 
