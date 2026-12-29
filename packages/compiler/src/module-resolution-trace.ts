@@ -265,7 +265,12 @@ export interface ModuleFailureSubject {
 
 /** Collects one build's observations as graph discovery makes them. */
 export interface ModuleTraceRecorder {
+  /** Add what the whole build established about an identified package. */
+  completePackage(
+    value: ModulePackageObservation | undefined,
+  ): ModulePackageObservation | undefined;
   fail(diagnostic: Diagnostic, subject: ModuleFailureSubject): void;
+  /** A module's facts, with its package completed by the whole build. */
   facts(canonicalId: string): ModuleFacts | undefined;
   finish(): ModuleResolutionTrace;
   /**
@@ -382,6 +387,8 @@ export function createModuleTraceRecorder(
    * What lookups and packages have established about each canonical manifest.
    */
   const canonicalFacts = new Map<string, ManifestFacts>();
+  /** The module that each selected URL led to. */
+  const destinations = new Map<string, string>();
   const packages = new Map<string, ModulePackageObservation>();
   const requests: RequestState[] = [];
   const roots: {
@@ -484,6 +491,14 @@ export function createModuleTraceRecorder(
       const field = observePackage(observation.package);
       if (field != null) conflicts.push(`package ${field}`);
     }
+    if (canonicalId != null && observation.selectedUrl != null) {
+      const destination = destinations.get(observation.selectedUrl);
+      if (destination == null) {
+        destinations.set(observation.selectedUrl, canonicalId);
+      } else if (destination !== canonicalId) {
+        conflicts.push("canonicalId");
+      }
+    }
     const earlier = canonicalId == null ? undefined : facts.get(canonicalId);
     if (earlier != null) {
       const field = contradictedModuleFact(earlier, observation);
@@ -501,17 +516,42 @@ export function createModuleTraceRecorder(
       const field = observePackage(modulePackage);
       if (field != null) conflicts.push(`package ${field}`);
     }
-    if (conflicts.length > 0 || canonicalId == null) return conflicts[0];
+    if (canonicalId == null) return conflicts[0];
+    // The first observation wins each fact, so a contradiction loses no other
+    // evidence. A package's facts belong together and are kept as a whole.
     const merged = known({
       format: earlier?.format ?? observation.format,
-      package: modulePackage,
+      package: conflicts.length > 0 ? earlier?.package : modulePackage,
       scopeManifestUrl:
         earlier?.scopeManifestUrl ?? observation.scopeManifestUrl,
       sourceDigest: earlier?.sourceDigest ?? observation.sourceDigest,
     });
     if (Object.keys(merged).length > 0) facts.set(canonicalId, merged);
-    return undefined;
+    return conflicts[0];
   };
+
+  const completePackage: ModuleTraceRecorder["completePackage"] = (value) => {
+    const key = packageKey(value);
+    return mergePackage(value, key == null ? undefined : packages.get(key));
+  };
+
+  const moduleFacts: ModuleTraceRecorder["facts"] = (canonicalId) => {
+    const module = facts.get(canonicalId);
+    const instance = completePackage(module?.package);
+    return instance == null ? module : { ...module, package: instance };
+  };
+
+  /** A request's own package, identified by its module's when it is partial. */
+  const observedPackageKey = (
+    observation: ModuleFacts | undefined,
+    canonicalId?: string,
+  ): string | undefined =>
+    packageKey(
+      mergePackage(
+        observation?.package,
+        canonicalId == null ? undefined : facts.get(canonicalId)?.package,
+      ),
+    );
 
   const finish = (): ModuleResolutionTrace => {
     const manifestRecords = Array.from(
@@ -544,11 +584,33 @@ export function createModuleTraceRecorder(
       observation?.manifests?.map(({ observedUrl }) =>
         manifestIndices.get(observedUrl)!,
       );
-    const packageIndices = new Map(
-      [...packages.keys()].map((key, index) => [key, index]),
+    const referenced = new Set<string | undefined>([
+      ...Array.from(roots, ({ canonicalId, kind, root }) =>
+        observedPackageKey(
+          root?.observation,
+          kind === "module" ? canonicalId : undefined,
+        ),
+      ),
+      ...Array.from(requests, ({ canonicalId, observation }) =>
+        observedPackageKey(observation, canonicalId),
+      ),
+      ...Array.from(facts.values(), (value) => packageKey(value.package)),
+    ]);
+    // A partial record gives way to the instance that its module was found in.
+    const packageRecords = [...packages].filter(
+      ([key, value]) => value.rootUrl != null || referenced.has(key),
     );
-    const traceFacts = (value: ModuleFacts | undefined): ModuleTraceFacts => {
-      const key = packageKey(value?.package);
+    const packageIndices = new Map(
+      packageRecords.map(([key], index) => [key, index]),
+    );
+    const traceFacts = (
+      value: ModuleFacts | undefined,
+      canonicalId?: string,
+    ): ModuleTraceFacts => {
+      const key =
+        value?.package == null
+          ? undefined
+          : observedPackageKey(value, canonicalId);
       return known({
         format: value?.format,
         package: key == null ? undefined : packageIndices.get(key),
@@ -572,7 +634,7 @@ export function createModuleTraceRecorder(
       })),
       kind: "module-resolution-trace",
       manifests: manifestRecords,
-      packages: Array.from(packages.values(), (value, index) => ({
+      packages: Array.from(packageRecords, ([, value], index) => ({
         index,
         ...known({
           manifest: reference(value.manifestUrl),
@@ -586,7 +648,7 @@ export function createModuleTraceRecorder(
         attributes: request.attributes,
         index,
         outcome: request.outcome,
-        ...traceFacts(request.observation),
+        ...traceFacts(request.observation, request.canonicalId),
         ...known({
           canonicalId: request.canonicalId,
           manifests: consulted(request.observation),
@@ -602,7 +664,10 @@ export function createModuleTraceRecorder(
       roots: Array.from(roots, ({ canonicalId, kind, root }) => ({
         canonicalId,
         kind,
-        ...traceFacts(root?.observation),
+        ...traceFacts(
+          root?.observation,
+          kind === "module" ? canonicalId : undefined,
+        ),
         ...known({
           manifests: consulted(root?.observation),
           selectedUrl: root?.observation?.selectedUrl,
@@ -629,7 +694,8 @@ export function createModuleTraceRecorder(
     fail(diagnostic, subject) {
       failures.push({ diagnostic, subject });
     },
-    facts: (canonicalId) => facts.get(canonicalId),
+    completePackage,
+    facts: moduleFacts,
     finish,
     observe,
     request(site, attributes) {

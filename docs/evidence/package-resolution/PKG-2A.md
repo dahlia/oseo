@@ -31,6 +31,9 @@ Decisions
  -  Two different facts about the same module, package, or manifest fail the
     build with `OSEO3001`, in either order. A later lookup can still assign a
     package to a file first reached by its path.
+ -  A contradiction can also join two kinds of record. A package must match its
+    root manifest, and one selected URL must lead to one module. The first
+    observation wins each fact, and the trace keeps the rest.
  -  Paths that lead to one canonical manifest keep separate records and must
     agree on its contents. Provenance is completed when discovery ends, so a
     module that failed first can still name a package found later.

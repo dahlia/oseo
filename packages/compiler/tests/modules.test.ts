@@ -2236,7 +2236,7 @@ test("rejects contradictory observations in either order", async () => {
     loads: {
       [widgetId]: {
         diagnostics: [],
-        observation: { format: "json" },
+        observation: { format: "json", sourceDigest: "sha256:03" },
         source: { source: "", sourceHash: "widget", sourceId: widgetId },
       },
     },
@@ -2249,6 +2249,9 @@ test("rejects contradictory observations in either order", async () => {
   assert.equal(loaded.graph, undefined);
   assert.equal(loaded.diagnostics.length, 1);
   assert.equal(loaded.trace.visits.at(-1)?.outcome, "load-failed");
+  // The contradiction leaves the other facts from the load in the trace.
+  assert.equal(loaded.trace.visits.at(-1)?.format, "esm");
+  assert.equal(loaded.trace.visits.at(-1)?.sourceDigest, "sha256:03");
 
   // A lookup may name the package of a file first reached by its path.
   const assigned = await buildTrace({
@@ -2479,5 +2482,101 @@ test("keeps a Script's package for a later link failure", async () => {
   assert.deepEqual(
     provenance?.importerChain?.map((site) => site.referrer.kind),
     ["script"],
+  );
+});
+
+/** Resolve two requests to the given modules through the given URLs. */
+function buildSelections(
+  targets: readonly string[],
+  selected: readonly string[],
+) {
+  return buildTrace({
+    modules: { [traceEntry]: [{ value: "first" }, { value: "second" }] },
+    resolutions: Object.fromEntries(
+      ["first", "second"].map((name, index) => [
+        name,
+        {
+          canonicalId: targets[index]!,
+          diagnostics: [],
+          observation: { selectedUrl: selected[index]! },
+        },
+      ]),
+    ),
+  });
+}
+
+test("rejects one selected URL with two canonical modules", async () => {
+  const selectedUrl = "file:///app/link.js";
+  const other = "file:///store/other.js";
+  for (const targets of [
+    [widgetId, other],
+    [other, widgetId],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const result = await buildSelections(targets, [selectedUrl, selectedUrl]);
+    assert.equal(result.graph, undefined);
+    assert.deepEqual(
+      result.diagnostics.map(({ message }) => message),
+      contradictory("canonicalId"),
+    );
+  }
+  // Two paths may still lead to one module.
+  const aliased = await buildSelections(
+    [widgetId, widgetId],
+    [selectedUrl, "file:///app/other-link.js"],
+  );
+  assert.deepEqual(aliased.diagnostics, []);
+});
+
+test("shares one package record between partial observations", async () => {
+  const sibling = `${widgetRoot}/sibling.js`;
+  const rooted = { package: { rootUrl: widgetRoot } };
+  const versioned = { package: { version: "1.0.0" } };
+  for (const [resolved, loaded] of [
+    [rooted, versioned],
+    [versioned, rooted],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const result = await buildTrace({
+      loads: {
+        [widgetId]: {
+          diagnostics: [],
+          observation: loaded,
+          source: { source: "", sourceHash: "widget", sourceId: widgetId },
+        },
+      },
+      modules: { [traceEntry]: [{ value: "alias" }] },
+      resolutions: {
+        alias: {
+          canonicalId: widgetId,
+          diagnostics: [],
+          observation: resolved,
+        },
+      },
+    });
+    assert.deepEqual(result.trace.packages, [
+      { index: 0, rootUrl: widgetRoot, version: "1.0.0" },
+    ]);
+    assert.equal(result.trace.requests[0]?.package, 0);
+    assert.equal(result.trace.visits.at(-1)?.package, 0);
+  }
+
+  // Another module of the instance names it after the first one failed.
+  const failed = await buildTrace({
+    modules: { [traceEntry]: [{ value: "first" }, { value: "second" }] },
+    rejected: [widgetId],
+    resolutions: {
+      first: { canonicalId: widgetId, diagnostics: [], observation: rooted },
+      second: {
+        canonicalId: sibling,
+        diagnostics: [],
+        observation: { package: widgetObservation.package },
+      },
+    },
+  });
+  const { requestedName: _, ...instance } = widgetObservation.package;
+  assert.deepEqual(
+    failed.diagnostics.map((failure) => failure.packageProvenance?.package),
+    [instance],
   );
 });

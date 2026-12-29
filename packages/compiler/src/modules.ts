@@ -498,8 +498,10 @@ async function discoverModules(
   ): ModulePackageObservation | undefined =>
     referrer.kind === "module"
       ? recorder.facts(referrer.id)?.package
-      : scripts.find((script) => script.canonicalId === referrer.id)?.root
-          ?.observation?.package;
+      : recorder.completePackage(
+          scripts.find((script) => script.canonicalId === referrer.id)?.root
+            ?.observation?.package,
+        );
 
   /**
    * Report one finding. Its provenance waits until discovery ends, because
@@ -524,7 +526,7 @@ async function discoverModules(
             origin == null ? undefined : referrerPackage(origin.referrer),
           origin,
           package: targetPackage(
-            observation?.package,
+            recorder.completePackage(observation?.package),
             canonicalId == null
               ? undefined
               : recorder.facts(canonicalId)?.package,
