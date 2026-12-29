@@ -102,21 +102,38 @@ async function writtenUrl(host: CompilerHost, path: string): Promise<string> {
     : await host.canonicalizeFile(path);
 }
 
+interface EntryLocation {
+  /** Whether the path as written opens something. */
+  readonly opens: boolean;
+  readonly url: string;
+}
+
 /**
- * The absolute URL of the file that a path opens. An operating system follows
- * a symbolic link before the ".." after it, and a URL cannot express that, so
- * such a path is replaced by the real path of the file it opens.
+ * Locate the file that a path opens. An operating system follows a symbolic
+ * link before the ".." after it, and refuses "absent/../main.js" and
+ * "main.js/". A URL expresses none of that, so the written path decides, and
+ * a path that opens another file than its URL is replaced by the real path.
  */
-async function entryUrl(host: CompilerHost, path: string): Promise<string> {
+async function locateEntry(
+  host: CompilerHost,
+  path: string,
+): Promise<EntryLocation> {
   const url = await writtenUrl(host, path);
-  if (URL.canParse(path) || !path.split(/[\\/]/u).includes("..")) return url;
+  if (host.describeFile == null || URL.canParse(path)) {
+    return { opens: true, url };
+  }
   const [written, normalized] = await Promise.all([
-    host.describeFile?.(path),
-    host.describeFile?.(fileURLToPath(url)),
+    host.describeFile(path),
+    host.describeFile(fileURLToPath(url)),
   ]);
-  return written == null || written.realPath === normalized?.realPath
-    ? url
-    : canonicalizeFileModuleUrl(pathToFileURL(written.realPath));
+  if (written == null) return { opens: false, url };
+  return {
+    opens: true,
+    url:
+      written.realPath === normalized?.realPath
+        ? url
+        : canonicalizeFileModuleUrl(pathToFileURL(written.realPath)),
+  };
 }
 
 /**
@@ -187,7 +204,13 @@ function indexedFiles(
     loader: files.loader,
     resolver: files.resolver,
     async identifyEntry(path) {
-      const url = await entryUrl(host, path);
+      const { opens, url } = await locateEntry(host, path);
+      const fileless = async (): Promise<EntryIdentity> => ({
+        canonicalId: await filelessUrl(host, url),
+        fileless: true,
+        root: { writtenPath: path },
+      });
+      if (!opens) return await fileless();
       const result = await files.resolveEntry(url);
       const { canonicalId, observation } = result;
       if (canonicalId != null) {
@@ -200,22 +223,21 @@ function indexedFiles(
           },
         };
       }
-      if (!findsNoFile(result)) return result;
-      return {
-        canonicalId: await filelessUrl(host, url),
-        fileless: true,
-        root: { writtenPath: path },
-      };
+      return findsNoFile(result) ? await fileless() : result;
     },
     async readEntry(path, verified) {
-      const result = await files.resolveEntry(await entryUrl(host, path));
-      const { canonicalId, observation } = result;
-      if (canonicalId == null) {
-        if (!findsNoFile(result)) return result;
-        // A pipe has text without being a file that the index can identify.
-        return suppliedEntry(
+      // A pipe has text without being a file that the index can identify, and
+      // a path that opens nothing fails here as the host reports it.
+      const read = async (): Promise<EntryFile> =>
+        suppliedEntry(
           verified ?? (await host.readTextFile(sourceReadLocation(path))),
         );
+      const { opens, url } = await locateEntry(host, path);
+      if (!opens) return await read();
+      const result = await files.resolveEntry(url);
+      const { canonicalId, observation } = result;
+      if (canonicalId == null) {
+        return findsNoFile(result) ? await read() : result;
       }
       const loaded = await files.loader.load(canonicalId);
       if (loaded.source == null) throw new Error("The entry was not read.");

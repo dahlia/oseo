@@ -3162,12 +3162,26 @@ test("repeats lookups that a late package assignment outdates", async () => {
 });
 
 test("rejects a lookup that a late assignment changes", async () => {
-  const other = "file:///app/other.js";
+  const manifest = {
+    observedUrl: "file:///app/node_modules/other/package.json",
+    outcome: "missing",
+  } as const;
+  const changed = {
+    canonicalId: "file:///app/other.js",
+    diagnostics: [],
+    observation: { manifests: [manifest] },
+  };
   for (const script of [false, true]) {
     // eslint-disable-next-line no-await-in-loop -- Cases are independent.
-    const result = await buildLateAssignment(
-      [lateAnswer, { canonicalId: other, diagnostics: [] }],
-      { direct: true, script },
+    const result = await buildLateAssignment([lateAnswer, changed], {
+      direct: true,
+      script,
+    });
+    // The changed lookup is refused, and what it consulted stays in the trace.
+    assert.ok(
+      result.trace.manifests.some(
+        ({ observedUrl }) => observedUrl === manifest.observedUrl,
+      ),
     );
     assert.equal(result.graph, undefined);
     const importer = `${libraryRoot}/${script ? "setup" : "early"}.js`;

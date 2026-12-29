@@ -22,6 +22,7 @@ import {
   link,
   mkdir,
   mkdtemp,
+  readFile,
   realpath,
   rename,
   rm,
@@ -689,14 +690,19 @@ test("spells real paths as module identities, one for each path", () =>
       ...(platform === "win32" ? [] : [["a?b.js", "a%3Fb.js"] as const]),
     ] as const;
     const host = createNodeHost();
+    // A filesystem can treat names that differ in case or normalization as one
+    // file, and an index keeps the first contents, so write every file first.
+    for (const [name] of names) {
+      // eslint-disable-next-line no-await-in-loop -- The last write wins.
+      await writeFile(file(name), `export default ${JSON.stringify(name)};`);
+    }
     const resolution = createFileModuleResolution(createPackageIndex());
     const seen = new Map<string, string>();
     for (const [name, escaped] of names) {
-      const path = fileURLToPath(file(name));
-      // eslint-disable-next-line no-await-in-loop -- Create the file first.
-      await writeFile(path, `export default ${JSON.stringify(name)};`);
       // eslint-disable-next-line no-await-in-loop -- Compare each real path.
-      const canonicalId = await host.canonicalizeFile?.(await realpath(path));
+      const path = await realpath(file(name));
+      // eslint-disable-next-line no-await-in-loop -- Compare each real path.
+      const canonicalId = await host.canonicalizeFile?.(path);
       assert.ok(canonicalId != null);
       // eslint-disable-next-line no-await-in-loop -- Check each spelling.
       const { canonicalId: resolved } = await resolution.resolver.resolve(
@@ -713,11 +719,12 @@ test("spells real paths as module identities, one for each path", () =>
       assert.equal(resolved, canonicalId);
       // eslint-disable-next-line no-await-in-loop -- Check each spelling.
       const { source } = await resolution.loader.load(canonicalId);
-      assert.equal(source?.source, `export default ${JSON.stringify(name)};`);
-      seen.set(canonicalId, name);
+      // eslint-disable-next-line no-await-in-loop -- Check each spelling.
+      assert.equal(source?.source, await readFile(path, "utf8"));
+      assert.equal(seen.get(canonicalId) ?? path, path);
+      seen.set(canonicalId, path);
     }
-    // macOS can treat the two spellings of one accented letter as one file.
-    assert.ok(seen.size >= names.length - 1);
+    assert.equal(seen.size, new Set(seen.values()).size);
     if (platform === "linux") assert.equal(seen.size, names.length);
 
     // An escape that decodes to the same character names the same file.

@@ -243,6 +243,26 @@ test("an entry path is followed as the filesystem follows it", async () => {
   );
 });
 
+test("an entry path that opens nothing is refused", async () => {
+  await tree({ "main.mjs": "export {};\n" }, async (root) => {
+    // Each names main.mjs once its text is normalized.
+    for (const written of [
+      `${root}/absent/../main.mjs`,
+      `${root}/main.mjs/../main.mjs`,
+      `${root}/main.mjs/`,
+    ]) {
+      for (const each of hosts) {
+        const { exitStatus, stderr, traces } = await build(written, {
+          host: each,
+        });
+        assert.equal(exitStatus, 1, written);
+        assert.match(stderr, /could not be read|ENOENT|ENOTDIR/u);
+        assert.deepEqual(traces, []);
+      }
+    }
+  });
+});
+
 test("supplied text belongs to the path it was given for", async () => {
   await tree({ "lib/value.js": "export const value = 1;\n" }, async (root) => {
     await symlink("lib", join(root, "link"), "dir");

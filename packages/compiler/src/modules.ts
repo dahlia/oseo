@@ -773,13 +773,18 @@ async function discoverModules(
       }
       return;
     }
-    const conflict =
-      changedLookup(site, canonicalId, observation) ??
-      observeModule(
-        canonicalId,
-        observation,
-        loadedSources.get(site.canonicalId),
-      );
+    const changed = changedLookup(site, canonicalId, observation);
+    // A changed lookup says nothing about the target that was visited, but
+    // the manifests and packages that it consulted still belong in the trace.
+    const observed =
+      changed == null
+        ? observeModule(
+            canonicalId,
+            observation,
+            loadedSources.get(site.canonicalId),
+          )
+        : recorder.observe(undefined, observation);
+    const conflict = changed ?? observed;
     if (conflict != null) {
       recorder.settle(request, "refused");
       report(
