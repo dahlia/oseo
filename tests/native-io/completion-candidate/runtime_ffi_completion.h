@@ -84,12 +84,17 @@ typedef OseoResult (*OseoCompletionSettle)(
  * outlives every context that prepares an operation of it.
  */
 typedef struct {
-    /* Bounds on the count of an OK completion, checked before any copy. */
+    /*
+     * Bounds on the count of an OK completion, checked before any copy. A
+     * count above the runtime's ArrayBuffer data limit is invalid whatever
+     * the maximum says.
+     */
     size_t minimum_count;
     size_t maximum_count;
     /*
      * Frees result storage a post handed over. It runs exactly once for
-     * each accepted post with storage, on the owning thread.
+     * each accepted post with storage, on the owning thread. A class
+     * without it carries no results: a post with storage is refused.
      */
     void (*release)(void *storage, size_t capacity);
     /*
@@ -179,7 +184,8 @@ OseoResult oseo_internal_ffi_completion_queue_acquire(
  * Any thread. Makes the operation terminal. An accepted post hands
  * `storage` to the queue and returns true. A refused post returns false
  * and leaves `storage` with the caller: the token is unknown or already
- * delivered, it already has a post, or the context is gone.
+ * delivered, it already has a post, the context is gone, or the post
+ * carries storage for a class that has no `release`.
  */
 bool oseo_ffi_completion_post(
     OseoCompletionQueue *queue,

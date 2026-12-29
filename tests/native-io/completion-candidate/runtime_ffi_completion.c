@@ -51,6 +51,13 @@ typedef int CompletionMutex;
 #endif
 
 /*
+ * The largest result a delivery copies. It is the data block limit of
+ * runtime_array_buffer.c, which the result buffer does not pass through
+ * because its block is requested separately.
+ */
+#define OPERATION_RESULT_LIMIT UINT64_C(8589934592)
+
+/*
  * The operation table and completion queue of the candidate completion
  * model (proposed ADR 0039).
  *
@@ -514,7 +521,9 @@ bool oseo_ffi_completion_post(
     queue_lock(queue);
     OseoOperation *operation =
         queue->closed ? NULL : slots_find(queue, token);
-    bool accepted = operation != NULL && !operation->posted;
+    /* Storage the class could never free stays with the producer. */
+    bool accepted = operation != NULL && !operation->posted &&
+        (storage == NULL || operation->operation_class->release != NULL);
     if (accepted) {
         operation->posted = true;
         operation->status = status;
@@ -651,6 +660,7 @@ OseoResult oseo_internal_ffi_completions_deliver(
         (operation->count > operation->capacity ||
          operation->count < operation_class->minimum_count ||
          operation->count > operation_class->maximum_count ||
+         (uint64_t)operation->count > OPERATION_RESULT_LIMIT ||
          (operation->count != 0u && operation->storage == NULL))) {
         status = OSEO_COMPLETION_INVALID;
     }

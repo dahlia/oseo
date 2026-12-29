@@ -1114,6 +1114,69 @@ static void check_handle_drain(void) {
     assert(released_resources == 1u);
 }
 
+static size_t class_releases;
+
+static void count_release(void *storage, size_t capacity) {
+    (void)storage;
+    (void)capacity;
+    class_releases += 1u;
+}
+
+/*
+ * Two classes the bridge does not have. One has no release function, so
+ * a post that carries storage is refused and the storage stays with the
+ * producer. The other admits any count, and a count above the runtime's
+ * ArrayBuffer limit is still invalid: the storage is released once and
+ * the default mapping rejects with the fallback value.
+ */
+static void check_class_limits(void) {
+    static const OseoOperationClass bare = {0u, 0u, NULL, NULL, NULL, NULL};
+    static const OseoOperationClass wide = {
+        0u, SIZE_MAX, count_release, NULL, NULL, NULL,
+    };
+    static unsigned char byte;
+    const size_t over = (size_t)(UINT64_C(8589934592) + 1u);
+    for (int large = 0; large < 2; ++large) {
+        World world;
+        world_open(&world, true, collecting);
+        OseoContext *context = &world.context;
+        OseoCompletionQueue *queue = NULL;
+        require_normal(
+            oseo_internal_ffi_completion_queue_acquire(context, &queue));
+        live[PROMISE] =
+            require_normal(oseo_private_realm_create_promise(context));
+        const OseoValue roots[2] = {live[PROMISE], live[FALLBACK]};
+        OseoOperation *operation = NULL;
+        require_normal(oseo_internal_ffi_operation_prepare(context,
+            large != 0 ? &wide : &bare, roots, 2u, &operation));
+        const uint64_t token =
+            oseo_internal_ffi_operation_publish(context, operation);
+        class_releases = 0u;
+        if (large != 0) {
+            assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_OK,
+                0, &byte, over, over));
+        } else {
+            assert(!oseo_ffi_completion_post(queue, token,
+                OSEO_COMPLETION_OK, 0, &byte, 0u, 1u));
+            assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_OK,
+                0, NULL, 0u, 0u));
+        }
+        react(context, true);
+        react(context, false);
+        run_loop(&world);
+        if (large != 0) {
+            expect_events(REJECTED_A, REJECTED_B);
+            assert(live[EVENT_BASE] == live[FALLBACK]);
+        } else {
+            expect_events(FULFILLED_A, FULFILLED_B);
+            expect_bytes(live[EVENT_BASE], 0u);
+        }
+        assert(class_releases == (large != 0 ? 1u : 0u));
+        oseo_ffi_completion_queue_release(queue);
+        world_close(&world);
+    }
+}
+
 /* Every scenario runs without and then with forced collection. */
 static void check_path(const Path *selected) {
     path = selected;
@@ -1137,6 +1200,7 @@ static void check_path(const Path *selected) {
         check_reservation_failure();
         check_unhandled_attachment();
         check_handle_drain();
+        check_class_limits();
         for (size_t i = 0; i < 20u; ++i) check_blocking(i % 2u == 0u);
         const size_t cancelled = check_cancellation_race(40u);
         printf("%s: %zu of 40 raced cancellations won%s\n", path->name,
