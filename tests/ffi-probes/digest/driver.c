@@ -189,6 +189,24 @@ static OseoResult start(OseoContext *ctx) {
     return oseo_private_entry_ffi_digest_async(ctx, oseo_undefined(), 4, live);
 }
 
+/* An unavailable delivery path must stop even the first native create. */
+static void unavailable_delivery(void) {
+    OseoContext ctx;
+    OseoRootFrame frame;
+    init(&ctx, &frame, "buffer", "ordinary", 0, 3, 97, 1, NORMAL);
+    oseo_context_restrict_clock(&ctx,
+        OSEO_CLOCK_RESTRICT_PRIMARY_WAKEUP | OSEO_CLOCK_RESTRICT_PIPE_WAKEUP);
+    OseoResult result = start(&ctx);
+    assert(result.status == OSEO_STATUS_THROW && ctx.has_diagnostic);
+    assert(!strcmp(ctx.error_code, "OSEO2001"));
+    assert(copied == 3 && !digest_counts.created && !digest_counts.submissions);
+    OseoOperationCounts counts;
+    oseo_internal_ffi_operation_counts(&ctx, &counts);
+    assert(!counts.prepared && !counts.in_flight && !counts.delivered);
+    assert(!oseo_ffi_completion_live_queues());
+    cleanup(&ctx, &frame);
+}
+
 static void hex(OseoValue result, char *text) {
     assert(is_array_buffer(result));
     OseoArrayBuffer *buffer = array_buffer_object(result);
@@ -207,6 +225,10 @@ static void check(const char *kind, const char *state, size_t offset,
     int success = !shared && (mode == NORMAL || mode == MUTATE_NAME);
     size_t size = !strcmp(state, "ordinary") ? length : 0;
     live[PROMISE] = ok(start(&ctx));
+    /* Check the shell before collection or context teardown can close it. */
+    assert(digest_counts.closed == digest_counts.created);
+    if (mode == QUEUE_FAILURE || mode == START_FAILURE)
+        assert(digest_counts.freed == 1);
     assert(oseo_promise_state(live[PROMISE]) ==
         (early ? OSEO_PROMISE_REJECTED : OSEO_PROMISE_PENDING));
     assert(reads == (unsigned)(mode == THROW_NAME || mode == MUTATE_NAME));
@@ -337,6 +359,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     puts(digest_library());
+    unavailable_delivery();
     synchronous();
     for (int mode = NORMAL; mode <= MUTATE_NAME; mode++) {
         check("uint8", "ordinary", 0, 3, 97, 1, mode, text);
