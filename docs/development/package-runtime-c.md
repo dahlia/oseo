@@ -49,6 +49,17 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-168`
+--------------------
+
+A registered native site can enter a trusted generated entry through a
+reverse adapter. *runtime\_ffi\_hook.c* checks the calling thread and the
+collection phase, charges the adapter's frame, roots the values and the lease
+token, and accepts only a declared result. The entry adopts a lent scratch
+lease with `oseo_private_lease_open()`. `OseoContext` gains the owning thread's
+number and a collection flag.
+
+
 Runtime ABI `m5-167`
 --------------------
 
