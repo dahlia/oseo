@@ -205,10 +205,14 @@ static void fixed_checks(void) {
     fill(nul, sizeof(nul));
     OseoHookResult result = parse_hook(sizeof(nul));
     assert(result.status == OSEO_HOOK_THROW && !context.has_diagnostic);
+    assert(is_object(result.value));
+    OseoRootFrame thrown = {NULL, &result.value, 1u};
+    oseo_roots_push(&context, &thrown);
     OseoValue prototype = checked(oseo_intrinsic(
         &context, OSEO_INTRINSIC_RANGE_ERROR_PROTOTYPE));
     assert(checked(oseo_internal_get_prototype(&context, result.value)) ==
         prototype);
+    oseo_roots_pop(&context, &thrown);
     compare_parse("1e2e", 4u, NAN);
     compare_parse("12junk", 6u, NAN);
     result = format_hook(oseo_number(12), 2u, 2);
