@@ -66,7 +66,15 @@ function assertScalarArithmetic(source: string): void {
       if (!isObject(type)) return [];
       return [type.label === "name" ? String(value) : source.slice(start, end)];
     }) ?? [];
-  for (const operand of ["left", "right"]) {
+  const exported = program.body.find(
+    (statement) => statement.type === "ExportNamedDeclaration",
+  );
+  assert.ok(exported?.declaration?.type === "FunctionDeclaration");
+  const { body, params } = exported.declaration;
+  assert.equal(params.length, 3);
+  for (const parameter of params.slice(1)) {
+    assert.ok(parameter.type === "Identifier");
+    const operand = parameter.name;
     const occurrences = lexemes.flatMap((lexeme, index) =>
       lexeme === operand ? [index] : [],
     );
@@ -75,8 +83,8 @@ function assertScalarArithmetic(source: string): void {
       2,
       `The ${operand} operand must be used only to open a view.`,
     );
-    const [parameter, use] = occurrences;
-    assert.deepEqual(lexemes.slice(parameter!, parameter! + 3), [
+    const [declaration, use] = occurrences;
+    assert.deepEqual(lexemes.slice(declaration!, declaration! + 3), [
       operand,
       ":",
       "bigint",
@@ -89,11 +97,7 @@ function assertScalarArithmetic(source: string): void {
     ]);
   }
 
-  const exported = program.body.find(
-    (statement) => statement.type === "ExportNamedDeclaration",
-  );
-  assert.ok(exported?.declaration?.type === "FunctionDeclaration");
-  const statements = exported.declaration.body.body.flatMap((statement) =>
+  const statements = body.body.flatMap((statement) =>
     statement.type === "IfStatement" &&
     statement.consequent.type === "BlockStatement"
       ? statement.consequent.body
@@ -129,6 +133,21 @@ test("the oracle refuses direct BigInt operand operations", async () => {
       /only to open a view/u,
     );
   }
+
+  const aliased = entry
+    .replace("left: bigint", "lhs: bigint")
+    .replace("right: bigint", "rhs: bigint")
+    .replace(
+      "let a: symbol = openBigIntView(left);",
+      `
+      const left: bigint = lhs;
+      const right: bigint = rhs;
+      if (multiply && lhs === rhs) return lhs * rhs;
+      let a: symbol = openBigIntView(left);
+    `,
+    );
+  assert.match(aliased, /return lhs \* rhs/u);
+  assert.throws(() => assertScalarArithmetic(aliased), /only to open a view/u);
 });
 
 test("the oracle refuses arithmetic on a published BigInt", async () => {
