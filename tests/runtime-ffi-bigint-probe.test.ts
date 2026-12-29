@@ -61,6 +61,26 @@ function assertScalarArithmetic(source: string): void {
     plugins: ["typescript"],
     tokens: true,
   });
+  const imports = program.body
+    .filter((statement) => statement.type === "ImportDeclaration")
+    .flatMap((declaration) => declaration.specifiers);
+  let publicationImports = 0;
+  for (const specifier of imports) {
+    assert.ok(specifier.type === "ImportSpecifier");
+    const imported =
+      specifier.imported.type === "Identifier"
+        ? specifier.imported.name
+        : specifier.imported.value;
+    if (imported === "publishBigInt") {
+      publicationImports++;
+      assert.equal(
+        specifier.local.name,
+        imported,
+        "The fixture must import publication without an alias.",
+      );
+    }
+  }
+  assert.equal(publicationImports, 1);
   const lexemes =
     tokens?.flatMap(({ type, value, start, end }) => {
       if (!isObject(type)) return [];
@@ -164,6 +184,25 @@ test("the oracle refuses arithmetic on a published BigInt", async () => {
       /returned directly/u,
     );
   }
+
+  const aliased = entry
+    .replace(
+      "  publishBigInt,",
+      ["  publishBigInt,", '  "publishBigInt" as finish,'].join("\n"),
+    )
+    .replace(
+      `return ${publish};`,
+      `
+      if (aLength === 1 && bigintLimbAt(a, 0) === 0) {
+        const value = finish(output, length, false);
+        return value * value;
+      }
+      return ${publish};
+    `,
+    );
+  assert.match(aliased, /"publishBigInt" as finish/u);
+  assert.match(aliased, /const value = finish\(/u);
+  assert.throws(() => assertScalarArithmetic(aliased), /without an alias/u);
 });
 
 test(
