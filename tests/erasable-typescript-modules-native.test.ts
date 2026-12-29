@@ -20,7 +20,6 @@
 import assert from "node:assert/strict";
 import process from "node:process";
 import test from "node:test";
-import { pathToFileURL } from "node:url";
 import { cBackend } from "../packages/backend-c/src/index.ts";
 import {
   buildModuleGraph,
@@ -29,11 +28,7 @@ import {
   describeTarget,
   targetForExecutionHost,
 } from "../packages/compiler/src/index.ts";
-import {
-  createFileModuleLoader,
-  createNodeHost,
-  fileModuleResolver,
-} from "../packages/host/src/index.ts";
+import { createNodeHost } from "../packages/host/src/index.ts";
 import {
   babelFrontend,
   babelModuleFrontend,
@@ -43,6 +38,7 @@ import {
   assertMatchingObservations,
   withNativeFixture,
 } from "../packages/testkit/src/index.ts";
+import { openEntryFile } from "./entry-module-files.ts";
 import { nativeToolchain } from "./native-toolchain.ts";
 import * as erasable from "./native/fixtures/erasable-typescript.ts";
 
@@ -128,7 +124,7 @@ console.log("boundary", typeof keptImport, typeof keptExport, calls);
         }),
       ]);
       assertMatchingObservations([expected, ...references]);
-      const loader = createFileModuleLoader(host);
+      const { entryId, loader, resolver } = await openEntryFile(entry);
       const reads: string[] = [];
       const hashes = new Map<string, string>();
       const graph = await buildModuleGraph(
@@ -146,8 +142,8 @@ console.log("boundary", typeof keptImport, typeof keptExport, calls);
             return loaded;
           },
         },
-        fileModuleResolver,
-        pathToFileURL(entry).href,
+        resolver,
+        entryId,
       );
       assert.deepEqual(graph.diagnostics, []);
       assert.ok(graph.graph != null);
@@ -358,11 +354,12 @@ test(
         cwd: directory,
       });
       assert.equal(reference.exitStatus, 0, reference.stderr);
+      const { entryId, loader, resolver } = await openEntryFile(entry);
       const graph = await buildModuleGraph(
         babelModuleFrontend,
-        createFileModuleLoader(host),
-        fileModuleResolver,
-        pathToFileURL(entry).href,
+        loader,
+        resolver,
+        entryId,
       );
       assert.deepEqual(graph.diagnostics, []);
       assert.ok(graph.graph != null);

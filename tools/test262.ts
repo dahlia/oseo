@@ -28,12 +28,19 @@ import type { Test262FragmentInput } from "./test262-fragments.ts";
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parse as parseBabel } from "@babel/parser";
 
@@ -53,6 +60,7 @@ import {
 } from "../packages/compiler/src/index.ts";
 import type {
   Diagnostic,
+  ModuleResolver,
   SpecializationMode,
   SyntaxProgram,
   UnhandledRejectionPolicy,
@@ -63,10 +71,12 @@ import {
 } from "./structured-data.ts";
 import { isObject, isString } from "./value-kinds.ts";
 import {
-  createFileModuleLoader,
+  canonicalizeFileModuleUrl,
+  createFileModuleResolution,
   createNodeHost,
-  fileModuleResolver,
+  createPackageIndex,
   hashModuleSource,
+  type FileModuleResolution,
 } from "../packages/host/src/index.ts";
 import {
   classifyTest262,
@@ -1060,7 +1070,32 @@ function harnessIncludeNames(testCase: Test262Case): readonly string[] {
   ];
 }
 
-const moduleHost = runnerHost;
+/** A case's file and the suite root under the names a build gives them. */
+interface CaseModuleFiles extends FileModuleResolution {
+  readonly entryId: string;
+  readonly rootUrl: string;
+}
+
+/**
+ * Open the files of one case. The native build identifies modules by real
+ * path, so the case and the root are identified in the same way.
+ */
+async function openCaseFiles(
+  sourcePath: string,
+  rootPath: string,
+): Promise<CaseModuleFiles> {
+  const files = createFileModuleResolution(createPackageIndex());
+  const entry = await files.resolveEntry(pathToFileURL(sourcePath).href);
+  if (entry.canonicalId == null) {
+    const reason = entry.diagnostics.map(renderDiagnostic).join("\n");
+    throw new Error(`The case file cannot be identified: ${reason}`);
+  }
+  return {
+    ...files,
+    entryId: entry.canonicalId,
+    rootUrl: canonicalizeFileModuleUrl(pathToFileURL(await realpath(rootPath))),
+  };
+}
 
 /** Owned module-graph evidence with host paths relativized for review. */
 interface EntryGraphResult {
@@ -1097,6 +1132,7 @@ const importBuildCapability = "static-specifier-import-build";
 async function graphHasImportCall(
   entryId: string,
   entrySource: string,
+  resolver: ModuleResolver,
 ): Promise<boolean> {
   const seen = new Set([entryId]);
   const work = [entryId];
@@ -1127,7 +1163,7 @@ async function graphHasImportCall(
     ];
     for (const specifier of specifiers) {
       // eslint-disable-next-line no-await-in-loop -- One request at a time.
-      const { canonicalId: target } = await fileModuleResolver.resolve(
+      const { canonicalId: target } = await resolver.resolve(
         moduleId,
         specifier,
       );
@@ -1214,12 +1250,12 @@ async function buildEntryGraph(
   entryDisplayId: string,
   rootPath: string,
 ): Promise<EntryGraphResult> {
-  if (moduleHost.canonicalizeFile == null) {
-    throw new Error("The module host cannot canonicalize files.");
-  }
-  const entryId = await moduleHost.canonicalizeFile(sourcePath);
-  const rootUrl = await moduleHost.canonicalizeFile(rootPath);
-  const fileLoader = createFileModuleLoader(moduleHost);
+  const {
+    entryId,
+    loader: fileLoader,
+    resolver,
+    rootUrl,
+  } = await openCaseFiles(sourcePath, rootPath);
   // Recorded diagnostics use the same suite-root-relative identities as the
   // module-graph evidence so the manifest never leaks a host path.
   // The harness Script's identity is already virtual and host-independent.
@@ -1251,7 +1287,7 @@ async function buildEntryGraph(
           : fileLoader.load(canonicalId, referrer);
       },
     },
-    fileModuleResolver,
+    resolver,
     entryId,
   );
   const entrySources = new Map([[entryId, source]]);
@@ -1278,7 +1314,7 @@ async function buildEntryGraph(
         return { importBoundary: displayDiagnostic(diagnostic) };
       }
     }
-    return (await graphHasImportCall(entryId, source))
+    return (await graphHasImportCall(entryId, source, resolver))
       ? { importBoundary: displayDiagnostic(first) }
       : {};
   };
@@ -1360,13 +1396,11 @@ async function buildScriptReferrerGraph(
   displayId: string,
   rootPath: string,
 ): Promise<ScriptReferrerGraph | undefined> {
-  if (moduleHost.canonicalizeFile == null) {
-    throw new Error("The module host cannot canonicalize files.");
-  }
-  const scriptId = await moduleHost.canonicalizeFile(sourcePath);
+  // The source ID does not decide which calls a Script makes, and most Scripts
+  // make none, so the case's files are opened only for one that does.
   const parsed = defaultComponents.frontend.parse({
     source,
-    sourceId: scriptId,
+    sourceId: displayId,
   });
   if (
     parsed.program == null ||
@@ -1374,11 +1408,16 @@ async function buildScriptReferrerGraph(
   ) {
     return undefined;
   }
-  const rootUrl = await moduleHost.canonicalizeFile(rootPath);
+  const {
+    entryId: scriptId,
+    loader,
+    resolver,
+    rootUrl,
+  } = await openCaseFiles(sourcePath, rootPath);
   const result = await buildScriptRequests(
     defaultComponents.moduleFrontend,
-    createFileModuleLoader(moduleHost),
-    fileModuleResolver,
+    loader,
+    resolver,
     [{ canonicalId: scriptId, program: parsed.program }],
   );
   // Linking is part of the build, so a link failure refuses the request
