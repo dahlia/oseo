@@ -41,6 +41,17 @@ definitions. The definitions remain statically visible to npm packaging, JSR
 publication, and the planned standalone CLI build.
 
 
+Experimental root-project FFI
+-----------------------------
+
+On 2026-12-29 the [maintainer](./docs/evidence/ffi-rollout/STATUS.md)
+chose `--ffi FILE` for the
+[experimental root-project FFI](./docs/using/ffi.md). The option selects
+a registration manifest for `run`, its root shortcut, and `build`. Help
+labels FFI experimental without listing the option. The released CLI
+refuses it with `OSEO3002` until F6-05 opens the preview.
+
+
 Original boundary
 -----------------
 

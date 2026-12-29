@@ -27,13 +27,18 @@
  * the bridge of one probe operation, and a test scripts every terminal
  * state it can reach.
  *
- * A start has two steps, both generated adapter calls into this file.
- * `completion_reserve` takes the operation the test bound, copies the
- * caller's bytes into storage the job owns, and reports the token.
- * `completion_publish` publishes it and then follows the plan: it posts
- * before it returns, from this thread or from another one; it leaves the
- * post to the next scheduler wait, to a gated thread, or to the test; or
- * it reports a failed submission as a terminal completion.
+ * A start has one of two forms, each made of generated adapter calls into
+ * this file. In the first, `completion_reserve` takes the operation the
+ * test bound, copies the caller's bytes into storage the job owns, and
+ * reports the token, and `completion_publish` publishes it. In the second,
+ * `completion_start` claims the operation its caller offered through
+ * runtime_private_operation.h and does both in one call. That form learns
+ * its operation, its context, and its queue from the claim alone.
+ *
+ * A published job then follows the plan: it posts before the publishing
+ * call returns, from this thread or from another one; it leaves the post
+ * to the next scheduler wait, to a gated thread, or to the test; or it
+ * reports a failed submission as a terminal completion.
  *
  * A successful result holds each byte of the snapshot inverted. The class
  * accepts one to sixteen result bytes, so a plan can report a count that
@@ -66,12 +71,17 @@ typedef struct {
     /* The count an OK post reports, and the bytes it really allocates. */
     size_t count;
     size_t capacity;
-    /* `completion_reserve` reports this nonzero status and keeps nothing. */
+    /* The start reports this nonzero status and keeps nothing. */
     int reserve_status;
     /* A post after a cancellation request reports CANCELLED instead. */
     bool honor_cancel;
     /* The producer posts a second time; the queue must refuse it. */
     bool duplicate;
+    /*
+     * `completion_start` claims the offer, then reports this nonzero
+     * status without publishing, so the offer's owner has to abandon it.
+     */
+    int claim_status;
 } DeterministicCompletionPlan;
 
 typedef struct {
@@ -110,14 +120,21 @@ bool deterministic_completion_open(OseoContext *context);
  */
 void deterministic_completion_close(void);
 
-/* The operation and plan the next `completion_reserve` consumes. */
+/*
+ * The plan the next start consumes. `completion_reserve` takes
+ * `operation`; with NULL the start is `completion_start`, which claims
+ * the operation its caller offered.
+ */
 void deterministic_completion_bind(
     OseoOperation *operation,
     const DeterministicCompletionPlan *plan
 );
 
-/* Clears the binding. True when the bound operation was published. */
+/* Clears the binding. True when the start published an operation. */
 bool deterministic_completion_unbind(void);
+
+/* The status the last start returned, and its token or zero. */
+int deterministic_completion_started(uint64_t *token);
 
 /* Lets every gated thread post; `close` joins them. */
 void deterministic_completion_open_gate(void);
@@ -138,6 +155,7 @@ int completion_reserve(
     uint64_t *token
 );
 void completion_publish(uint64_t token);
+int completion_start(int tag, const unsigned char *snapshot, size_t size);
 int completion_cancel(uint64_t token);
 int completion_last_tag(void);
 

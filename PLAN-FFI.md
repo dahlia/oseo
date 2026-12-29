@@ -715,10 +715,14 @@ Pilot and rollout
     missing or unapproved inputs before running C tools. Compile and link
     from the same verified snapshot. Check archives for symbols that can
     collide with the runtime or the target's system libraries.
-7.  Extend the preview to installed packages once
-    [*PLAN-PKG.md*](./PLAN-PKG.md) provides entry points and locked package
-    identities. Publish any additional combinations or deployment
-    requirements before opening this preview. A package can declare a binding.
+7.  Extend the preview to installed packages after the resolver and
+    first installed ESM checkpoint in [*PLAN-PKG.md*](./PLAN-PKG.md)
+    land. The [package FFI decisions][package-ffi-decisions] define
+    `oseo.ffi` in the package's root manifest and approval of the
+    selected instance. The approval records the package's real path
+    relative to the real root project, manifest name and version, and
+    content snapshot digest. Publish any additional combinations or
+    deployment requirements before opening this preview.
     The root project approves the resolved instance, binding, target,
     provider, link kind, and native inputs. Changes to package content,
     provider, or link kind require renewed approval. An SDK update can
@@ -754,4 +758,5 @@ follow the admission rules in
 [atan2-decision]: ./docs/evidence/atan2-ts-candidate/README.md
 [migration-work-plan]: ./PLAN-RUNTIME-MIGRATION.md#work-plan
 [math-evidence]: ./docs/language-profile-m5/families/math-namespace.yaml
+[package-ffi-decisions]: ./docs/evidence/package-resolution/FFI-PROPOSAL.md
 [ffi-stage]: ./PLAN-RUNTIME-MIGRATION.md#complete-the-expanded-ffi-plan

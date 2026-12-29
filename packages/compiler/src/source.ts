@@ -17,7 +17,12 @@
  */
 
 /** Stable diagnostic codes owned by the Oseo compiler. */
-export type DiagnosticCode = "OSEO0001" | "OSEO1001" | "OSEO2001" | "OSEO3001";
+export type DiagnosticCode =
+  | "OSEO0001"
+  | "OSEO1001"
+  | "OSEO2001"
+  | "OSEO3001"
+  | "OSEO3002";
 
 /** A half-open UTF-8 byte range. */
 export interface ByteRange {

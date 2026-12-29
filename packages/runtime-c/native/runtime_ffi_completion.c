@@ -37,7 +37,9 @@
 #endif
 
 #include "runtime_internal.h"
+#include "runtime_private_operation.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -58,8 +60,8 @@ typedef int CompletionMutex;
 #define OPERATION_RESULT_LIMIT UINT64_C(8589934592)
 
 /*
- * The operation table and completion queue of the candidate completion
- * model (proposed ADR 0039).
+ * The operation table and completion queue of the completion model that
+ * ADR 0039 accepts.
  *
  * Two objects with different lifetimes hold the state. The table belongs
  * to the context and to its thread: it lists every operation record, and
@@ -89,6 +91,13 @@ struct OseoOperation {
     OseoOperation *next;
     /* The queue's arrival order. Guarded by the queue mutex. */
     OseoOperation *next_posted;
+    /* The owner, so a bridge that holds the record needs nothing else. */
+    OseoContext *context;
+    /*
+     * The offer this record was prepared for, until the record is
+     * published or abandoned. Owning thread only.
+     */
+    OseoPrivateOperation *offer;
     const OseoOperationClass *operation_class;
     void *request;
     /* Whether the bridge bound a request, which may itself be NULL. */
@@ -124,9 +133,13 @@ struct OseoCompletionQueue {
     /* Set only while the owner is inside, or about to enter, a wait. */
     const OseoClockAdapter *armed_adapter;
     void *armed_state;
+    /* Accepted posts whose wakeup the armed adapter refused. */
+    uint64_t failed_wakeups;
 };
 
 typedef struct {
+    /* First, because the scheduler's wrappers read it through the context. */
+    const OseoOperationHooks *hooks;
     OseoCompletionQueue *queue;
     OseoOperation *head;
     size_t record_count;
@@ -135,6 +148,18 @@ typedef struct {
 } OperationTable;
 
 static atomic_size_t live_queues;
+
+/*
+ * The offers of the calling thread, innermost first. An offer is on this
+ * list exactly while it holds a prepared record, and both ends of that
+ * link are touched only by the thread that owns the record's context.
+ */
+static _Thread_local OseoPrivateOperation *offers;
+
+/* What an offered operation has until a bridge claims it: no result. */
+static const OseoOperationClass unclaimed_class = {
+    0u, 0u, NULL, NULL, NULL, NULL,
+};
 
 #if OSEO_COMPLETION_THREADS
 static bool queue_mutex_init(CompletionMutex *mutex) {
@@ -175,6 +200,8 @@ static void queue_unlock(OseoCompletionQueue *queue) {
 static OperationTable *table_of(const OseoContext *context) {
     return context->ffi_operations;
 }
+
+static const OseoOperationHooks operation_hooks;
 
 static size_t slot_home(uint64_t token, size_t capacity) {
     uint64_t mixed = token * UINT64_C(0x9e3779b97f4a7c15);
@@ -297,12 +324,14 @@ static OseoResult table_ensure(OseoContext *context) {
     queue->posted_tail = NULL;
     queue->armed_adapter = NULL;
     queue->armed_state = NULL;
+    queue->failed_wakeups = 0u;
     atomic_fetch_add(&live_queues, 1u);
+    table->hooks = &operation_hooks;
     table->queue = queue;
     table->head = NULL;
     table->record_count = 0u;
     table->next_token = 1u;
-    table->counts = (OseoOperationCounts){0u, 0u, 0u, 0u, 0u};
+    table->counts = (OseoOperationCounts){0u, 0u, 0u, 0u, 0u, 0u};
     context->ffi_operations = table;
     return normal(oseo_undefined());
 }
@@ -331,6 +360,21 @@ static void operation_finish(OseoOperation *operation) {
     }
     operation->bound = false;
     operation->request = NULL;
+}
+
+/* Ends the link between a record and the offer it was prepared for. */
+static void offer_detach(OseoOperation *operation) {
+    OseoPrivateOperation *offer = operation->offer;
+    if (offer == NULL) return;
+    operation->offer = NULL;
+    for (OseoPrivateOperation **link = &offers;
+         *link != NULL;
+         link = &(*link)->outer) {
+        if (*link != offer) continue;
+        *link = offer->outer;
+        break;
+    }
+    *offer = (OseoPrivateOperation){NULL, NULL, NULL, false};
 }
 
 OseoResult oseo_internal_ffi_operation_prepare(
@@ -396,6 +440,8 @@ OseoResult oseo_internal_ffi_operation_prepare(
     record->previous = NULL;
     record->next = table->head;
     record->next_posted = NULL;
+    record->context = context;
+    record->offer = NULL;
     record->operation_class = operation_class;
     record->request = NULL;
     record->bound = false;
@@ -443,17 +489,121 @@ uint64_t oseo_internal_ffi_operation_token(const OseoOperation *operation) {
     return operation->token;
 }
 
+OseoContext *oseo_internal_ffi_operation_context(
+    const OseoOperation *operation
+) {
+    return operation->context;
+}
+
+OseoCompletionQueue *oseo_internal_ffi_operation_queue(
+    const OseoOperation *operation
+) {
+    /* A record exists only while its context's table and queue do. */
+    OseoCompletionQueue *queue = table_of(operation->context)->queue;
+    queue_lock(queue);
+    queue->references += 1u;
+    queue_unlock(queue);
+    return queue;
+}
+
+OseoOperation *oseo_internal_ffi_operation_claim(
+    const OseoOperationClass *operation_class,
+    void *request
+) {
+    OseoPrivateOperation *offer = offers;
+    if (operation_class == NULL || offer == NULL || offer->claimed) {
+        return NULL;
+    }
+    offer->claimed = true;
+    OseoOperation *operation = offer->operation;
+    operation->operation_class = operation_class;
+    operation->request = request;
+    operation->bound = true;
+    return operation;
+}
+
+OseoResult oseo_private_operation_offer(
+    OseoContext *context,
+    OseoPrivateOperation *offer,
+    OseoValue promise,
+    OseoValue fallback,
+    OseoValue state
+) {
+    if (offer->operation != NULL) {
+        return failure(
+            context,
+            "OSEO2001",
+            "A trusted entry offers one native operation at a time."
+        );
+    }
+    const OseoValue roots[3] = {promise, fallback, state};
+    OseoOperation *operation = NULL;
+    OseoResult result = oseo_internal_ffi_operation_prepare(
+        context,
+        &unclaimed_class,
+        roots,
+        3u,
+        &operation
+    );
+    if (result.status != OSEO_STATUS_NORMAL) return result;
+    *offer = (OseoPrivateOperation){context, offers, operation, false};
+    operation->offer = offer;
+    offers = offer;
+    /* A context would need 2^53 operations before a token loses a bit. */
+    return normal(oseo_number((double)operation->token));
+}
+
+OseoResult oseo_private_operation_withdraw(
+    OseoContext *context,
+    OseoPrivateOperation *offer
+) {
+    (void)context;
+    oseo_private_operation_release(offer);
+    return normal(oseo_undefined());
+}
+
+OseoResult oseo_private_operation_cancel(
+    OseoContext *context,
+    OseoValue token
+) {
+    if (!is_number(token)) return normal(oseo_boolean(false));
+    double number = number_value(token);
+    /* A token is a positive integer that a Number holds exactly. */
+    if (!(number >= 1.0 && number <= 9007199254740991.0) ||
+        trunc(number) != number) {
+        return normal(oseo_boolean(false));
+    }
+    return normal(oseo_boolean(
+        oseo_internal_ffi_operation_request_cancel(context, (uint64_t)number)
+    ));
+}
+
+void oseo_private_operation_release(OseoPrivateOperation *offer) {
+    if (offer->operation == NULL) return;
+    oseo_internal_ffi_operation_abandon(offer->owner, offer->operation);
+}
+
 void oseo_internal_ffi_operation_abandon(
     OseoContext *context,
     OseoOperation *operation
 ) {
     OperationTable *table = table_of(context);
     if (table == NULL || operation->state != OPERATION_PREPARED) return;
+    offer_detach(operation);
     table_unlink(table, operation);
     table->counts.prepared -= 1u;
-    /* The promise keeps reserving jobs; any trusted code may settle it. */
-    promise_object(operation->roots[OSEO_OPERATION_ROOT_PROMISE])
-        ->native_settlement = OSEO_PROMISE_NATIVE_RELEASED;
+    /*
+     * A reaction attached while the operation was prepared reserved its
+     * job, so that promise keeps reserving and any trusted code may settle
+     * it. A promise without reactions is ordinary again, and its owner may
+     * prepare another operation around it.
+     */
+    OseoPromise *promise =
+        promise_object(operation->roots[OSEO_OPERATION_ROOT_PROMISE]);
+    promise->native_settlement =
+        tag_of(promise->reaction_head) == OSEO_TAG_UNDEFINED
+            ? OSEO_PROMISE_NATIVE_NONE
+            : OSEO_PROMISE_NATIVE_RELEASED;
     operation_finish(operation);
     free(operation);
 }
@@ -464,6 +614,7 @@ uint64_t oseo_internal_ffi_operation_publish(
 ) {
     OperationTable *table = table_of(context);
     if (operation->state != OPERATION_PREPARED) return operation->token;
+    offer_detach(operation);
     OseoCompletionQueue *queue = table->queue;
     queue_lock(queue);
     slots_insert(queue, operation);
@@ -547,11 +698,15 @@ bool oseo_ffi_completion_post(
          * The owner disarms under this mutex after its wait returns, so
          * the adapter is open for as long as it is armed. A start is
          * refused unless the adapter has a wakeup facility, so the call
-         * fails only when the facility itself does. The post has no way
-         * to report that; proposed ADR 0039 lists it as a failure mode.
+         * fails only when the facility itself does. The post stays
+         * accepted then, because the queue already owns the completion
+         * and its producer could do nothing with a refusal: the owner
+         * delivers it when its wait next returns. ADR 0039 says when that
+         * is and why the queue only counts the failure.
          */
-        if (queue->armed_adapter != NULL) {
-            (void)queue->armed_adapter->wake(queue->armed_state);
+        if (queue->armed_adapter != NULL &&
+            !queue->armed_adapter->wake(queue->armed_state)) {
+            queue->failed_wakeups += 1u;
         }
     }
     queue_unlock(queue);
@@ -580,16 +735,22 @@ void oseo_internal_ffi_operation_counts(
 ) {
     const OperationTable *table = table_of(context);
     *counts = table == NULL
-        ? (OseoOperationCounts){0u, 0u, 0u, 0u, 0u}
+        ? (OseoOperationCounts){0u, 0u, 0u, 0u, 0u, 0u}
         : table->counts;
+    if (table != NULL) {
+        /* Posting threads write this one, so it lives with the queue. */
+        queue_lock(table->queue);
+        counts->failed_wakeups = table->queue->failed_wakeups;
+        queue_unlock(table->queue);
+    }
 }
 
-bool oseo_internal_ffi_operations_referenced(const OseoContext *context) {
+static bool operations_referenced(const OseoContext *context) {
     const OperationTable *table = table_of(context);
     return table != NULL && table->counts.in_flight != 0u;
 }
 
-bool oseo_internal_ffi_completions_ready(OseoContext *context) {
+static bool completions_ready(OseoContext *context) {
     OperationTable *table = table_of(context);
     if (table == NULL) return false;
     queue_lock(table->queue);
@@ -631,10 +792,7 @@ static bool result_buffer_create(
     return true;
 }
 
-OseoResult oseo_internal_ffi_completions_deliver(
-    OseoContext *context,
-    bool *delivered
-) {
+static OseoResult completions_deliver(OseoContext *context, bool *delivered) {
     *delivered = false;
     OperationTable *table = table_of(context);
     if (table == NULL) return normal(oseo_undefined());
@@ -746,7 +904,7 @@ OseoResult oseo_internal_ffi_completions_deliver(
         : result;
 }
 
-OseoResult oseo_internal_ffi_completions_wait(
+static OseoResult completions_wait(
     OseoContext *context,
     bool has_deadline,
     uint64_t deadline
@@ -784,7 +942,7 @@ OseoResult oseo_internal_ffi_completions_wait(
     return result;
 }
 
-void oseo_internal_ffi_operations_trace(
+static void operations_trace(
     const OseoContext *context,
     void (*visit)(OseoValue value, void *state),
     void *state
@@ -800,7 +958,7 @@ void oseo_internal_ffi_operations_trace(
     }
 }
 
-void oseo_internal_ffi_operations_destroy(OseoContext *context) {
+static void operations_destroy(OseoContext *context) {
     OperationTable *table = table_of(context);
     if (table == NULL) return;
     OseoCompletionQueue *queue = table->queue;
@@ -836,6 +994,7 @@ void oseo_internal_ffi_operations_destroy(OseoContext *context) {
     while (table->head != NULL) {
         OseoOperation *operation = table->head;
         table->head = operation->next;
+        offer_detach(operation);
         operation_finish(operation);
         free(operation);
     }
@@ -843,3 +1002,12 @@ void oseo_internal_ffi_operations_destroy(OseoContext *context) {
     context->ffi_operations = NULL;
     oseo_ffi_completion_queue_release(queue);
 }
+
+static const OseoOperationHooks operation_hooks = {
+    operations_referenced,
+    completions_ready,
+    completions_deliver,
+    completions_wait,
+    operations_trace,
+    operations_destroy,
+};

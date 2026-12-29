@@ -713,7 +713,7 @@ families:
     owner: tests/property/ffi-bytes.property.test.ts
     start: 0x6000b300
     end: 0x6000b3ff
-  # 0x6000b400: completion schedules of the F4-09 candidate.
+  # 0x6000b400: completion schedules of the F4-09 contract.
   - family: ffi-completion
     owner: tests/property/ffi-completion.property.test.ts
     start: 0x6000b400

@@ -28,6 +28,8 @@ OseoResult oseo_private_entry_ffi_completion_bridge(
     OseoContext *, OseoValue, size_t, const OseoValue *);
 OseoResult oseo_private_entry_ffi_completion_settle(
     OseoContext *, OseoValue, size_t, const OseoValue *);
+OseoResult oseo_private_entry_ffi_completion_wrapper(
+    OseoContext *, OseoValue, size_t, const OseoValue *);
 
 #define OPERATION_LIMIT 8u
 #define TIMER_CODE 1000u
@@ -43,6 +45,7 @@ enum {
     ARGUMENT_2,
     ARGUMENT_3,
     ARGUMENT_4,
+    ARGUMENT_5,
     SCRATCH,
     KEY,
     LIVE_COUNT,
@@ -54,6 +57,8 @@ static struct {
     int detail;
     bool published;
     bool held;
+    /* Started and cancelled through the wrapper and its offer. */
+    bool offered;
 } operations[OPERATION_LIMIT];
 static size_t operation_count;
 
@@ -150,6 +155,60 @@ static OseoValue bridge(OseoContext *context, int mode, double tag) {
         oseo_undefined(), 4u, &live[ARGUMENT_0]));
 }
 
+/* The wrapper entry: mode 0 starts and returns the promise, 1 cancels. */
+static OseoValue wrapper(OseoContext *context, int mode, double tag) {
+    live[ARGUMENT_0] = oseo_number((double)mode);
+    live[ARGUMENT_1] = oseo_number(tag);
+    live[ARGUMENT_2] = mode == 0 ? live[SNAPSHOT] : oseo_undefined();
+    live[ARGUMENT_3] = oseo_number(8.0);
+    live[ARGUMENT_4] = mode == 0 ? live[FALLBACK] : oseo_undefined();
+    live[ARGUMENT_5] = mode == 0 ? live[REASON] : oseo_undefined();
+    const OseoValue result = require_normal(
+        oseo_private_entry_ffi_completion_wrapper(context, oseo_undefined(),
+            6u, &live[ARGUMENT_0]));
+    for (size_t i = ARGUMENT_2; i <= ARGUMENT_5; ++i) {
+        live[i] = oseo_undefined();
+    }
+    return result;
+}
+
+/*
+ * One start through the wrapper, which offers the operation and makes one
+ * binding call. It rejects the promise of a refused start itself, with the
+ * error the mapping gives a failed submission.
+ */
+static int start_offered(
+    OseoContext *context, size_t index,
+    const DeterministicCompletionPlan *plan
+) {
+    deterministic_completion_bind(NULL, plan);
+    live[PROMISE] = wrapper(context, 0, (double)index);
+    assert(is_promise(live[PROMISE]));
+    const int status =
+        deterministic_completion_started(&operations[index].token);
+    operations[index].published = deterministic_completion_unbind();
+    assert(operations[index].published == (status == 0));
+    return status;
+}
+
+/* Reports the start and attaches the reactions of its promise. */
+static void attach(
+    OseoContext *context, size_t index, int reactions, int status
+) {
+    printf("start %zu %d %llu\n", index, status,
+        (unsigned long long)operations[index].token);
+    for (int reaction = 0; reaction < reactions; ++reaction) {
+        const size_t code =
+            REACTION_CODE + index * 4u + (size_t)reaction * 2u;
+        live[ARGUMENT_0] = function(context, code);
+        live[ARGUMENT_1] = function(context, code + 1u);
+        require_normal(oseo_promise_then(context, live[PROMISE],
+            live[ARGUMENT_0], live[ARGUMENT_1]));
+    }
+    live[PROMISE] = oseo_undefined();
+    require_normal(oseo_jobs_drain(context));
+}
+
 static void start(OseoContext *context, const int *field) {
     assert(operation_count < OPERATION_LIMIT);
     const size_t index = operation_count++;
@@ -162,9 +221,16 @@ static void start(OseoContext *context, const int *field) {
         field[8],
         field[6] != 0,
         field[7] != 0,
+        0,
     };
     operations[index].detail = field[8] != 0 ? field[8] : field[2];
     operations[index].held = plan.mode == DETERMINISTIC_COMPLETION_HELD;
+    operations[index].offered = field[9] != 0;
+    if (operations[index].offered) {
+        const int offered = start_offered(context, index, &plan);
+        attach(context, index, field[5], offered);
+        return;
+    }
     live[PROMISE] =
         require_normal(oseo_private_realm_create_promise(context));
     const OseoValue roots[3] = {live[PROMISE], live[FALLBACK], live[REASON]};
@@ -196,18 +262,7 @@ static void start(OseoContext *context, const int *field) {
         require_normal(oseo_private_realm_reject_promise(context,
             live[PROMISE], live[ARGUMENT_1]));
     }
-    printf("start %zu %d %llu\n", index, status,
-        (unsigned long long)operations[index].token);
-    for (int reaction = 0; reaction < field[5]; ++reaction) {
-        const size_t code =
-            REACTION_CODE + index * 4u + (size_t)reaction * 2u;
-        live[ARGUMENT_0] = function(context, code);
-        live[ARGUMENT_1] = function(context, code + 1u);
-        require_normal(oseo_promise_then(context, live[PROMISE],
-            live[ARGUMENT_0], live[ARGUMENT_1]));
-    }
-    live[PROMISE] = oseo_undefined();
-    require_normal(oseo_jobs_drain(context));
+    attach(context, index, field[5], status);
 }
 
 int main(int argc, char **argv) {
@@ -234,20 +289,27 @@ int main(int argc, char **argv) {
 
     size_t timers = 0u;
     for (int step = 1; step < argc; ++step) {
-        int field[9] = {0};
+        int field[10] = {0};
         size_t fields = 0u;
-        for (char *text = argv[step] + 1; *text == ',' && fields < 9u;) {
+        for (char *text = argv[step] + 1; *text == ',' && fields < 10u;) {
             field[fields++] = (int)strtol(text + 1, &text, 10);
         }
         switch (argv[step][0]) {
         case 's':
-            assert(fields == 9u);
+            assert(fields == 10u);
             start(&context, field);
             break;
         case 'c':
             assert(fields == 1u && (size_t)field[0] < operation_count);
-            printf("cancel %d %d\n", field[0], (int)number_value(bridge(
-                &context, 1, (double)operations[field[0]].token)));
+            if (operations[field[0]].offered) {
+                printf("cancel %d %d\n", field[0], wrapper(&context, 1,
+                    (double)operations[field[0]].token) ==
+                        oseo_boolean(true) ? 1 : 0);
+            } else {
+                printf("cancel %d %d\n", field[0], (int)number_value(
+                    bridge(&context, 1,
+                        (double)operations[field[0]].token)));
+            }
             break;
         case 'p':
             assert(fields == 1u && (size_t)field[0] < operation_count);
