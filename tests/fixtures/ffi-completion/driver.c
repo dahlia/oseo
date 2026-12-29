@@ -80,6 +80,8 @@ typedef struct {
 
 static OseoValue live[LIVE_COUNT];
 static const Path *path;
+/* Whether the worlds of the current pass collect at every safepoint. */
+static bool collecting;
 static int event_codes[EVENT_LIMIT - EVENT_BASE];
 static size_t event_count;
 static size_t then_reads;
@@ -450,7 +452,7 @@ static void check_success(bool collect) {
  */
 static void check_thenable(void) {
     World world;
-    world_open(&world, true, false);
+    world_open(&world, true, collecting);
     observe_then(&world.context, true);
     DeterministicCompletionPlan plan = plan_of(
         DETERMINISTIC_COMPLETION_ON_WAIT, OSEO_COMPLETION_OK);
@@ -501,7 +503,7 @@ static void *open_gate_later(void *argument) {
  */
 static void check_blocking(bool gate_first) {
     World world;
-    world_open(&world, false, false);
+    world_open(&world, false, collecting);
     DeterministicCompletionPlan plan = plan_of(
         DETERMINISTIC_COMPLETION_THREAD_GATED, OSEO_COMPLETION_OK);
     start(&world, &plan);
@@ -579,7 +581,7 @@ static void check_failures(bool collect) {
 /* A start the bridge refuses publishes nothing and rejects once. */
 static void check_refused_start(void) {
     World world;
-    world_open(&world, true, false);
+    world_open(&world, true, collecting);
     DeterministicCompletionPlan plan = plan_of(
         DETERMINISTIC_COMPLETION_ON_WAIT, OSEO_COMPLETION_OK);
     plan.reserve_status = 9;
@@ -599,7 +601,7 @@ static void check_refused_start(void) {
 /* A request, then whichever terminal state the producer commits. */
 static void check_cancellation(bool cancel_wins) {
     World world;
-    world_open(&world, true, false);
+    world_open(&world, true, collecting);
     OseoContext *context = &world.context;
     DeterministicCompletionCounts before, after;
     deterministic_completion_counts(&before);
@@ -641,7 +643,7 @@ static size_t check_cancellation_race(size_t rounds) {
     size_t cancelled = 0u;
     for (size_t round = 0u; round < rounds; ++round) {
         World world;
-        world_open(&world, false, false);
+        world_open(&world, false, collecting);
         OseoContext *context = &world.context;
         DeterministicCompletionPlan plan = plan_of(
             DETERMINISTIC_COMPLETION_THREAD_GATED, OSEO_COMPLETION_OK);
@@ -671,7 +673,7 @@ static size_t check_cancellation_race(size_t rounds) {
 /* A second post, a stale one, an unknown one, and one after teardown. */
 static void check_refused_posts(void) {
     World world;
-    world_open(&world, true, false);
+    world_open(&world, true, collecting);
     OseoContext *context = &world.context;
     OseoCompletionQueue *queue = NULL;
     require_normal(oseo_internal_ffi_completion_queue_acquire(context, &queue));
@@ -733,7 +735,7 @@ static void check_refused_posts(void) {
  */
 static void check_teardown(void) {
     World world;
-    world_open(&world, false, false);
+    world_open(&world, false, collecting);
     OseoContext *context = &world.context;
     DeterministicCompletionCounts before, after;
     deterministic_completion_counts(&before);
@@ -780,7 +782,7 @@ static void check_teardown(void) {
  */
 static void check_order(void) {
     World world;
-    world_open(&world, true, false);
+    world_open(&world, true, collecting);
     OseoContext *context = &world.context;
     DeterministicCompletionPlan plan = plan_of(
         DETERMINISTIC_COMPLETION_INLINE, OSEO_COMPLETION_OK);
@@ -824,7 +826,7 @@ static void expect_diagnostic(OseoContext *context, OseoResult result) {
 
 static void check_misuse(void) {
     World world;
-    world_open(&world, true, false);
+    world_open(&world, true, collecting);
     OseoContext *context = &world.context;
     OseoOperation *operation = NULL;
     OseoValue roots[2] = {live[REASON], live[FALLBACK]};
@@ -987,6 +989,8 @@ static size_t sweep_start(bool collect, bool cold, size_t *quiet) {
         if (failed) {
             expect_diagnostic(context, result);
             assert(after.published == before.published);
+            /* The bridge's own reservation is gone before the return. */
+            assert(after.jobs_live == before.jobs_live);
             assert(after.finished - before.finished ==
                 after.reserved - before.reserved);
             expect_counts(&world, 0u, 0u);
@@ -1012,7 +1016,7 @@ static size_t sweep_start(bool collect, bool cold, size_t *quiet) {
 static void check_reservation_failure(void) {
     for (size_t attempt = 1u;; ++attempt) {
         World world;
-        world_open(&world, true, false);
+        world_open(&world, true, collecting);
         OseoContext *context = &world.context;
         DeterministicCompletionPlan plan = plan_of(
             DETERMINISTIC_COMPLETION_ON_WAIT, OSEO_COMPLETION_OK);
@@ -1038,40 +1042,78 @@ static void check_reservation_failure(void) {
     }
 }
 
+/*
+ * Fails each allocation of the only attachment in turn, then delivers a
+ * failure. A reaction that was not attached handles nothing, so the
+ * rejection checkpoint of the delivery task finds the promise unhandled.
+ */
+static void check_unhandled_attachment(void) {
+    for (size_t attempt = 1u;; ++attempt) {
+        World world;
+        world_open(&world, true, collecting);
+        OseoContext *context = &world.context;
+        context->unhandled_rejection_policy = OSEO_UNHANDLED_REJECTION_OBSERVE;
+        DeterministicCompletionPlan plan = plan_of(
+            DETERMINISTIC_COMPLETION_ON_WAIT, OSEO_COMPLETION_FAILED);
+        start(&world, &plan);
+        live[ARGUMENT_0] = function(context, FULFILLED_A);
+        live[ARGUMENT_1] = function(context, REJECTED_A);
+        oseo_context_fail_allocation_at(context, attempt);
+        OseoResult result = oseo_promise_then(context, live[PROMISE],
+            live[ARGUMENT_0], live[ARGUMENT_1]);
+        const bool failed = context->allocation_attempts >= attempt;
+        oseo_context_fail_allocation_at(context, 0u);
+        if (failed) {
+            expect_diagnostic(context, result);
+        } else {
+            require_normal(result);
+        }
+        run_loop(&world);
+        assert(context->unhandled_rejection_count == (failed ? 1u : 0u));
+        assert(event_count == (failed ? 0u : 1u));
+        assert(failed || event_codes[0] == REJECTED_A);
+        world_close(&world);
+        if (!failed) break;
+    }
+}
+
+/* Every scenario runs without and then with forced collection. */
 static void check_path(const Path *selected) {
     path = selected;
     for (int collect = 0; collect < 2; ++collect) {
-        check_success(collect != 0);
-        check_early(DETERMINISTIC_COMPLETION_INLINE, collect != 0);
-        check_early(DETERMINISTIC_COMPLETION_THREAD_EARLY, collect != 0);
-        check_failures(collect != 0);
-        check_result_allocation(1u, collect != 0);
-        check_result_allocation(2u, collect != 0);
-    }
-    check_thenable();
-    check_refused_start();
-    check_cancellation(true);
-    check_cancellation(false);
-    check_refused_posts();
-    check_teardown();
-    check_order();
-    check_misuse();
-    check_reservation_failure();
-    for (size_t i = 0; i < 20u; ++i) check_blocking(i % 2u == 0u);
-    const size_t cancelled = check_cancellation_race(40u);
-    printf("%s: %zu of 40 raced cancellations won\n", path->name, cancelled);
-    for (int collect = 0; collect < 2; ++collect) {
+        collecting = collect != 0;
+        const char *suffix = collecting ? " while collecting" : "";
+        check_success(collecting);
+        check_early(DETERMINISTIC_COMPLETION_INLINE, collecting);
+        check_early(DETERMINISTIC_COMPLETION_THREAD_EARLY, collecting);
+        check_failures(collecting);
+        check_result_allocation(1u, collecting);
+        check_result_allocation(2u, collecting);
+        check_thenable();
+        check_refused_start();
+        check_cancellation(true);
+        check_cancellation(false);
+        check_refused_posts();
+        check_teardown();
+        check_order();
+        check_misuse();
+        check_reservation_failure();
+        check_unhandled_attachment();
+        for (size_t i = 0; i < 20u; ++i) check_blocking(i % 2u == 0u);
+        const size_t cancelled = check_cancellation_race(40u);
+        printf("%s: %zu of 40 raced cancellations won%s\n", path->name,
+            cancelled, suffix);
         size_t quiet = 0u;
         size_t warm_quiet = 0u;
-        const size_t cold = sweep_start(collect != 0, true, &quiet);
-        const size_t warm = sweep_start(collect != 0, false, &warm_quiet);
+        const size_t cold = sweep_start(collecting, true, &quiet);
+        const size_t warm = sweep_start(collecting, false, &warm_quiet);
         assert(quiet == cold && warm_quiet == warm);
         printf("%s: allocations%s: %zu cold start, %zu warm start, "
             "%zu ok delivery, %zu failed delivery, %zu invalid delivery\n",
-            path->name, collect != 0 ? " while collecting" : "", cold, warm,
-            sweep_delivery(collect != 0, OSEO_COMPLETION_OK, 8u),
-            sweep_delivery(collect != 0, OSEO_COMPLETION_FAILED, 8u),
-            sweep_delivery(collect != 0, OSEO_COMPLETION_OK, 17u));
+            path->name, suffix, cold, warm,
+            sweep_delivery(collecting, OSEO_COMPLETION_OK, 8u),
+            sweep_delivery(collecting, OSEO_COMPLETION_FAILED, 8u),
+            sweep_delivery(collecting, OSEO_COMPLETION_OK, 17u));
     }
 }
 

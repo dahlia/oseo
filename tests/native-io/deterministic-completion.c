@@ -164,10 +164,23 @@ static void class_cancel(void *request) {
 static void class_finish(void *request) {
     Job *job = request;
     job->operation = NULL;
-    /* An unpublished job has no producer to drop the second reference. */
-    if (!job->published) job_release(job);
     if (reserved_job == job) reserved_job = NULL;
     atomic_fetch_add(&count_finished, 1u);
+    if (!job->published) {
+        /*
+         * An abandoned start has no producer to drop the second reference,
+         * and the list has no later use for the job, so its place is free
+         * for the next reservation.
+         */
+        job_release(job);
+        for (size_t index = 0u; index < job_count; index += 1u) {
+            if (jobs[index] != job) continue;
+            job_count -= 1u;
+            jobs[index] = jobs[job_count];
+            job_release(job);
+            break;
+        }
+    }
     job_release(job);
 }
 

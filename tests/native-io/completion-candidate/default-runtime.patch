@@ -180,7 +180,7 @@
      OseoResult published = oseo_internal_publish_heap(
          context,
          &promise->ordinary.header,
-@@ -965,6 +966,86 @@
+@@ -965,12 +966,108 @@
      return normal(oseo_undefined());
  }
  
@@ -267,22 +267,29 @@
  static OseoResult promise_attach_reaction(
      OseoContext *context,
      OseoValue promise_value,
-@@ -976,6 +1057,14 @@
-     }
-     promise->handled = true;
-     promise->pending_report = false;
+     OseoValue reaction_value
+ ) {
+     OseoPromise *promise = promise_object(promise_value);
 +    if (promise->state == OSEO_PROMISE_PENDING &&
 +        promise->native_settlement != OSEO_PROMISE_NATIVE_NONE) {
-+        return promise_reserve_reaction_job(
++        /*
++         * The reservation can fail. A reaction that was not attached
++         * handles nothing, so the promise is marked only afterwards. A
++         * pending promise has no report to withdraw.
++         */
++        OseoResult reserved = promise_reserve_reaction_job(
 +            context,
 +            promise_value,
 +            reaction_value
 +        );
++        if (reserved.status != OSEO_STATUS_NORMAL) return reserved;
++        promise_object(promise_value)->handled = true;
++        return reserved;
 +    }
-     if (promise->state == OSEO_PROMISE_PENDING) {
-         if (tag_of(promise->reaction_tail) == OSEO_TAG_UNDEFINED) {
-             promise->reaction_head = reaction_value;
-@@ -1000,6 +1089,10 @@
+     if (promise->reported && !promise->handled) {
+         context->rejection_handled_count += 1u;
+     }
+@@ -1000,6 +1097,10 @@
      OseoValue promise_value
  ) {
      OseoPromise *promise = promise_object(promise_value);
@@ -293,7 +300,7 @@
      OseoValue current = promise->reaction_head;
      while (tag_of(current) != OSEO_TAG_UNDEFINED) {
          OseoPromiseReaction *reaction = reaction_object(current);
-@@ -1053,6 +1146,9 @@
+@@ -1053,6 +1154,9 @@
          "The settled value is not a promise."
      );
      OseoPromise *promise = promise_object(promise_value);
@@ -303,7 +310,7 @@
      if (promise->state != OSEO_PROMISE_PENDING) {
          return normal(oseo_undefined());
      }
-@@ -1150,6 +1246,10 @@
+@@ -1150,6 +1254,10 @@
          OSEO_ERROR_TYPE,
          "The settled value is not a promise."
      );

@@ -531,7 +531,10 @@ bool oseo_ffi_completion_post(
         queue->posted_tail = operation;
         /*
          * The owner disarms under this mutex after its wait returns, so
-         * the adapter is open for as long as it is armed.
+         * the adapter is open for as long as it is armed. A start is
+         * refused unless the adapter has a wakeup facility, so the call
+         * fails only when the facility itself does. The post has no way
+         * to report that; proposed ADR 0039 lists it as a failure mode.
          */
         if (queue->armed_adapter != NULL) {
             (void)queue->armed_adapter->wake(queue->armed_state);
