@@ -86,9 +86,10 @@ mise exec -- deno run -A --config deno.json "$probe" . "$SCRATCH"
 mise run check
 ~~~~
 
-The [version 1 probe](../ffi-rollout/version-1-identity.ts) printed the same
-30 lines before and after the change under each host. The adapter bytes and
-archive keys it reports did not change.
+The [version 1 probe](../ffi-rollout/version-1-identity.ts) creates `$SCRATCH`
+and removes it, so name a path that does not exist. It printed the same 30 lines
+before and after the change under each host. The adapter bytes and archive keys
+it reports did not change.
 
 
 Open work
