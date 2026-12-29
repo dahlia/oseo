@@ -790,10 +790,17 @@ async function discoverModules(
     );
     const accepted = { ...site.observation, ...manifests };
     if (diagnostics.length > 0) {
-      recorder.observe(undefined, observation);
+      const conflict = recorder.observe(undefined, observation);
       recorder.settle(request, "unresolved", undefined, accepted);
       for (const diagnostic of diagnostics) {
         report(diagnostic, compilerFindings.unresolved, context);
+      }
+      if (conflict != null) {
+        report(
+          contradictionDiagnostic(referrer.id, specifier, conflict),
+          compilerFindings.contradictoryObservation,
+          context,
+        );
       }
       return;
     }

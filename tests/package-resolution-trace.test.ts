@@ -390,6 +390,14 @@ test("a cycle through supplied text ignores a query", async () => {
         [`./absent.mjs${suffix}`, fileId(root, "absent.mjs")],
       ]);
     }
+    // A URL can leave a character literal that an identity escapes, or the
+    // other way around.
+    for (const name of ["absent[1].mjs", "absent%21.mjs"]) {
+      const { stderr } = await build(`${pathToFileURL(root).href}/${name}`, {
+        source: `import "./${name}";\nexport {};\n`,
+      });
+      assert.equal(stderr, "");
+    }
   });
 });
 

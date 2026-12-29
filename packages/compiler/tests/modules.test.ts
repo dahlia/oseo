@@ -3288,6 +3288,25 @@ test("reports a late lookup that fails or selects otherwise", async () => {
   );
   assert.equal(failed.trace.requests[2]?.outcome, "unresolved");
   assert.equal(failed.trace.failures[0]?.request, 2);
+
+  // A failure does not hide that the same manifest now reads differently.
+  const manifest = {
+    canonicalUrl: "file:///app/package.json",
+    digest: "sha256:00",
+    observedUrl: "file:///app/package.json",
+    outcome: "read",
+  } as const;
+  const contradicted = await buildLateAssignment([
+    { ...lateAnswer, observation: { manifests: [manifest] } },
+    {
+      diagnostics: [failure],
+      observation: { manifests: [{ ...manifest, digest: "sha256:ff" }] },
+    },
+  ]);
+  assert.deepEqual(
+    contradicted.diagnostics.map(({ message }) => message),
+    [failure.message, ...contradictory("manifest digest")],
+  );
 });
 
 test("compares a repeated lookup with what the build recorded", async () => {
