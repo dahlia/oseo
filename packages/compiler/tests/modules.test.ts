@@ -2648,6 +2648,32 @@ test("completes a package from its manifest and its loader", async () => {
     rootUrl,
   });
   assert.equal(disputed.trace.visits.at(-1)?.package, 0);
+
+  // Partial facts still combine beside an unrelated contradiction.
+  for (const [resolved, loaded] of [
+    [{ rootUrl }, { version }],
+    [{ version }, { rootUrl }],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const combined = await buildTrace({
+      loads: {
+        [widgetId]: {
+          diagnostics: [],
+          observation: { format: "json", package: loaded },
+          source: { source: "", sourceHash: "widget", sourceId: widgetId },
+        },
+      },
+      modules: { [traceEntry]: [{ value: "alias" }] },
+      resolutions: {
+        alias: {
+          canonicalId: widgetId,
+          diagnostics: [],
+          observation: { format: "esm", package: resolved },
+        },
+      },
+    });
+    assert.deepEqual(combined.trace.packages, [{ index: 0, rootUrl, version }]);
+  }
 });
 
 test("checks root observations against the rest of the build", async () => {
@@ -2696,4 +2722,82 @@ test("checks root observations against the rest of the build", async () => {
   );
   assert.equal(entry.trace.failures[0]?.visit, 0);
   assert.equal(entry.trace.failures[0]?.request, undefined);
+});
+
+test("compares a manifest with the JSON module of the same file", async () => {
+  const [manifest] = widgetObservation.manifests;
+  const loads = (sourceDigest: string) => ({
+    [manifest.canonicalUrl]: {
+      diagnostics: [],
+      observation: { sourceDigest },
+      source: { source: "", sourceHash: "json", sourceId: "package.json" },
+    },
+  });
+  const alias = {
+    canonicalId: widgetId,
+    diagnostics: [],
+    observation: { manifests: [manifest] },
+  };
+  const json = { canonicalId: manifest.canonicalUrl, diagnostics: [] };
+  // The second module resolves its own request after the first one loads.
+  const modules = {
+    "file:///app/later.js": [{ value: "alias" }],
+    [traceEntry]: [{ value: "json" }, { value: "./later.js" }],
+  };
+  const orders = [
+    { [traceEntry]: [{ value: "alias" }, { value: "json" }] },
+    modules,
+  ];
+  for (const [index, order] of orders.entries()) {
+    for (const digest of [manifest.digest, "sha256:ff"]) {
+      // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+      const result = await buildTrace({
+        loads: loads(digest),
+        modules: order,
+        resolutions: { alias, json },
+      });
+      assert.deepEqual(
+        result.diagnostics.map(({ message }) => message),
+        digest === manifest.digest
+          ? []
+          : contradictory(index === 0 ? "sourceDigest" : "manifest digest"),
+      );
+    }
+  }
+});
+
+test("names an importer by the alias that discovered it", async () => {
+  const observed = (requestedName: string) => ({
+    canonicalId: widgetId,
+    diagnostics: [],
+    observation: { package: { ...widgetObservation.package, requestedName } },
+  });
+  const resolutions = {
+    "alias-a": observed("alias-a"),
+    "alias-b": observed("alias-b"),
+  };
+  const entry: readonly TraceRequest[] = [
+    { kind: "import-call", value: "alias-a" },
+    { value: "alias-b" },
+  ];
+  const failed = await buildTrace({
+    modules: { [traceEntry]: entry, [widgetId]: [{ value: "missing" }] },
+    resolutions: {
+      ...resolutions,
+      missing: { diagnostics: [diagnostic] },
+    },
+  });
+  const built = await buildTrace({
+    modules: {
+      [traceEntry]: entry,
+      [widgetId]: [{ name: "absent", value: "./sibling.js" }],
+    },
+    resolutions,
+  });
+  assert.ok(built.graph);
+  for (const { diagnostics } of [failed, linkModuleGraph(built.graph)]) {
+    const provenance = diagnostics[0]?.packageProvenance;
+    assert.equal(provenance?.importerChain?.[0]?.specifier, "alias-b");
+    assert.equal(provenance?.importerPackage?.requestedName, "alias-b");
+  }
 });

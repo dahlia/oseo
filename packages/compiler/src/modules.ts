@@ -280,19 +280,6 @@ function withProvenance(
   };
 }
 
-/**
- * The package a request reached. The module's own facts complete it, except
- * for the requested name, which belongs to whichever request supplied them.
- */
-function targetPackage(
-  requested: ModulePackageObservation | undefined,
-  established: ModulePackageObservation | undefined,
-): ModulePackageObservation | undefined {
-  if (established == null) return requested;
-  const { requestedName: _, ...instance } = established;
-  return mergePackage(requested, instance);
-}
-
 /** The origin of each module, recovered from a discovered graph. */
 function graphOrigins(graph: ModuleGraph): ReadonlyMap<string, ModuleOrigin> {
   const origins = new Map<string, ModuleOrigin>();
@@ -359,15 +346,23 @@ function withDiscoveryContext(
         : request == null
           ? undefined
           : nodes.get(request.targetId);
-    const importerPackage =
+    const importer =
       request?.referrer.kind === "module"
-        ? nodes.get(request.referrer.id)?.observation?.package
-        : request?.importerPackage;
+        ? nodes.get(request.referrer.id)
+        : undefined;
+    const importerRequest =
+      importer?.discoveredBy == null
+        ? undefined
+        : requests[importer.discoveredBy];
+    const importerPackage = mergePackage(
+      importerRequest?.observation?.package ?? request?.importerPackage,
+      importer?.observation?.package,
+    );
     return withNotes(
       withProvenance(diagnostic, compilerFindings.link, origins, {
         importerPackage,
         origin: request == null ? undefined : recordOrigin(request),
-        package: targetPackage(
+        package: mergePackage(
           request?.observation?.package,
           target?.observation?.package,
         ),
@@ -497,7 +492,10 @@ async function discoverModules(
     referrer: ModuleRequestReferrer,
   ): ModulePackageObservation | undefined =>
     referrer.kind === "module"
-      ? recorder.facts(referrer.id)?.package
+      ? mergePackage(
+          originSites.get(referrer.id)?.observation?.package,
+          recorder.facts(referrer.id)?.package,
+        )
       : recorder.completePackage(
           scripts.find((script) => script.canonicalId === referrer.id)?.root
             ?.observation?.package,
@@ -525,7 +523,7 @@ async function discoverModules(
           importerPackage:
             origin == null ? undefined : referrerPackage(origin.referrer),
           origin,
-          package: targetPackage(
+          package: mergePackage(
             recorder.completePackage(observation?.package),
             canonicalId == null
               ? undefined

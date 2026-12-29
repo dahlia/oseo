@@ -363,6 +363,20 @@ export function mergePackage(
     : { ...other, ...preferred };
 }
 
+/**
+ * Combine a module's package facts. The requested name is left out, because
+ * it belongs to one request and other requests can use another alias.
+ */
+function modulePackageFacts(
+  earlier: ModulePackageObservation | undefined,
+  later: ModulePackageObservation | undefined,
+): ModulePackageObservation | undefined {
+  const merged = mergePackage(earlier, later);
+  if (merged == null) return undefined;
+  const { requestedName: _, ...instance } = merged;
+  return Object.keys(instance).length > 0 ? instance : undefined;
+}
+
 /** Facts that every observation of one manifest file must agree on. */
 const manifestFacts = ["outcome", "digest", "name", "version"] as const;
 
@@ -508,25 +522,30 @@ export function createModuleTraceRecorder(
       const field = contradictedModuleFact(earlier, observation);
       if (field != null) conflicts.push(field);
     }
-    const modulePackage = mergePackage(earlier?.package, observation.package);
-    // Two partial observations of a module can identify an instance that
-    // neither one names alone.
-    if (
-      conflicts.length === 0 &&
-      earlier?.package != null &&
-      observation.package != null &&
-      modulePackage != null
-    ) {
-      const field = observePackage(modulePackage);
-      if (field != null) conflicts.push(`package ${field}`);
+    // A manifest and an imported JSON module can be one file.
+    if (destination != null && observation.sourceDigest != null) {
+      const field = observeCanonicalManifest(destination, {
+        digest: observation.sourceDigest,
+      });
+      if (field != null) conflicts.push("sourceDigest");
+    }
+    // A package's facts belong together, so a contradiction about it keeps
+    // the earlier ones as a whole.
+    let modulePackage = earlier?.package;
+    if (!conflicts.some((field) => field.startsWith("package "))) {
+      // Two partial observations of a module can identify an instance that
+      // neither one names alone.
+      const combined = modulePackageFacts(modulePackage, observation.package);
+      const field = combined == null ? undefined : observePackage(combined);
+      if (field == null) modulePackage = combined;
+      else conflicts.push(`package ${field}`);
     }
     if (canonicalId == null) return conflicts[0];
     // The first observation wins each fact, so a contradiction loses no other
-    // evidence. A package's facts belong together and are kept as a whole.
-    const disputed = conflicts.some((field) => field.startsWith("package "));
+    // evidence.
     const merged = known({
       format: earlier?.format ?? observation.format,
-      package: disputed ? earlier?.package : modulePackage,
+      package: modulePackage,
       scopeManifestUrl:
         earlier?.scopeManifestUrl ?? observation.scopeManifestUrl,
       sourceDigest: earlier?.sourceDigest ?? observation.sourceDigest,
