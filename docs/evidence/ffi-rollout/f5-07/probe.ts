@@ -312,9 +312,9 @@ for (const [selection, candidate] of observations) {
               : [figure("scalar at", completed, stack(candidate, 6))]),
           ].join(", "),
       );
-      // Ranges can overlap while one row is over, and a limit is per row.
+      // The limits are per row and cover the calls that fail as well.
       for (const [column, name] of ["peak", "callback"].entries()) {
-        for (const row of completed) {
+        for (const row of rows) {
           const limit = stack(control, column)(row);
           const used = stack(candidate, column)(row);
           if (used > limit) {
