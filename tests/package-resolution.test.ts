@@ -158,7 +158,7 @@ const layouts = {
     plugins: ["node_modules/plugin"],
     secondShared: [
       "node_modules/alias",
-      "node_modules/right/node_modules/shared",
+      "node_modules/right/node_modules/shared-fixture",
     ],
   },
   "npm-nested": {
@@ -172,7 +172,7 @@ const layouts = {
     ],
     secondShared: [
       "node_modules/alias",
-      "node_modules/right/node_modules/shared",
+      "node_modules/right/node_modules/shared-fixture",
     ],
   },
   pnpm: {
@@ -185,7 +185,9 @@ const layouts = {
       "node_modules/.pnpm/plugin@1.0.0_host@2.0.0/node_modules/plugin",
     ],
     // The alias and the dependency of `right` are links to one directory.
-    secondShared: ["node_modules/.pnpm/shared@2.0.0/node_modules/shared"],
+    secondShared: [
+      "node_modules/.pnpm/shared-fixture@2.0.0/node_modules/shared-fixture",
+    ],
   },
 } satisfies Readonly<
   Record<
@@ -225,7 +227,10 @@ for (const layout of ["npm-hoisted", "npm-nested", "pnpm"] as const) {
       }
       assert.deepEqual(instances(root, trace, "plugin"), expected.plugins);
       const second = trace.packages
-        .filter(({ name, version }) => name === "shared" && version === "2.0.0")
+        .filter(
+          ({ name, version }) =>
+            name === "shared-fixture" && version === "2.0.0",
+        )
         .map(({ rootUrl }) => local(root, rootUrl)!.replace(/\/$/u, ""));
       assert.deepEqual(second.toSorted(), expected.secondShared);
 
@@ -234,7 +239,10 @@ for (const layout of ["npm-hoisted", "npm-nested", "pnpm"] as const) {
         ({ specifier }) => specifier === "alias",
       );
       assert.equal(alias?.requestedPackage, "alias");
-      assert.equal(trace.packages[alias?.package ?? -1]?.name, "shared");
+      assert.equal(
+        trace.packages[alias?.package ?? -1]?.name,
+        "shared-fixture",
+      );
       const scoped = trace.requests.find(({ specifier }) =>
         specifier.startsWith("@scope/"),
       );
@@ -252,16 +260,17 @@ for (const layout of ["npm-hoisted", "npm-nested", "pnpm"] as const) {
 
 test("a transitive dependency is visible only from its real path", async () => {
   const tree = layOut(diamond, "pnpm");
+  const store = "node_modules/.pnpm";
   const files = {
     ...tree.files,
-    "main.js": 'import "left";\nimport "shared";\n',
+    "main.js": 'import "left";\nimport "shared-fixture";\n',
   };
   await withTree({ ...tree, files }, async (root) => {
     const { exitStatus, trace } = await observe(join(root, "main.js"));
     assert.equal(exitStatus, 1);
     await withNodeOracle((oracle) => assertNodeAgrees(oracle, trace));
     const shared = trace.requests.filter(
-      ({ specifier }) => specifier === "shared",
+      ({ specifier }) => specifier === "shared-fixture",
     );
     assert.deepEqual(
       shared.map(({ canonicalId, referrer }) => [
@@ -271,15 +280,15 @@ test("a transitive dependency is visible only from its real path", async () => {
       [
         ["main.js", undefined],
         [
-          "node_modules/.pnpm/left@1.0.0/node_modules/left/index.js",
-          "node_modules/.pnpm/shared@1.0.0/node_modules/shared/index.js",
+          `${store}/left@1.0.0/node_modules/left/index.js`,
+          `${store}/shared-fixture@1.0.0/node_modules/shared-fixture/index.js`,
         ],
       ],
     );
     assert.equal(trace.failures.length, 1);
     const provenance = trace.failures[0]?.diagnostic.packageProvenance;
     assert.equal(provenance?.classification.category, "resolution");
-    assert.equal(provenance?.package?.requestedName, "shared");
+    assert.equal(provenance?.package?.requestedName, "shared-fixture");
     // Facts that the lookup could not establish are left out.
     assert.equal(provenance?.package?.version, undefined);
     assert.equal(provenance?.package?.rootUrl, undefined);
@@ -545,7 +554,7 @@ test("literal import() finds packages without evaluating them", async () => {
       "module.mjs": 'import("dep");\n',
       "script.js": 'import("dep");\n',
       "shared.mjs": 'import "dep";\nimport("dep");\n',
-      "missing.js": 'import("absent");\n',
+      "missing.js": 'import("absent-fixture");\n',
       "node_modules/dep/index.js": "export {};\n",
       "node_modules/dep/package.json": esm("dep", { exports: "./index.js" }),
     },
@@ -703,7 +712,7 @@ test("Node.js and Deno report one tree identically", async () => {
       files: {
         ...tree.files,
         ...commonJsDependency.files,
-        "absent.mjs": 'import "absent";\nimport "left/hidden.js";\n',
+        "absent.mjs": 'import "absent-fixture";\nimport "left/hidden.js";\n',
         "format.mjs": 'import "markdown-it";\n',
         "main.js": tree.files["main.js"]!,
         "script.js": 'import("@scope/util");\n',
@@ -755,9 +764,9 @@ interface Divergence {
 const divergences = {
   "a redundant node_modules probe": {
     importer: "node_modules/dep/index.js",
-    node: "node_modules/node_modules/deep/index.js",
+    node: "node_modules/node_modules/deep-fixture/index.js",
     oseo: { failure: "missing-package" },
-    specifier: "deep",
+    specifier: "deep-fixture",
   },
   "a name that Node.js reserves": {
     node: "node:events",
@@ -844,8 +853,9 @@ test("the documented differences from Node.js are still there", async () => {
         "node_modules/legacy/index.js": "",
         "node_modules/legacy/lib.js": "",
         "node_modules/legacy/package.json": esm("legacy", { main: "lib/" }),
-        "node_modules/node_modules/deep/index.js": "",
-        "node_modules/node_modules/deep/package.json": esm("deep"),
+        "node_modules/node_modules/deep-fixture/index.js": "",
+        "node_modules/node_modules/deep-fixture/package.json":
+          esm("deep-fixture"),
         "package.json": project,
       },
     },

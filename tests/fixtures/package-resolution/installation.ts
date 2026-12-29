@@ -57,19 +57,19 @@ const side = (name: string, major: 1 | 2): PackageCopy =>
     "1.0.0",
     'import { version } from "host";\n' +
       'import { host } from "plugin";\n' +
-      'import { version as shared } from "shared";\n' +
+      'import { version as shared } from "shared-fixture";\n' +
       `export const ${name} = [version, host, shared];\n`,
     {
       dependencies: {
         host: `host@${major}.0.0`,
         plugin: `plugin@1.0.0_host@${major}.0.0`,
-        shared: `shared@${major}.0.0`,
+        "shared-fixture": `shared-fixture@${major}.0.0`,
       },
       manifest: {
         dependencies: {
           host: `${major}.0.0`,
           plugin: "1.0.0",
-          shared: `${major}.0.0`,
+          "shared-fixture": `${major}.0.0`,
         },
       },
     },
@@ -79,10 +79,11 @@ const versioned = (name: string, version: string): PackageCopy =>
   esmPackage(name, version, `export const version = "${version}";\n`);
 
 /**
- * Two versions of `shared` and `host`, and two copies of `plugin` 1.0.0
+ * Two versions of `shared-fixture` and `host`, and two copies of `plugin` 1.0.0
  * that differ only in the `host` they see. The keys are pnpm's directory
  * names, and the manifests declare what a real installer needs to reproduce
- * the layouts.
+ * the layouts. A test needs `shared-fixture` to be absent from some places,
+ * so no directory above the temporary one may be likely to hold it.
  */
 export const diamond: Installation = {
   packages: {
@@ -91,8 +92,8 @@ export const diamond: Installation = {
       "1.0.0",
       'export { version } from "renamed";\n',
       {
-        dependencies: { renamed: "shared@1.0.0" },
-        manifest: { dependencies: { renamed: "npm:shared@1.0.0" } },
+        dependencies: { renamed: "shared-fixture@1.0.0" },
+        manifest: { dependencies: { renamed: "npm:shared-fixture@1.0.0" } },
       },
     ),
     "host@1.0.0": versioned("host", "1.0.0"),
@@ -101,13 +102,13 @@ export const diamond: Installation = {
     "plugin@1.0.0_host@1.0.0": plugin("host@1.0.0"),
     "plugin@1.0.0_host@2.0.0": plugin("host@2.0.0"),
     "right@1.0.0": side("right", 2),
-    "shared@1.0.0": versioned("shared", "1.0.0"),
-    "shared@2.0.0": versioned("shared", "2.0.0"),
+    "shared-fixture@1.0.0": versioned("shared-fixture", "1.0.0"),
+    "shared-fixture@2.0.0": versioned("shared-fixture", "2.0.0"),
   },
   project: {
     dependencies: {
       "@scope/util": "@scope/util@1.0.0",
-      alias: "shared@2.0.0",
+      alias: "shared-fixture@2.0.0",
       left: "left@1.0.0",
       right: "right@1.0.0",
     },
@@ -126,7 +127,7 @@ export const diamond: Installation = {
       type: "module",
       dependencies: {
         "@scope/util": "1.0.0",
-        alias: "npm:shared@2.0.0",
+        alias: "npm:shared-fixture@2.0.0",
         left: "1.0.0",
         right: "1.0.0",
       },
