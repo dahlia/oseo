@@ -1,0 +1,208 @@
+PKG-3B package resolution fixtures
+==================================
+
+[Unit PKG-3B](./WORK-GRAPH.md#step-3-installed-esm-and-first-corpus-checkpoint)
+checks the [PKG-3A](./PKG-3A.md) resolver against generated installs, a running
+Node.js 24.22.3, and
+[ADR 0033](../../adr/0033-installed-package-resolution.md). It changes no
+source file, so it changes no behavior of the compiler. The observed compiler
+behavior is described under [Observations](#observations).
+
+
+Fixtures
+--------
+
+ -  *trees.ts* lays out one installation as npm does with its hoisted and nested
+    strategies and as pnpm does with its linked store. Each tree is written
+    below a private temporary directory and removed after the test.
+ -  *installation.ts* describes that installation: two versions of two names, a
+    scoped package, aliases, and a `plugin` 1.0.0 that finds a different peer
+    from each dependent.
+ -  *oracle.mjs* runs in a Node.js subprocess and refuses any version but
+    24.22.3. A resolve hook passes the written conditions to Node.js's own
+    resolver and returns the URL, the format, or the error.
+ -  *generators.ts* describes the generated trees. *host-resolver.ts* and
+    *node-oracle.ts* reduce both resolvers' results to a file or a failure
+    class.
+ -  *build.ts* runs the CLI with `--dump-mir`, which needs no C compiler, and
+    keeps the trace. It is also the program that both compiler hosts run for
+    the cross-process comparison.
+
+Node.js caches a resolution by specifier, parent, and import attributes, and
+leaves the conditions out of the key. The oracle therefore adds a unique
+attribute to every request. Without it, a second condition set gets the first
+set's answer.
+
+A one-time comparison installed the same packages from a local registry with
+npm 11.19.1 (`--install-strategy=hoisted` and `nested`) and pnpm 12.26.0. The
+three layouts matched the generated trees in every path and link, apart from
+lockfiles and the installers' own state files. The first version of the builders
+failed this comparison twice. npm decides by name and version and ignores
+peers, so its hoisted layout has one `plugin`, not two. pnpm also links aliases
+into *.pnpm/node\_modules*.
+
+
+Generated comparison
+--------------------
+
+The
+[property suite](../../../packages/host/tests/package-resolution.property.test.ts)
+runs under both hosts and has the seed block `0x6000a300` to `0x6000a3ff`.
+
+| Domain         | Seed         | Cases | Contents                                                                                |
+| -------------- | ------------ | ----- | --------------------------------------------------------------------------------------- |
+| `exports` maps | `0x6000a300` | 300   | exact and pattern keys, nested conditions, arrays, invalid targets, extra conditions    |
+| `imports` maps | `0x6000a301` | 300   | the same targets, external packages, and the declaring package itself                   |
+| Installs       | `0x6000a302` | 150   | nested and linked copies, legacy entries, missing manifests, `type`, and self-reference |
+
+Every request must give the same real file or the same failure class, and a
+selected file must have the format that the ADR gives it. The classes join
+errors that differ only in name. A malformed specifier and a malformed target
+are one class, for example, because Node.js can blame either for a target.
+
+These inputs are outside the domain, because the two resolvers differ on them
+by decision or because Node.js contradicts itself. The integration tests ask
+both resolvers about each of them except the empty string:
+
+ -  the conditions that Node.js always activates;
+ -  package names that Node.js reserves for its own modules;
+ -  a directory named *node\_modules* directly below another one;
+ -  a real target outside its package or below its nested *node\_modules/*;
+ -  requests and legacy `main` fields that end in a slash;
+ -  `exports` that is a number or a boolean;
+ -  an empty string as an external target; and
+ -  a dot or *node\_modules* segment that a pattern in `imports` passes to a
+    package with `exports`.
+
+The last exclusion is narrow. It drops two of the fifteen requests, and only
+when the generated map contains `dep/f/*`, the one target that passes a capture
+to a package with `exports`. There, Oseo refuses the subpath before it opens the
+package and Node.js may find an invalid target first. With any other target the
+two requests stay in the domain. If Node.js refuses one, Oseo must refuse it
+too, but the class may differ, because Node.js checks the segment only when a
+pattern substitutes it.
+
+After the fixes below, a one-time run of the same generators with four other
+seeds compared 312,000 `exports` requests, 351,968 `imports` requests, and
+1,802,772 install requests. None disagreed.
+
+
+Defects found
+-------------
+
+The first run found four defects in *packages/host/src/package-target.ts*. The
+coordinator confirmed all four, and PKG-3A fixed them. No expectation changed.
+
+| Manifest                                                         | Node.js 24.22.3    | Resolver before the fix |
+| ---------------------------------------------------------------- | ------------------ | ----------------------- |
+| `"exports": "./lib\\a.js"`                                       | selects *lib/a.js* | invalid target          |
+| `"exports": ["./lib%2fa.js", "./b.mjs"]`                         | ends the request   | selected *b.mjs*        |
+| `"imports": {"#x": [".hidden", "./b.mjs"]}`                      | ends the request   | selected *b.mjs*        |
+| `"imports": {"#x/*": ["./lib/*", "q/a.js"]}`, asked as `#x/../a` | ends the request   | selected *a.js* of `q`  |
+
+In the last three, only an invalid package target may continue to the next array
+entry. An encoded separator, a malformed package name, and an invalid wildcard
+substitution are other errors.
+
+
+Observations
+------------
+
+### A linked workspace without a manifest
+
+Whether this project builds depends on which import comes first:
+
+~~~~ sh
+mkdir -p app/packages/lib app/node_modules
+cd app
+echo '{"name":"app","type":"module"}' > package.json
+echo 'export {};' > packages/lib/entry.mjs
+ln -s ../packages/lib node_modules/lib
+printf 'import "lib/entry.mjs";\nimport "./packages/lib/entry.mjs";\n' > a.mjs
+printf 'import "./packages/lib/entry.mjs";\nimport "lib/entry.mjs";\n' > b.mjs
+oseo build --dump-mir a.mjs
+oseo build --dump-mir b.mjs
+~~~~
+
+The build of *a.mjs* succeeds. The build of *b.mjs* fails with the finding
+`conflicting-package`. By path, the scope of *entry.mjs* is the project's
+manifest. By name, the file is in an installed package without a scope. In the
+first build, the package is identified before the path is resolved, so the file
+has one view. In the second, the path has already been resolved with the other
+view. The
+[work graph](./WORK-GRAPH.md#step-3-installed-esm-and-first-corpus-checkpoint)
+permits this, because it asks for consistent facts or a failed graph. Giving
+the workspace a *package.json* makes both orders build.
+
+### Late assignment with real packages
+
+[PKG-2C](./PKG-2C.md#open-work) left this check to step 3. A workspace with its
+own manifest gives the same modules, scopes, formats, and targets in both
+orders, including its `imports`, a self-reference, and a dependency of its own.
+Its manifest is the nearest one either way, so the lookups made before the
+package is known are already right. When the two views do conflict, both orders
+fail: a *.js* file without a package `type`, which is a module by path and
+CommonJS by name, and an alias that only the project's manifest defines.
+
+### Differences from Node.js
+
+The test of documented differences asks both resolvers, so it also fails if
+Node.js stops differing. Four entries are not in the ADR's own examples:
+
+ -  Node.js calls every missing path that ends in a slash a directory, because
+    it tests the last character of the path instead of the path. Oseo reports a
+    missing file.
+ -  For the legacy `main` value `lib/` beside *lib.js*, Node.js finds the file
+    and then opens *lib/.js*, which fails. Oseo continues to the package's
+    index.
+ -  Node.js ignores `exports` that is a number or a boolean. The ADR permits the
+    legacy fallback only when the field is absent or null, so Oseo reports
+    `not-exported`, as [Node.js's published algorithm][algorithm] does. As an
+    external target in an `imports` array, such a package ends the request.
+ -  The ADR checks a subpath before the package is opened, and that error ends
+    the request. For the `imports` array
+    `["dep/node_modules/a.js", "./b.mjs"]`, Node.js opens `dep` first. If the
+    matched target there is invalid, it goes on to *b.mjs*, and Oseo does not.
+
+[algorithm]: https://github.com/nodejs/node/blob/v24.22.3/doc/api/esm.md#resolution-algorithm-specification
+
+
+FFI
+---
+
+An installed package reaches no binding and no private runtime module. The test
+tries eleven routes: relative paths, `file:` URLs, a link back to the project,
+`imports` aliases, trusted modules of the project, a declaration in the package
+itself, and private module names. The project still reaches its binding while
+the package is in the graph. This unit adds no runtime input, so adapter bytes
+and archive keys cannot change.
+
+
+Evidence and replay
+-------------------
+
+~~~~ sh
+mise run build
+set -- tests/package-resolution.test.ts \
+  packages/host/tests/package-resolution.property.test.ts
+mise exec -- node --test "$@"
+mise exec -- deno test -A "$@"
+mise run check
+~~~~
+
+A failing property prints a seed and a path. Set `OSEO_PROPERTY_SEED` and
+`OSEO_PROPERTY_PATH` to those values to replay it.
+
+
+Open work
+---------
+
+ -  Nothing ran on macOS or Windows. Both have ordinary Node.js gates
+    configured to run these files, and Windows needs permission to create links.
+ -  The full `mise run test`, test262, and extended property gates are left to
+    the coordinator.
+ -  The audited negative corpus is left to step 4. This unit covers one early
+    case, a CommonJS dependency with the shape of the one that `markdown-it`
+    15.0.3 has.
+ -  Literal `import()` was checked up to the trace, where it stays a discovery
+    edge. The rung 1a unit owns native execution with packages.
