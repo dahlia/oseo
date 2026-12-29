@@ -22,7 +22,7 @@ import {
   type Diagnostic,
   type SourceInput,
 } from "@oseo/compiler";
-import { isNumber, isString, node, nodes } from "./babel.ts";
+import { type BabelNode, isNumber, isString, node, nodes } from "./babel.ts";
 import { staticImportSpecifier } from "./import-calls.ts";
 import {
   bytes,
@@ -109,24 +109,67 @@ export function inspectPrivateFfiEntry(
           ],
         };
       }
-      const callee = node(current.callee);
-      if (
-        current.type === "CallExpression" &&
-        callee?.type === "Identifier" &&
-        isString(callee.name) &&
-        !nodes(current.arguments).some((a) => a.type === "SpreadElement")
-      ) {
-        const { start, end } = bytes(index, current);
-        calls.set(`${start}:${end}`, callee.name);
-      }
-      for (const value of Object.values(current)) {
-        if (Array.isArray(value)) pending.push(...nodes(value));
-        else {
-          const child = node(value);
-          if (child?.type != null) pending.push(child);
-        }
-      }
+      collectCall(current, index, calls, pending);
     }
   }
   return found ? { calls, diagnostics: [] } : refuse(0);
+}
+
+function collectCall(
+  current: BabelNode,
+  index: ReturnType<typeof createSourceIndex>,
+  calls: Map<string, string>,
+  pending: BabelNode[],
+): void {
+  const callee = node(current.callee);
+  if (
+    current.type === "CallExpression" &&
+    callee?.type === "Identifier" &&
+    isString(callee.name) &&
+    !nodes(current.arguments).some((a) => a.type === "SpreadElement")
+  ) {
+    const { start, end } = bytes(index, current);
+    calls.set(`${start}:${end}`, callee.name);
+  }
+  for (const value of Object.values(current)) {
+    if (Array.isArray(value)) pending.push(...nodes(value));
+    else {
+      const child = node(value);
+      if (child?.type != null) pending.push(child);
+    }
+  }
+}
+
+interface UserFfiSource {
+  readonly calls: ReadonlyMap<string, string>;
+  /** Byte offsets of module specifiers in all-type import declarations. */
+  readonly typeOnly: ReadonlySet<number>;
+}
+
+/** Preserve plain calls and inline type-only requests before erasure. */
+export function inspectUserFfiSource(input: SourceInput): UserFfiSource {
+  const calls = new Map<string, string>();
+  const index = createSourceIndex(input.source);
+  const file = parse(input.source, {
+    createParenthesizedExpressions: true,
+    errorRecovery: true,
+    plugins: ["typescript"],
+    sourceType: "module",
+  });
+  const typeOnly = new Set<number>();
+  for (const item of file.program.body) {
+    if (
+      item.type === "ImportDeclaration" &&
+      item.specifiers.length > 0 &&
+      item.specifiers.every(
+        (s) => s.type === "ImportSpecifier" && s.importKind === "type",
+      )
+    )
+      typeOnly.add(bytes(index, node(item.source)!).start);
+  }
+  const pending = [node(file.program)!];
+  while (pending.length > 0) {
+    collectCall(pending.pop()!, index, calls, pending);
+  }
+  return { calls, typeOnly };
 }

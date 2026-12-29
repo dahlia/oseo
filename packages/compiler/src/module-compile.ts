@@ -665,6 +665,12 @@ interface ModuleTableParts {
   readonly tableArguments: readonly HirExpression[];
 }
 
+/** Only the host that registered the virtual modules supplies these sites. */
+interface UserFfiImports {
+  readonly modules: ReadonlyMap<string, RegisteredFfiModule>;
+  readonly sites: ReadonlyMap<string, ReadonlyMap<string, string>>;
+}
+
 /**
  * Resolve every module body of a linked graph and build its table. The
  * `outer` Script's global declarations enclose each module environment.
@@ -676,6 +682,7 @@ function compileModuleTable(
   moduleIndices: ReadonlyMap<string, number>,
   ids: { readonly nextBindingId: number; readonly nextFunctionId: number },
   outer: ModulePrelude | undefined,
+  ffi?: UserFfiImports,
 ): ModuleTableParts | { readonly diagnostics: readonly Diagnostic[] } {
   const nodes = new Map(
     graph.modules.map((module) => [module.canonicalId, module]),
@@ -795,6 +802,12 @@ function compileModuleTable(
       moduleBodies.set(moduleId, []);
       continue;
     }
+    // No JS wrapper or reachable namespace is needed for a direct call.
+    if (ffi?.modules.has(moduleId)) {
+      moduleBodies.set(moduleId, []);
+      continue;
+    }
+    const targets = new Map<number, PrivateImportedCallTarget>();
     const bindings = new Map<string, Binding>();
     for (const imported of linkedModule.imports) {
       if (imported.namespaceModuleId != null) {
@@ -811,6 +824,33 @@ function compileModuleTable(
         continue;
       }
       if (imported.cellId == null) continue;
+      const cell = cells.get(imported.cellId);
+      const origin = cell && ffi?.modules.get(cell.moduleId);
+      if (origin != null && cell != null) {
+        const index = origin.declaration.bindings.findIndex(
+          (binding) => binding.name === cell.localName,
+        );
+        if (index < 0 || !origin.trustedImporters.has(moduleId)) {
+          return {
+            diagnostics: [
+              sourceDiagnostic(
+                moduleId,
+                node.syntax,
+                "Unregistered root FFI import.",
+              ),
+            ],
+          };
+        }
+        targets.set(cell.id, {
+          kind: "internal-ffi",
+          adapter: ffiAdapterName(
+            origin.abiVersion,
+            origin.moduleIndex,
+            index,
+            origin.adapterScope,
+          ),
+        });
+      }
       bindings.set(imported.localName, {
         id: imported.cellId,
         importedBinding: true,
@@ -855,6 +895,16 @@ function compileModuleTable(
       },
       {
         bindings,
+        ...includePropertiesWhen(() => {
+          if (!targets.size) return undefined;
+          return {
+            privateImports: {
+              targets,
+              sites: ffi?.sites.get(moduleId) ?? new Map(),
+              location: node.syntax,
+            },
+          };
+        }),
         globalObjectBindingIds: outer?.globalObjectBindingIds ?? [],
         importCallTargets: importCallTargetsFor(
           graph,
@@ -1047,6 +1097,7 @@ export function compileModuleGraph(
   graph: ModuleGraph,
   options: CompilerOptions = {},
   prelude?: SyntaxProgram,
+  ffi?: UserFfiImports,
 ): ModuleCompilationResult {
   const linked = linkModuleGraph(graph);
   if (linked.graph == null) return { diagnostics: linked.diagnostics };
@@ -1077,6 +1128,7 @@ export function compileModuleGraph(
     moduleIndices,
     { nextBindingId, nextFunctionId },
     resolvedPrelude,
+    ffi,
   );
   if ("diagnostics" in parts) {
     return { diagnostics: parts.diagnostics, graph: linked.graph };

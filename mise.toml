@@ -386,6 +386,7 @@ deno test -A tests/runtime-ffi-decimal-probe.test.ts \
   "deno test -A tests/runtime-ffi-reentrant-probe.test.ts",
   "deno test -A tests/ffi-symbol-provenance.test.ts",
   "deno test -A tests/ffi-combinations.test.ts",
+  "deno test -A tests/user-ffi-root.test.ts",
 ]
 
 [tasks."test:native"]
@@ -565,7 +566,7 @@ depends = ["build"]
 run = ["node --test --test-concurrency=1 tests/runtime-*.test.ts", """
   node --test --test-name-pattern='composed private FFI' \
     tests/private-runtime-native.test.ts
-  """]
+  """, "node --test tests/user-ffi-root.test.ts"]
 env.OSEO_NATIVE_TOOLCHAIN = "host-cc"
 
 [tasks."test:sanitizer:native"]

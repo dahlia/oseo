@@ -15,6 +15,9 @@ support. To use an existing Zig installation, pass `--zig PATH` to
 `oseo build` or `oseo run`. Help, version, completion, and text-only output
 do not download Zig.
 
+[Root-project FFI](./ffi.md) is experimental. The preview is closed, so
+the released CLI hides `--ffi FILE` and refuses it with `OSEO3002`.
+
 
 Command syntax
 --------------
