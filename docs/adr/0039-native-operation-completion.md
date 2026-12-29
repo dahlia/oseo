@@ -220,12 +220,14 @@ Nothing is decided. If the maintainer accepts this record, the contract is:
  -  A bridge takes a queue reference on the owning thread. A producer calls
     `oseo_ffi_completion_post()` with the queue, the token, a status, a
     32-bit detail, and owned storage. An accepted post transfers the storage.
-    A refused one leaves it with the caller.
+    A refused one leaves it with the caller. A post that carries storage for
+    a class without a release function is refused.
  -  The event loop treats a published operation as it treats a timer for
     liveness. A turn delivers the oldest posted completion as one task, or
     runs one due timer, or waits.
- -  Delivery checks the reported count against the storage and the class
-    bounds, copies the bytes into a fresh `ArrayBuffer`, releases the storage
+ -  Delivery checks the reported count against the storage, the class
+    bounds, and the runtime's `ArrayBuffer` data limit, copies the bytes into
+    a fresh `ArrayBuffer`, releases the storage
     and the bridge's request, and then settles the promise through the class
     mapping. While an operation owns a promise, nothing else can settle it.
     After its checkpoints the task releases the handle resources that
