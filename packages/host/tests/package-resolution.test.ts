@@ -244,22 +244,49 @@ test("keeps exact files and synthetic module identities", async () => {
     const resolved = await resolution.resolver.resolve(importer, specifier(id));
     assert.deepEqual(resolved, { canonicalId: id, diagnostics: [] });
   }
-  for (const value of [
-    "./data",
-    "./data%2fjson",
-    "./data%5Cjson",
-    "./%zz",
-    "file:///tree/data.json",
-    "pkg",
-    "#alias",
-    "node:path",
-  ]) {
+  const invalidUrl = [
+    "resolution",
+    "invalid-file-url",
+    "Invalid module URL.",
+  ] as const;
+  const unsupported = ["file:///tree/data.json", "pkg", "#alias"];
+  const failures = [
+    [
+      "./data",
+      "resolution",
+      "missing-file",
+      "The module source could not be read.",
+    ],
+    ["./data%2fjson", ...invalidUrl],
+    ["./data%5Cjson", ...invalidUrl],
+    ["./%zz", ...invalidUrl],
+    ...unsupported.map(
+      (value) =>
+        [
+          value,
+          "resolution",
+          "unsupported-specifier",
+          `Unsupported module specifier '${value}'.`,
+        ] as const,
+    ),
+    [
+      "node:path",
+      "runtime-api",
+      "unsupported-builtin",
+      "Only node:process and node:fs builtin modules are supported.",
+    ],
+  ] as const;
+  for (const [value, category, reason, message] of failures) {
     const request = specifier(value);
     // eslint-disable-next-line no-await-in-loop -- Check each request location.
     const result = await resolution.resolver.resolve(importer, request);
     assert.equal(result.canonicalId, undefined);
     assert.equal(result.diagnostics[0]?.sourceId, importer);
     assert.deepEqual(result.diagnostics[0]?.byteRange, request.byteRange);
+    assert.deepEqual(result.diagnostics[0]?.packageProvenance, {
+      classification: { category, reason },
+    });
+    assert.equal(result.diagnostics[0]?.message, message);
   }
 });
 

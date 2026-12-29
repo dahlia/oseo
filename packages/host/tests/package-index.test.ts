@@ -150,6 +150,41 @@ test("distinguishes misses, directories, symlink loops and hard links", () =>
     );
     assert.equal(dependency.canonicalId, target.href);
     assert.equal(dependency.observation?.selectedUrl, alias.href);
+
+    const inadmissibleNames = await Promise.all([
+      resolution.loader.load(alias.href),
+      resolution.loader.load(target.href + "?alias"),
+    ]);
+    for (const result of inadmissibleNames) {
+      assert.equal(result.source, undefined);
+      assert.equal(result.observation?.sourceDigest, undefined);
+      assert.deepEqual(result.diagnostics[0]?.packageProvenance, {
+        classification: { category: "resolution", reason: "changed-identity" },
+      });
+      assert.equal(
+        result.diagnostics[0]?.message,
+        "The module source has a different canonical URL.",
+      );
+    }
+
+    const directoryEntry = await resolution.resolveEntry(directory.href);
+    assert.equal(directoryEntry.canonicalId, undefined);
+    assert.deepEqual(directoryEntry.diagnostics[0]?.packageProvenance, {
+      classification: { category: "resolution", reason: "directory" },
+    });
+    assert.equal(
+      directoryEntry.diagnostics[0]?.message,
+      "A module URL must name a file.",
+    );
+    const missingEntry = await resolution.resolveEntry(absent.href);
+    assert.equal(missingEntry.canonicalId, undefined);
+    assert.deepEqual(missingEntry.diagnostics[0]?.packageProvenance, {
+      classification: { category: "resolution", reason: "missing-file" },
+    });
+    assert.equal(
+      missingEntry.diagnostics[0]?.message,
+      "The module source could not be read.",
+    );
     const [a, b] = await Promise.all([
       index.read(alias.href),
       index.read(target.href),
