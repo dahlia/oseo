@@ -122,6 +122,7 @@ depends = [
   "check:packages",
   "check:perf",
   "check:selfhosted-mac-shell",
+  "check:system-symbols",
   "check:types",
   "check:unicode-tables",
   "check:uri-scan",
@@ -242,6 +243,11 @@ pnpm exec tsc --project tsconfig.json
 [tasks."check:unicode-tables"]
 description = "Reject Unicode tables the pinned inputs do not produce"
 run = "node tools/unicode-tables.ts"
+
+[tasks."check:system-symbols"]
+description = "Verify the system symbol table against the pinned Zig"
+depends = ["build"]
+run = "node packages/cli/tools/generate-system-symbols.ts"
 
 [tasks."check:uri-scan"]
 description = "Verify the generated URI runtime header"
@@ -507,6 +513,11 @@ run = "node tools/unicode-tables.ts --update"
 description = "Regenerate the private URI scan runtime header"
 depends = ["build"]
 run = "node packages/cli/tools/generate-uri-scan.ts --update"
+
+[tasks."system-symbols:update"]
+description = "Regenerate the system symbol table from the pinned Zig"
+depends = ["build"]
+run = "node packages/cli/tools/generate-system-symbols.ts --update"
 
 [tasks."test:sanitizer:self"]
 description = "Verify host C sanitizer instrumentation in both code locations"

@@ -126,6 +126,11 @@ runtime registers no entry. Only tests compose entries, such as the checked-in
 *tests/fixtures/private-runtime/test-entry.ts* and the private string builder
 sources assembled by their test driver.
 
+*packages/cli/src/system-symbols.generated.ts* ships with the CLI and is not
+support code. It lists only the names of external symbols in the glibc, musl,
+and Darwin library interfaces and the compiler runtime of the pinned Zig
+release. It copies no source text, and no name from it reaches a user program.
+
 Compiler executables, including a future self-hosted Oseo, keep the GPL on the
 compiler itself. Examples, tests, fixtures, and arbitrary source compiled by
 Oseo are inputs, not support code. Test262 and fixtures derived from it retain
