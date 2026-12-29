@@ -11,6 +11,9 @@ import os
 import subprocess
 import sys
 
+if not __debug__:
+    sys.exit("Run without PYTHONOPTIMIZE, which drops the checks.")
+
 calls = {
     "number": "isSafeInteger, parseInt, parseInt*",
     "object": "is, keys",

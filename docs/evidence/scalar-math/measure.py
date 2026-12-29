@@ -9,6 +9,9 @@ import re
 import subprocess
 import sys
 
+if not __debug__:
+    sys.exit("Run without PYTHONOPTIMIZE, which drops the checks.")
+
 path, gc, run = sys.argv[1:]
 dispatcher = "oseo_internal_math_builtin_dispatch"
 provider = "oseo_internal_number_to_uint32"

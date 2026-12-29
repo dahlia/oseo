@@ -9,6 +9,9 @@ import os
 import re
 import sys
 
+if not __debug__:
+    sys.exit("Run without PYTHONOPTIMIZE, which drops the checks.")
+
 directory = sys.argv[1]
 provider = "oseo_internal_number_to_uint32"
 failures = 0

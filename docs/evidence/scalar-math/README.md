@@ -96,18 +96,19 @@ annotations never supply one.
 Replay
 ------
 
+The revision that holds this record still generates the measured C and has the
+tightened harness, so replay from it. These are the SHA-256 digests of the
+generated *scalar.h* and the routed *runtime\_math.c*:
+
+~~~~ text
+f524e21d6b44ffa812106d272bd442f7d6e450c8e8f81cde318b26df0f316435
+a0d82e02517b023f5c7db570c11beafa3e93221c9d9980aa3e7ff72ef7b0ee8f
+~~~~
+
 ~~~~ sh
-git switch --detach b42b4029
 mise run build
 systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 \
   mise exec -- bash docs/evidence/scalar-math/replay.sh "$TMPDIR/result"
-~~~~
-
-[*gate.ts*](./gate.ts) and [*failures.c*](./failures.c) were added after the
-stack run and check `failure`, `memory`, `build`, and executable size. Use the
-revision that contains them:
-
-~~~~ sh
 source docs/evidence/scalar-math/env.sh
 for build in optimized checked gcc; do
   configure "$build"
@@ -116,11 +117,16 @@ for build in optimized checked gcc; do
 done
 ~~~~
 
+[*replay.sh*](./replay.sh) applies the resource limits.
+[*gate.ts*](./gate.ts), with [*failures.c*](./failures.c), checks `failure`,
+`memory`, `build`, and executable size. It was added after the stack run.
+
 Review tightened the harness after the run. *compare.py* now pairs the
 provider's entries in order instead of taking their maximum, and *measure.py*
 also watches `math_call()`. The recorded rows pass the stricter comparison, and
 none of the six executables has a separate `math_call()`, so the run was not
-repeated.
+repeated. The three runs of each executable gave the same displacements and call
+depths.
 
 The first drafts of *failures.c* set the wrong attempt number, because
 `oseo_context_fail_allocation_at()` restarts the count. Their output was
