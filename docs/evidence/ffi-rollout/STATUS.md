@@ -42,6 +42,17 @@ body behind such an entry will meet the same limits, so the entry lowering
 has to change first.
 
 
+The stage 1 qualification attempt
+---------------------------------
+
+The [`math-scalar` candidate](../scalar-math/README.md) is the first built-in to
+meet the frozen limits through a generated adapter on `linux-x86_64-gnu`. Its
+two scalar entries charge no slot, and its binding uses the `uint32_t` result of
+[F4-03](./F4-03.md). It exists only as a test selection. `G-STAGE1` still needs
+its `macos-aarch64` execution, the timing limits on an exclusive host, and the
+full test gates.
+
+
 Maintainer decisions of 2026-12-29
 ----------------------------------
 

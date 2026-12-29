@@ -31,6 +31,7 @@ import {
   nativeToolchain,
 } from "../native-toolchain.ts";
 import { compileScalar } from "../scalar-entry/compile.ts";
+import { compareMathScalar } from "../scalar-entry/math/compare.ts";
 
 const { assertAsyncProperty } = await import(
   ["../../packages/testkit/tests/", "property-support.ts"].join("")
@@ -276,6 +277,44 @@ int main(void) {
         numRuns: 6,
         seed: 0x6000ae00,
         sizeLimit: "32 pairs plus the fixed edge matrix",
+        timeLimitMilliseconds: 240000,
+      },
+    );
+  },
+);
+
+// Uniform binary64 values rarely have a fraction or fit a word, so half of
+// the operands are scaled integers near a tie or a word boundary.
+const mathOperand = fc.oneof(
+  fc.double(),
+  fc
+    .tuple(
+      fc.integer({ min: -4294967296, max: 4294967296 }),
+      fc.integer({ min: -3, max: 21 }),
+      fc.constantFrom(0, 0.5, -0.5),
+    )
+    .map(([n, exponent, offset]) => n * 2 ** exponent + offset),
+);
+
+test(
+  "generated Math operands match the C helpers and the host",
+  { skip: nativeTarget == null ? "requires a supported native host" : false },
+  async () => {
+    await assertAsyncProperty(
+      "math-scalar bodies",
+      fc.asyncProperty(
+        fc.array(fc.tuple(mathOperand, mathOperand), {
+          minLength: 1,
+          maxLength: 128,
+        }),
+        compareMathScalar,
+      ),
+      {
+        domain: "Math.round, sign, clz32, and imul operand pairs",
+        profile: "scalar-entry",
+        numRuns: 3,
+        seed: 0x6000ae01,
+        sizeLimit: "1 to 128 operand pairs",
         timeLimitMilliseconds: 240000,
       },
     );

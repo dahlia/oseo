@@ -28,13 +28,27 @@ import type {
   RuntimeInputProvider,
 } from "../../packages/compiler/src/index.ts";
 import { parseFfiDeclaration } from "../../packages/parser-babel/src/index.ts";
-import { compileScalar, ScalarError, type Signature } from "./compile.ts";
+import {
+  compileMergedScalars,
+  compileScalar,
+  ScalarError,
+  type Signature,
+} from "./compile.ts";
+
+interface Entry {
+  readonly entry: URL;
+  readonly signature: Signature;
+}
+
+/** An entry that takes the place of one static C helper. */
+interface MergedEntry extends Entry {
+  readonly exportName: string;
+  readonly symbol: string;
+}
 
 /** The trusted fixture, never a module requested by user code. */
-interface Registration {
-  readonly entry: URL;
+interface Provider {
   readonly declaration: URL;
-  readonly signature: Signature;
   readonly symbol: string;
   readonly provider: string;
   readonly header: string;
@@ -43,7 +57,13 @@ interface Registration {
   readonly include: (original: string) => string;
 }
 
-interface Selection {
+/** Declaration version 1 with one separate entry, or 2 with merged ones. */
+type Registration =
+  | (Provider & Entry & { readonly merged?: undefined })
+  | (Provider & { readonly merged: readonly MergedEntry[] });
+
+/** The inputs and the checking host of one selected entry. */
+export interface Selection {
   readonly host: CompilerHost;
   readonly runtime: RuntimeInputProvider;
   readonly header: string;
@@ -71,8 +91,7 @@ export async function selectScalar(
     captured.set(url.href, text);
     return text;
   }
-  const { entry, declaration, signature, header, provider, site } =
-    registration;
+  const { declaration, header, provider, site, merged } = registration;
   const virtual = new URL(
     declaration.href.replace(/\.ffi\.d\.ts$/u, ".ffi.js"),
   );
@@ -90,9 +109,11 @@ export async function selectScalar(
     throw new Error("Expected a unique bundled scalar registration.");
   }
   const declarationText = read(declaration);
-  // The shared parser also accepts v2 and erases the version marker.
-  if (declarationText.split(/\r?\n/u, 1)[0] !== "// @oseo-ffi-version 1") {
-    throw new Error("Expected the version 1 scalar fixture header.");
+  // The shared parser accepts both versions and erases the marker.
+  const version = merged ? 2 : 1;
+  const [marker] = declarationText.split(/\r?\n/u, 1);
+  if (marker !== `// @oseo-ffi-version ${version}`) {
+    throw new Error(`Expected the version ${version} scalar fixture header.`);
   }
   const parsed = parseFfiDeclaration({
     source: declarationText,
@@ -111,22 +132,30 @@ export async function selectScalar(
   read(c.url);
   const original = assets.find((a) => a.name === site);
   const included = registration.include(original ? read(original.url) : "");
-  const source = read(entry);
-  const emitted = await compileScalar(
-    { source, sourceId: entry.href },
-    signature,
-    {
-      canonicalId: virtual.href,
-      moduleIndex: 0,
-      abiVersion: base.abiVersion,
-      trustedImporters: new Set([entry.href]),
-      sourceHash: digest(captured.get(declaration.href)!),
-      declaration: parsed.declaration,
-    },
-  );
+  const entries = merged ?? [registration];
+  const inputs = entries.map(({ entry }) => ({
+    source: read(entry),
+    sourceId: entry.href,
+  }));
+  const module = {
+    canonicalId: virtual.href,
+    moduleIndex: 0,
+    abiVersion: base.abiVersion,
+    trustedImporters: new Set(entries.map(({ entry }) => entry.href)),
+    sourceHash: digest(captured.get(declaration.href)!),
+    declaration: parsed.declaration,
+  };
+  const emitted = merged
+    ? await compileMergedScalars(
+        merged.map((entry, index) => ({ ...entry, input: inputs[index]! })),
+        module,
+      )
+    : await compileScalar(inputs[0]!, registration.signature, module);
   const identity = digest(
     JSON.stringify([
-      signature,
+      merged
+        ? merged.map((e) => [e.exportName, e.symbol, e.signature])
+        : registration.signature,
       header,
       provider,
       site,

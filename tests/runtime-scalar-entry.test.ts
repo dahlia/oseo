@@ -40,6 +40,8 @@ import {
   nativeBuildConfiguration,
   nativeToolchain,
 } from "./native-toolchain.ts";
+import { compareMathScalar } from "./scalar-entry/math/compare.ts";
+import { mathEdges } from "./scalar-entry/math/program.ts";
 import { selectScalar } from "./scalar-entry/runtime.ts";
 
 const nativeTarget = targetForExecutionHost(
@@ -269,4 +271,18 @@ test(
       );
     }
   },
+);
+
+test(
+  "math-scalar entries match the C helpers and the host",
+  {
+    skip: nativeTarget == null ? "requires a supported native host" : false,
+  },
+  () =>
+    compareMathScalar(
+      mathEdges.flatMap((x, i) => [
+        [x, mathEdges[(i * 7 + 3) % mathEdges.length]!] as const,
+        [mathEdges[(i * 11 + 5) % mathEdges.length]!, x] as const,
+      ]),
+    ),
 );
