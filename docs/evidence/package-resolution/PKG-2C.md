@@ -149,8 +149,16 @@ A scratch script ran the 1,283 reviewed test262 cases that are modules or call
 `import()` through the runner's classification, with an executor that starts no
 native build. In 816 cases the module graph equaled the recorded one. The other
 467 were classified without execution, and their classification, observation,
-and evidence equaled the record. This is a partial check. It says nothing about
-native results.
+and evidence equaled the record.
+
+A second script ran the 256 reviewed module cases whose record quotes a compiler
+diagnostic, with the CLI as the executor. Classification, observation, and
+evidence equaled the record in every case. Five of them reached native
+execution. Both are partial checks and say nothing about other native results.
+
+Codex reviewed seven rounds. Its 18 findings were confirmed and fixed, and
+12 of them concerned entry paths and supplied text. Claude Code then read the
+whole change, including the last two fixes, and had no findings.
 
 
 Open work
