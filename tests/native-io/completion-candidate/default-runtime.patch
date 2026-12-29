@@ -31,8 +31,8 @@
 +    /* Bridge hooks run here, while the heap and the clock still exist. */
 +    oseo_internal_ffi_operations_destroy(context);
      oseo_internal_agent_context_destroy(context);
-     if (context->ffi_lease != NULL) {
-         oseo_private_lease_release(context->ffi_lease);
+     while (context->ffi_lease != NULL) {
+         /* An adopted lease leaves its lender here, which still owns the
 --- a/packages/runtime-c/native/runtime_event_loop.c
 +++ b/packages/runtime-c/native/runtime_event_loop.c
 @@ -537,6 +537,61 @@
@@ -161,7 +161,7 @@
 +    (void)mark_value(value, state);
 +}
 +
- void oseo_collect(OseoContext *context) {
+ static void collect(OseoContext *context) {
      if (context->observe_specialization) context->collections += 1u;
      OseoHeapObject *worklist = NULL;
 @@ -779,6 +784,11 @@

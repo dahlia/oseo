@@ -117,6 +117,11 @@ The private runtime units own these parts:
     calls a release function. *packages/backend-c/src/ffi/handles.ts* owns
     the resource type records, handle arguments, and the transfer of an
     owning result or output slot.
+ -  *runtime\_ffi\_hook.c* owns reverse entries: the thread and collection
+    checks, the adapter's frame charge and roots, and the closed statuses.
+    *packages/backend-c/src/ffi/hook.ts* emits one adapter and one named
+    site constant for each registered contract. *runtime\_ffi\_lease.c*
+    keeps the lender's half of an adopted lease.
 
 
 Component ownership after extraction

@@ -49,7 +49,7 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
-Runtime ABI `m5-168`
+Runtime ABI `m5-169`
 --------------------
 
 Trusted entries can grow checked work arrays and publish their contents
@@ -57,6 +57,17 @@ through an owned handle. These private entries also include
 *runtime\_private\_arena.h* and the grant's layout header.
 *runtime\_ffi\_arena.c* releases any storage the native owner leaves
 behind, including on a failed publication.
+
+
+Runtime ABI `m5-168`
+--------------------
+
+A registered native site can enter a trusted generated entry through a
+reverse adapter. *runtime\_ffi\_hook.c* checks the calling thread and the
+collection phase, charges the adapter's frame, roots the values and the lease
+token, and accepts only a declared result. The entry adopts a lent scratch
+lease with `oseo_private_lease_open()`. `OseoContext` gains the owning thread's
+number and a collection flag.
 
 
 Runtime ABI `m5-167`

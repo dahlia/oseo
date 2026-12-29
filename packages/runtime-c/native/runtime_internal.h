@@ -54,6 +54,77 @@ void *oseo_internal_ffi_lease_borrow(
 bool oseo_internal_ffi_lease_finish(
     OseoPrivateLease *, double reported);
 
+/* F5-07: reverse entries. A registered native site calls one private entry
+ * through the constant that its generated adapter defines:
+ *
+ *     OSEO_FFI_HOOK_SITE(text);
+ *     OseoHookResult r = oseo_ffi_site_text(context, values, count, lease);
+ *
+ * The call takes and returns no address. End every borrow of the lease
+ * before it, borrow again after it, and keep the lease alive and untouched
+ * during it. `values` are rooted for the call; root a managed result before
+ * the next safepoint.
+ */
+typedef enum {
+    /* The contract holds. `value` or `length` has the result. */
+    OSEO_HOOK_NORMAL,
+    /* `value` was thrown, or the context holds a fatal diagnostic. */
+    OSEO_HOOK_THROW,
+    /* The entry returned the declared failure numbered `failure`. */
+    OSEO_HOOK_DECLINED,
+    /* The caller is another thread or the collector. The entry did not run
+     * and the context was not touched, so no diagnostic explains it. */
+    OSEO_HOOK_REFUSED,
+} OseoHookStatus;
+
+typedef struct {
+    OseoHookStatus status;
+    unsigned failure;
+    /* Elements of a writable lease that hold the output. */
+    size_t length;
+    OseoValue value;
+} OseoHookResult;
+
+typedef OseoHookResult (*OseoHookEntry)(
+    OseoContext *, const OseoValue *values, size_t count, OseoPrivateLease *);
+
+#define OSEO_FFI_HOOK_SITE(name) extern const OseoHookEntry oseo_ffi_site_##name
+
+typedef enum {
+    OSEO_HOOK_VALUE, OSEO_HOOK_NUMBER, OSEO_HOOK_STATUS
+} OseoHookResultKind;
+
+/* The registered contract. `access` is idle when no lease is declared. */
+typedef struct {
+    size_t values;
+    unsigned width;
+    OseoLeaseAccess access;
+    OseoHookResultKind result;
+    unsigned failures;
+} OseoHookContract;
+
+typedef struct {
+    OseoRootFrame frame;
+    OseoPrivateLease *lease;
+} OseoHookCall;
+
+/* A nonzero number that no other thread of the process ever has. */
+uint64_t oseo_internal_ffi_hook_thread(void);
+bool oseo_internal_ffi_hook_enter(
+    OseoContext *, const OseoHookContract *, OseoHookCall *, OseoValue *roots,
+    const OseoValue *values, size_t count, OseoPrivateLease *,
+    OseoHookResult *refused);
+OseoHookResult oseo_internal_ffi_hook_leave(
+    OseoContext *, const OseoHookContract *, OseoHookCall *, OseoResult);
+
+/* The lender's half of an adopted lease, called only by the two above. */
+bool oseo_internal_ffi_lease_lendable(
+    const OseoContext *, const OseoPrivateLease *, unsigned width);
+OseoValue oseo_internal_ffi_lease_lend(
+    OseoPrivateLease *, const OseoRootFrame *hook, OseoLeaseAccess);
+void oseo_internal_ffi_lease_reclaim(
+    OseoPrivateLease *, OseoLeaseAccess, size_t length);
+
 #include <stdatomic.h>
 #include <string.h>
 

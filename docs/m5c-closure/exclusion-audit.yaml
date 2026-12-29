@@ -6208,20 +6208,20 @@ assessments:
         "46adf588dd668225bec420527f776f56484d3ab2b47d712b\
         91536d379395e285"
       packages/runtime-c/native/runtime_memory.c:
-        "25b1b42e153bf281638d4d6f84352721410bff68037ceb02\
-        ac6ee451641dc72c"
+        "e83f88b684b1f3c8d4791ac24cc87138ab141e2c898ed3a1\
+        eb1c40f24bb7e54a"
       packages/runtime-c/native/runtime_internal.h:
-        "e92f0d295cb6f84aab5828bbf33e934a7073e0c9bf21c4aa\
-        6e73db5060c38abe"
+        "8d98e3146116afb9f135657fb0a9777a2574e2e51ca2645b\
+        0884fa5719a9657e"
       packages/runtime-c/native/oseo_runtime.h:
-        "86ec4ad4ea3f2a47022b82a55171a380859ca81c5a6222f0\
-        112a2c1cc14e04a0"
+        "f9eac17685988676f8c09a43de2dd2b1824db83e2049c4f1\
+        403c4ae61174b377"
       packages/runtime-c/native/runtime_core.c:
-        "a290e4354de7e1e758114c5b4401b5b94a88f4beb065814b\
-        bf2017028e95b4f4"
+        "6eafaf72507ae63c9e5f154a0c8c192da1f6f0a1adf3f150\
+        08663a7595f36ccb"
       packages/runtime-c/src/index.ts:
-        "bc3c6244781ac7d2bdf7dcb77e7a2683fc10d6dcb90d8bb8\
-        2796d9b2be1d3922"
+        "79695b207cc8d2b86b446f1eeb7566a5aac4d471f5426b0c\
+        d50f49eaf2cd6a5c"
   observation-train-b26a-b26b-b27:
     disposition: deferral
     normativeDependency: not-demonstrated

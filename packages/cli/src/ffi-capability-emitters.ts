@@ -16,7 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { emitFfiArena, emitFfiTables } from "@oseo/backend-c";
+import {
+  emitFfiArena,
+  emitFfiHooks,
+  emitFfiTables,
+  type FfiHookedEntry,
+} from "@oseo/backend-c";
 import {
   findPrivateIntrinsic,
   type FfiCapability,
@@ -35,15 +40,21 @@ interface FfiCapabilityEmitter {
   readonly emit: (
     grants: readonly RegisteredFfiCapability[],
     assets: RuntimeInput["assets"],
+    entry: FfiHookedEntry,
     calls: ReadonlySet<string>,
   ) => string;
 }
 
 const emitters = {
-  arena: { module: "oseo:private/arena", emit: emitFfiArena },
+  arena: {
+    module: "oseo:private/arena",
+    emit: (grants, assets, _entry, calls) =>
+      emitFfiArena(grants, assets, calls),
+  },
   table: { module: "oseo:private/table", emit: emitFfiTables },
   // The native header supplies all declarations. Require the per-entry grant.
   "bigint-limb": { module: "oseo:private/bigint", emit: () => "" },
+  hook: { emit: (grants, _assets, entry) => emitFfiHooks(grants, entry) },
 } satisfies Partial<Record<FfiCapability["kind"], FfiCapabilityEmitter>>;
 
 /** Emit declarations private to one generated entry's translation unit. */
@@ -51,6 +62,7 @@ export function emitFfiCapabilityDeclarations(
   mir: MirProgram,
   grants: readonly RegisteredFfiCapability[],
   assets: RuntimeInput["assets"],
+  entry: FfiHookedEntry,
 ): string {
   const modules = new Set<PrivateIntrinsicModuleId>();
   const calls = new Set<string>();
@@ -70,7 +82,9 @@ export function emitFfiCapabilityDeclarations(
       const matching = grants.filter(
         ({ capability }) => capability.kind === kind,
       );
-      if (matching.length > 0) return emitter.emit(matching, assets, calls);
+      if (matching.length > 0) {
+        return emitter.emit(matching, assets, entry, calls);
+      }
       if (emitter.module != null) {
         throw new Error(
           `Private module ${emitter.module} requires a ${kind} grant.`,

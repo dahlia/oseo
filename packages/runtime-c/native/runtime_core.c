@@ -125,6 +125,8 @@ void oseo_context_init(
     context->process_stdout_closed = false;
     context->process_stderr_closed = false;
     context->ffi_lease = NULL;
+    context->ffi_thread = oseo_internal_ffi_hook_thread();
+    context->ffi_collecting = false;
     context->roots = NULL;
     context->objects = NULL;
     context->host_scripts = NULL;
@@ -233,7 +235,10 @@ void oseo_context_clear_language_error(OseoContext *context) {
 
 void oseo_context_destroy(OseoContext *context) {
     oseo_internal_agent_context_destroy(context);
-    if (context->ffi_lease != NULL) {
+    while (context->ffi_lease != NULL) {
+        /* An adopted lease leaves its lender here, which still owns the
+         * storage. No adapter is left to take it back. */
+        context->ffi_lease->hook = NULL;
         oseo_private_lease_release(context->ffi_lease);
     }
     context->roots = NULL;

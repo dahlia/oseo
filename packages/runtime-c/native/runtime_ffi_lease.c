@@ -130,7 +130,35 @@ static bool owns(
 ) {
     return lease != NULL && context->ffi_lease == lease &&
         lease->owner == context && lease->access == OSEO_LEASE_IDLE &&
-        lease->token == token;
+        lease->hook == NULL && lease->token == token;
+}
+
+/*
+ * Moves a lent lease into this activation, which then holds the agent's one
+ * lease. Only the entry that the hook entered may do so: its body and
+ * wrapper frames lie directly on the adapter's roots. A nested entry that
+ * is handed the token has more frames above them.
+ */
+OseoResult oseo_private_lease_open(
+    OseoContext *context, OseoPrivateLease *lease, OseoValue token
+) {
+    OseoPrivateLease *lender = context->ffi_lease;
+    const OseoRootFrame *body = context->roots;
+    if (lease->owner != NULL || lender == NULL || lender->hook == NULL ||
+        lender->grant == OSEO_LEASE_IDLE || lender->token != token ||
+        body == NULL || body->previous == NULL ||
+        body->previous->previous != lender->hook) {
+        return invalid_lease(context);
+    }
+    *lease = (OseoPrivateLease){
+        .owner = context, .token = token, .data = lender->data,
+        .capacity = lender->capacity, .written = lender->written,
+        .width = lender->width, .lender = lender, .grant = lender->grant
+    };
+    lease->frame = (OseoRootFrame){NULL, &lease->token, 1u};
+    oseo_roots_push(context, &lease->frame);
+    context->ffi_lease = lease;
+    return normal(token);
 }
 
 OseoResult oseo_private_lease_read(
@@ -167,6 +195,7 @@ OseoResult oseo_private_lease_write(
     }
     double n = number_value(index);
     double v = number_value(value);
+    if (lease->grant == OSEO_LEASE_IN) return invalid_lease(context);
     if (!in_range(n, (double)lease->written) || (size_t)n >= lease->capacity ||
         !in_range(v, OSEO_INDEX_LIMIT)) {
         return invalid_range(context);
@@ -196,10 +225,18 @@ OseoResult oseo_private_lease_write(
 
 void oseo_private_lease_release(OseoPrivateLease *lease) {
     OseoContext *context = lease->owner;
-    if (context == NULL) return;
-    context->ffi_lease = NULL;
+    /* The storage of a lease that is out is in use by its borrower. */
+    if (context == NULL || lease->hook != NULL) return;
+    OseoPrivateLease *lender = lease->lender;
+    context->ffi_lease = lender;
     oseo_roots_pop(context, &lease->frame);
-    free(lease->data);
+    if (lender != NULL) {
+        /* Without a grant the storage cannot be adopted a second time. */
+        lender->written = lease->written;
+        lender->grant = OSEO_LEASE_IDLE;
+    } else {
+        free(lease->data);
+    }
     *lease = (OseoPrivateLease){0};
 }
 
@@ -222,7 +259,10 @@ bool oseo_internal_ffi_lease_fits(
     const OseoPrivateLease *lease, OseoLeaseAccess access, size_t count
 ) {
     if (lease == NULL || !lease->owner || lease->access != OSEO_LEASE_IDLE ||
-        lease->owner->ffi_lease != lease) return false;
+        lease->owner->ffi_lease != lease || lease->hook != NULL ||
+        (lease->grant == OSEO_LEASE_IN && access != OSEO_LEASE_IN)) {
+        return false;
+    }
     switch (access) {
         case OSEO_LEASE_OUT: return count <= lease->capacity;
         case OSEO_LEASE_IN:
@@ -257,4 +297,30 @@ bool oseo_internal_ffi_lease_finish(
     if (!in_range(reported, (double)count)) return false;
     lease->written = (size_t)reported;
     return true;
+}
+
+/* A live borrow or a lease that is itself borrowed cannot be lent. */
+bool oseo_internal_ffi_lease_lendable(
+    const OseoContext *context, const OseoPrivateLease *lease, unsigned width
+) {
+    return context->ffi_lease == lease && lease->owner == context &&
+        lease->access == OSEO_LEASE_IDLE && lease->hook == NULL &&
+        lease->lender == NULL && lease->width == width;
+}
+
+OseoValue oseo_internal_ffi_lease_lend(
+    OseoPrivateLease *lease, const OseoRootFrame *hook, OseoLeaseAccess access
+) {
+    lease->hook = hook;
+    lease->grant = access;
+    if (access == OSEO_LEASE_OUT) lease->written = 0;
+    return lease->token;
+}
+
+void oseo_internal_ffi_lease_reclaim(
+    OseoPrivateLease *lease, OseoLeaseAccess access, size_t length
+) {
+    lease->hook = NULL;
+    lease->grant = OSEO_LEASE_IDLE;
+    if (access != OSEO_LEASE_IN) lease->written = length;
 }

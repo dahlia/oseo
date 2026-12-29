@@ -1,0 +1,32 @@
+import {
+  acquireU8, openLease, readLease, releaseLease, writeLease,
+} from "oseo:private/lease";
+import { shift } from "./lease.ffi.js";
+
+export function text(op, value, token) {
+  if (op === 1) return value;
+  if (op === 2) return acquireU8(1);
+  if (op === 3) return value(token);
+  const bytes = openLease(token);
+  if (op === 4) throw value;
+  if (op === 5) return openLease(token);
+  if (op === 6) {
+    releaseLease(bytes);
+    return openLease(token);
+  }
+  if (op === 7) {
+    releaseLease(bytes);
+    return acquireU8(1);
+  }
+  if (op === 8) {
+    value(token);
+    return readLease(bytes, 0);
+  }
+  if (op === 9) return value(token);
+  if (op === 10) return shift(bytes, value, value);
+  if (op === 11) return value;
+  // Add one to the first byte, then store `value` after the prefix.
+  writeLease(bytes, 0, readLease(bytes, 0) + 1);
+  writeLease(bytes, 1, value);
+  return 2;
+}

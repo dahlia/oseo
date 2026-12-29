@@ -19,7 +19,7 @@
 import type { RuntimeInput, RuntimeInputProvider } from "@oseo/compiler";
 
 const runtimeInput: RuntimeInput = {
-  abiVersion: "m5-168",
+  abiVersion: "m5-169",
   assets: [
     {
       kind: "header",
@@ -320,6 +320,11 @@ const runtimeInput: RuntimeInput = {
       kind: "header",
       name: "runtime_private_bigint.h",
       url: new URL("../native/runtime_private_bigint.h", import.meta.url),
+    },
+    {
+      kind: "source",
+      name: "runtime_ffi_hook.c",
+      url: new URL("../native/runtime_ffi_hook.c", import.meta.url),
     },
     {
       kind: "header",
