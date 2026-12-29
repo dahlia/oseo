@@ -3029,3 +3029,311 @@ test("rejects contents of a manifest that was not read", async () => {
     assert.deepEqual(consistent.diagnostics, []);
   }
 });
+
+const libraryRoot = "file:///app/library";
+const libraryPackage = {
+  manifestUrl: `${libraryRoot}/package.json`,
+  name: "library",
+  rootUrl: libraryRoot,
+  version: "1.0.0",
+} as const;
+
+/**
+ * Build an entry that reaches a workspace file by path, and only then a
+ * package whose directory contains the file. The file's own request is
+ * answered from `answers`, the last of which repeats.
+ */
+async function buildLateAssignment(
+  answers: readonly ModuleResolutionResult[],
+  options: { readonly direct?: boolean; readonly script?: boolean } = {},
+) {
+  const early = `${libraryRoot}/early.js`;
+  const target = options.direct === true ? early : `${libraryRoot}/index.js`;
+  const consumer = "file:///app/consumer.js";
+  const { frontend, loader, resolved, resolver } = traceHost({
+    modules: {
+      [consumer]: [{ value: "library" }],
+      [early]: [{ value: "#target" }],
+      [traceEntry]: [
+        { value: "./library/early.js" },
+        { value: "./consumer.js" },
+      ],
+    },
+    resolutions: {
+      library: {
+        canonicalId: target,
+        diagnostics: [],
+        observation: { package: libraryPackage },
+      },
+    },
+  });
+  let asked = 0;
+  const lateResolver = {
+    ...resolver,
+    async resolve(importerId: string, specifier: SyntaxModuleSpecifier) {
+      const result = await resolver.resolve(importerId, specifier);
+      if (specifier.value !== "#target") return result;
+      asked += 1;
+      return answers[Math.min(asked, answers.length) - 1]!;
+    },
+  };
+  if (options.script !== true) {
+    const result = await buildModuleGraph(
+      frontend,
+      loader,
+      lateResolver,
+      traceEntry,
+    );
+    return { ...result, resolved };
+  }
+  const scriptId = `${libraryRoot}/setup.js`;
+  const program: SyntaxProgram = {
+    body: [],
+    importCalls: traceImportCalls([{ kind: "import-call", value: "#target" }]),
+    kind: "program",
+    range: moduleRange,
+    sourceId: scriptId,
+  };
+  const result = await buildModuleGraph(
+    frontend,
+    loader,
+    lateResolver,
+    traceEntry,
+    { scripts: [{ canonicalId: scriptId, program }] },
+  );
+  return { ...result, resolved };
+}
+
+const lateTarget = "file:///app/target.js";
+const lateAnswer = {
+  canonicalId: lateTarget,
+  diagnostics: [],
+  observation: { format: "esm", selectedUrl: lateTarget },
+} as const satisfies ModuleResolutionResult;
+
+test("repeats lookups that a late package assignment outdates", async () => {
+  const dependency = {
+    manifestUrl: "file:///app/dependency/package.json",
+    name: "dependency",
+    rootUrl: "file:///app/dependency",
+  };
+  for (const direct of [false, true]) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const result = await buildLateAssignment(
+      [
+        lateAnswer,
+        {
+          ...lateAnswer,
+          observation: { ...lateAnswer.observation, package: dependency },
+        },
+      ],
+      { direct },
+    );
+    assert.deepEqual(result.diagnostics, []);
+    // Only the file is in a package, so only its request is repeated.
+    assert.deepEqual(result.resolved, [
+      `${traceEntry} ./library/early.js`,
+      `${traceEntry} ./consumer.js`,
+      `${libraryRoot}/early.js #target`,
+      "file:///app/consumer.js library",
+      `${libraryRoot}/early.js #target`,
+    ]);
+    const request = result.graph?.requests?.find(
+      ({ specifier }) => specifier.value === "#target",
+    );
+    assert.deepEqual(request?.observation?.package, dependency);
+    assert.equal(request?.targetId, lateTarget);
+    // The repetition completes the request instead of adding another.
+    assert.deepEqual(
+      result.trace.requests.map(({ outcome, specifier }) => [
+        specifier,
+        outcome,
+      ]),
+      [
+        ["./library/early.js", "resolved"],
+        ["./consumer.js", "resolved"],
+        ["#target", "resolved"],
+        ["library", "resolved"],
+      ],
+    );
+    const traced = result.trace.requests[2];
+    assert.equal(result.trace.packages[traced!.package!]?.name, "dependency");
+  }
+});
+
+test("rejects a lookup that a late assignment changes", async () => {
+  const other = "file:///app/other.js";
+  for (const script of [false, true]) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const result = await buildLateAssignment(
+      [lateAnswer, { canonicalId: other, diagnostics: [] }],
+      { direct: true, script },
+    );
+    assert.equal(result.graph, undefined);
+    const importer = `${libraryRoot}/${script ? "setup" : "early"}.js`;
+    assert.deepEqual(
+      result.diagnostics.map(({ message, sourceId }) => [sourceId, message]),
+      // The Script asked first, so the file's only answer is the second one.
+      [
+        [
+          importer,
+          "The host reported a contradictory canonicalId in one build.",
+        ],
+      ],
+    );
+    const request = result.trace.requests.find(
+      ({ referrer }) => referrer.id === importer,
+    );
+    assert.equal(request?.outcome, "refused");
+    assert.equal(request?.canonicalId, lateTarget);
+    // A lookup attributed the file to the package, but never the Script.
+    const provenance = result.diagnostics[0]?.packageProvenance;
+    assert.deepEqual(
+      provenance?.classification,
+      script
+        ? undefined
+        : { category: "resolution", reason: "contradictory-observation" },
+    );
+    assert.equal(
+      provenance?.importerPackage?.name,
+      script ? undefined : "library",
+    );
+  }
+});
+
+test("reports a late lookup that fails or selects otherwise", async () => {
+  const step = {
+    key: "#target",
+    manifestUrl: `${libraryRoot}/package.json`,
+    map: "imports",
+  } as const;
+  const selected = (path: readonly (string | number)[]) => ({
+    ...lateAnswer,
+    observation: { ...lateAnswer.observation, selection: [{ ...step, path }] },
+  });
+  const cases: readonly (readonly [
+    ModuleResolutionResult,
+    ModuleResolutionResult,
+    string,
+  ])[] = [
+    [selected(["import"]), selected(["default"]), "selection"],
+    [
+      lateAnswer,
+      { ...lateAnswer, observation: { selectedUrl: "file:///app/link.js" } },
+      "selectedUrl",
+    ],
+  ];
+  for (const [first, second, field] of cases) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const result = await buildLateAssignment([first, second]);
+    assert.deepEqual(
+      result.diagnostics.map(({ message }) => message),
+      contradictory(field),
+    );
+  }
+  const failure = hostDiagnostic(
+    `${libraryRoot}/early.js`,
+    traceSpecifier({ value: "#target" }, 0),
+    "The import map has no such key.",
+  );
+  const failed = await buildLateAssignment([
+    lateAnswer,
+    { diagnostics: [failure] },
+  ]);
+  assert.equal(failed.graph, undefined);
+  assert.deepEqual(
+    failed.diagnostics.map(({ message }) => message),
+    [failure.message],
+  );
+  assert.equal(failed.trace.requests[2]?.outcome, "unresolved");
+  assert.equal(failed.trace.failures[0]?.request, 2);
+});
+
+test("compares a repeated lookup with what the build recorded", async () => {
+  const manifest = {
+    canonicalUrl: "file:///app/package.json",
+    observedUrl: "file:///app/package.json",
+    outcome: "read",
+  } as const;
+  const observed = (digest: string): ModuleResolutionResult => ({
+    ...lateAnswer,
+    observation: {
+      ...lateAnswer.observation,
+      manifests: [{ ...manifest, digest }],
+    },
+  });
+  const cases: readonly (readonly [
+    ModuleResolutionResult,
+    ModuleResolutionResult,
+    string,
+  ])[] = [
+    [observed("sha256:01"), observed("sha256:02"), "manifest digest"],
+    [
+      lateAnswer,
+      { ...lateAnswer, observation: { format: "commonjs" } },
+      "format",
+    ],
+  ];
+  for (const [first, second, field] of cases) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const result = await buildLateAssignment([first, second]);
+    assert.equal(result.graph, undefined);
+    assert.deepEqual(
+      result.diagnostics.map(({ message }) => message),
+      contradictory(field),
+    );
+  }
+});
+
+test("locates a compilation finding in its package", async () => {
+  const traceModules: TraceFixture["modules"] = {
+    [traceEntry]: [{ value: "alias" }],
+  };
+  const { frontend, loader, resolver } = traceHost({
+    modules: traceModules,
+    resolutions: {
+      alias: {
+        canonicalId: widgetId,
+        diagnostics: [],
+        observation: widgetObservation,
+      },
+    },
+  });
+  const compile = async (rejected: string) => {
+    const { graph } = await buildModuleGraph(
+      {
+        parseModule(input) {
+          const parsed = frontend.parseModule(input);
+          if (!parsed.parsed || input.sourceId !== rejected) return parsed;
+          const module = {
+            ...traceModule(rejected, traceModules[rejected] ?? []),
+            body: [moduleFunctionReturning(1), moduleFunctionReturning(2)],
+          };
+          return { ...parsed, module };
+        },
+      },
+      loader,
+      resolver,
+      traceEntry,
+    );
+    assert.ok(graph);
+    const { diagnostics, mir } = compileModuleGraph(graph);
+    assert.equal(mir, undefined);
+    assert.equal(diagnostics.length, 1);
+    return diagnostics[0]!;
+  };
+  const { notes, packageProvenance } = await compile(widgetId);
+  assert.equal(notes, undefined);
+  assert.deepEqual(packageProvenance?.classification, {
+    category: "language",
+    reason: "compile",
+  });
+  assert.deepEqual(packageProvenance?.package, widgetObservation.package);
+  assert.deepEqual(packageProvenance?.selection, widgetObservation.selection);
+  assert.deepEqual(
+    packageProvenance?.importerChain?.map((site) => site.specifier),
+    ["alias"],
+  );
+  // A module outside every package keeps its plain diagnostic.
+  assert.equal((await compile(traceEntry)).packageProvenance, undefined);
+});

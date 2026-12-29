@@ -78,6 +78,8 @@ export interface ModuleRootObservation {
  * classification takes precedence over them.
  */
 interface CompilerFindings {
+  /** Linked source that a later compilation stage rejected. */
+  readonly compile: PackageFindingClassification;
   /** The host reported two different facts about one input. */
   readonly contradictoryObservation: PackageFindingClassification;
   /** An import attribute that the request's module kind does not accept. */
@@ -99,6 +101,7 @@ interface CompilerFindings {
 }
 
 export const compilerFindings: CompilerFindings = {
+  compile: { category: "language", reason: "compile" },
   contradictoryObservation: {
     category: "resolution",
     reason: "contradictory-observation",
@@ -284,6 +287,11 @@ export interface ModuleTraceRecorder {
     observation: ModuleFileObservation | undefined,
     destination?: string,
   ): string | undefined;
+  /**
+   * The innermost known package directory that contains a module, whether or
+   * not a lookup attributed the module to it.
+   */
+  packageRoot(canonicalId: string): string | undefined;
   /** Record a written request and return its index. */
   request(
     site: ModuleRequestSite,
@@ -383,6 +391,15 @@ function modulePackageFacts(
   if (merged == null) return undefined;
   const { requestedName: _, ...instance } = merged;
   return Object.keys(instance).length > 0 ? instance : undefined;
+}
+
+/** Whether a file is in a package and not in one installed below it. */
+function isInPackage(canonicalId: string, rootUrl: string): boolean {
+  const directory = rootUrl.endsWith("/") ? rootUrl : `${rootUrl}/`;
+  return (
+    canonicalId.startsWith(directory) &&
+    !canonicalId.slice(directory.length - 1).includes("/node_modules/")
+  );
 }
 
 /** Facts that every observation of one manifest file must agree on. */
@@ -775,6 +792,19 @@ export function createModuleTraceRecorder(
     facts: moduleFacts,
     finish,
     observe,
+    packageRoot(canonicalId) {
+      let innermost: string | undefined;
+      for (const { rootUrl } of packages.values()) {
+        if (
+          rootUrl != null &&
+          rootUrl.length > (innermost?.length ?? 0) &&
+          isInPackage(canonicalId, rootUrl)
+        ) {
+          innermost = rootUrl;
+        }
+      }
+      return innermost;
+    },
     request(site, attributes) {
       requests.push({ attributes, outcome: "resolved", site });
       return requests.length - 1;
