@@ -83,13 +83,14 @@ Out of scope
 Starting point
 --------------
 
-The file resolver in *packages/host/src/index.ts* accepts exact relative
-requests and the existing explicit built-in and private intrinsic IDs. It
-rejects bare packages and absolute `file:` requests. Its synchronous
-`ModuleResolver` is called from asynchronous graph discovery. The compiler
-hosts normalize URL spelling without resolving symlinks. Discovery
-returns diagnostics without a graph on failure and exposes no resolution
-trace. The CLI prints the first graph diagnostic.
+The file resolver in *packages/host/src/package-resolution.ts* accepts exact
+relative requests and the existing explicit built-in and private intrinsic
+IDs. It rejects bare packages and absolute `file:` requests. It identifies files
+by real path through an index that lives for one build. Discovery awaits the
+resolver and returns a resolution trace on success and failure. The CLI prints
+every graph diagnostic with its provenance. The
+[step 2 record](./docs/evidence/package-resolution/PKG-2C.md) lists what
+changed.
 
 Literal `import()` already enters the
 [closed discovery graph](./docs/static-specifier-import-design.md).

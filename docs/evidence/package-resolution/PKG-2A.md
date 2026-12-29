@@ -7,8 +7,8 @@ and `buildScriptRequests()`, on failure too. The types follow the
 [agreed interface](./WORK-GRAPH.md#interface-agreement-for-pkg-2a-and-pkg-2b)
 and the
 [ADR 0033 trace](../../adr/0033-installed-package-resolution.md#provenance-and-trace).
-The file host reports no observations yet, so current builds produce traces
-with requests, visits, and failures and no package facts.
+The file host reported no observations when this unit landed.
+[PKG-2C](./PKG-2C.md) connected the host index later.
 
 
 Decisions
@@ -94,6 +94,8 @@ it reports did not change.
 
 Open work
 ---------
+
+[PKG-2C](./PKG-2C.md) closed the first three items.
 
  -  *packages/compiler/src/module-compile.ts* adds no package provenance to
     compilation diagnostics. ADR 0033 asks for it, and PKG-2C has the file.
