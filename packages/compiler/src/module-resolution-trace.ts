@@ -353,14 +353,22 @@ function packageKey(
     : JSON.stringify(parts);
 }
 
-/** Combine two observations of a package, preferring the first one's facts. */
+/**
+ * Combine two observations of a package, preferring the first one's facts.
+ * Observations that disagree describe different packages, so they are not
+ * blended: the one that names an instance is returned.
+ */
 export function mergePackage(
   preferred: ModulePackageObservation | undefined,
   other: ModulePackageObservation | undefined,
 ): ModulePackageObservation | undefined {
-  return preferred == null || other == null
-    ? (preferred ?? other)
-    : { ...other, ...preferred };
+  if (preferred == null || other == null) return preferred ?? other;
+  if (contradiction(preferred, other, ["rootUrl", ...packageFacts]) == null) {
+    return { ...other, ...preferred };
+  }
+  return preferred.rootUrl == null && other.rootUrl != null
+    ? { ...other, ...known({ requestedName: preferred.requestedName }) }
+    : preferred;
 }
 
 /**
@@ -546,15 +554,20 @@ export function createModuleTraceRecorder(
       if (field != null) conflicts.push("sourceDigest");
     }
     // A package's facts belong together, so a contradiction about it keeps
-    // the earlier ones as a whole. The instance the module was found in is
-    // kept when no earlier observation named one.
-    const rootUrl = earlier?.package?.rootUrl ?? observation.package?.rootUrl;
+    // the earlier ones as a whole. When they named no instance, only the root
+    // of the one the module was found in is kept.
+    const rootUrl = observation.package?.rootUrl;
     let modulePackage =
-      rootUrl == null ? earlier?.package : { ...earlier?.package, rootUrl };
+      earlier?.package?.rootUrl == null && rootUrl != null
+        ? { rootUrl }
+        : earlier?.package;
     if (!conflicts.some((field) => field.startsWith("package "))) {
       // Two partial observations of a module can identify an instance that
       // neither one names alone.
-      const combined = modulePackageFacts(modulePackage, observation.package);
+      const combined = modulePackageFacts(
+        earlier?.package,
+        observation.package,
+      );
       const field = combined == null ? undefined : observePackage(combined);
       if (field == null) modulePackage = combined;
       else conflicts.push(`package ${field}`);

@@ -2910,6 +2910,36 @@ test("keeps the instance of a contradictory package", async () => {
   }
 });
 
+test("does not blend two packages that disagree", async () => {
+  const rooted = { name: "gadget", rootUrl: widgetRoot, version: "2.0.0" };
+  const result = await buildTrace({
+    loads: {
+      [widgetId]: {
+        diagnostics: [],
+        observation: { package: rooted },
+        source: { source: "", sourceHash: "widget", sourceId: widgetId },
+      },
+    },
+    modules: { [traceEntry]: [{ value: "alias" }] },
+    resolutions: {
+      alias: {
+        canonicalId: widgetId,
+        diagnostics: [],
+        observation: { package: { name: "widget", requestedName: "alias" } },
+      },
+    },
+  });
+  assert.deepEqual(
+    result.diagnostics.map(({ message }) => message),
+    contradictory("package name"),
+  );
+  assert.deepEqual(result.diagnostics[0]?.packageProvenance?.package, {
+    ...rooted,
+    requestedName: "alias",
+  });
+  assert.deepEqual(result.trace.packages, [{ index: 0, ...rooted }]);
+});
+
 test("follows a manifest path that only a request resolved", async () => {
   const { canonicalUrl: _, ...manifest } = widgetObservation.manifests[0];
   const target = widgetObservation.manifests[0].canonicalUrl;
