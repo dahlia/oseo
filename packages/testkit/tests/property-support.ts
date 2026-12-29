@@ -342,21 +342,29 @@ export async function assertAsyncProperty<T>(
     shrink: (value) => selected.shrink(value),
     runBeforeEach: () => selected.runBeforeEach(),
     runAfterEach: () => selected.runAfterEach(),
-    run: (value) => {
+    run: async (value) => {
       pendingRun = selected.run(value);
-      return pendingRun;
+      try {
+        return await pendingRun;
+      } finally {
+        pendingRun = undefined;
+      }
     },
   };
   const started = performance.now();
   try {
     await fc.assert(tracked, parameters);
   } catch (error) {
-    // The deadline can win fast-check's race while a predicate still owns
-    // process-wide settings. Let it finish cleanup before the next test.
-    await Promise.allSettled([pendingRun]);
     const cause =
       error instanceof Error ? error : new Error(`${error}`, { cause: error });
-    throw propertyFailure(name, options, shard, replay, cause);
+    const failure = propertyFailure(name, options, shard, replay, cause);
+    if (pendingRun != null) {
+      // Keep the replay report even if the predicate never settles. Wait for
+      // its cleanup before another test can change process-wide settings.
+      process.stderr.write(`${failure.message}\n`);
+      await Promise.allSettled([pendingRun]);
+    }
+    throw failure;
   }
   reportCaseShardDuration(
     options,
