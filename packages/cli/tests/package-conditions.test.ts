@@ -470,3 +470,52 @@ test("linked ESM leaf format survives both discovery orders", async () => {
     }
   });
 });
+
+test("a failed self-reference keeps the installed owner", async () => {
+  await withInstall(async (root, pkg) => {
+    const entry = join(root, "main.mjs");
+    await writeFile(entry, 'import "pkg";');
+    await writeFile(
+      join(pkg, "package.json"),
+      JSON.stringify({
+        name: "pkg",
+        version: "2",
+        exports: {
+          ".": "./index.mjs",
+          "./blocked": null,
+          "./absent": "./absent.mjs",
+        },
+      }),
+    );
+    await writeFile(
+      join(pkg, "index.mjs"),
+      'import "pkg/blocked"; import "pkg/absent";',
+    );
+    const traces: ModuleResolutionTrace[] = [];
+    const result = await runNativeCli(
+      { args: ["build", "--dump-mir", entry], version: "test" },
+      host,
+      undefined,
+      undefined,
+      {
+        observeModuleResolution(trace) {
+          traces.push(trace);
+        },
+      },
+    );
+    assert.equal(result.exitStatus, 1);
+    const trace = traces[0]!;
+    assert.equal(trace.requests.length, 3);
+    for (const request of trace.requests.slice(1)) {
+      assert.equal(request.outcome, "unresolved");
+      assert.equal(request.package, trace.requests[0]?.package);
+      const owner = trace.packages[request.package!];
+      assert.equal(owner?.rootUrl, pathToFileURL(pkg).href + "/");
+      assert.equal(owner?.version, "2");
+      assert.equal(
+        owner?.manifest?.url,
+        pathToFileURL(join(pkg, "package.json")).href,
+      );
+    }
+  });
+});

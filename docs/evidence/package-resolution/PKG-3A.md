@@ -21,7 +21,8 @@ Behavior changes
     private intrinsic dispatch stay in place. Other `node:` requests still
     report `runtime-api` with reason `unsupported-builtin`.
  -  A matching scope name with non-null `exports` selects a self-reference.
-    Otherwise the first installed directory in the real importer's ancestor
+    A failed self-reference retains the known owner in the trace.
+    For other bare names the first directory in the real importer's ancestor
     walk wins. A failed copy never yields to a higher copy. An absent bare
     package now reports `missing-package`. The two corresponding assertions
     changed in *tests/package-resolution-trace.test.ts*. The test262 runner

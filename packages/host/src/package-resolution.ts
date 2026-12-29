@@ -522,7 +522,19 @@ export function createIndexedFileModuleResolution(
           key,
           conditions,
         });
-        return { ...result, package: { requestedName } };
+        // A block or a missing file can end the request before the selected
+        // file supplies package facts. Keep the known instance here too.
+        const root = owner(origin);
+        if (root == null) return { ...result, package: { requestedName } };
+        const manifest = root + "package.json";
+        if (!consulted.has(manifest)) await manifestAt(root);
+        return {
+          ...result,
+          package: {
+            requestedName,
+            ...packageFacts(root, consulted.get(manifest)),
+          },
+        };
       }
       // URL parsing trims trailing spaces and control characters. Preserve
       // the validated name, including the slash in a scoped request.
