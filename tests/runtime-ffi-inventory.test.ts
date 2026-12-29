@@ -302,9 +302,11 @@ test(
   "musl libc supplies ldexp to the static AArch64 link",
   { skip: crossSkip },
   async () => {
-    const directory = await mkdtemp(join(tmpdir(), "oseo.a musl inventory-"));
+    const target = describeTarget("linux-aarch64-musl");
+    const directory = await mkdtemp(
+      join(tmpdir(), `oseo.a musl inventory -o fixture-${target.name} `),
+    );
     try {
-      const target = describeTarget("linux-aarch64-musl");
       const prepared = await prepareNativeRuntime(
         concrete,
         nativeToolchain,
@@ -367,8 +369,12 @@ test(
       // Zig prints unquoted paths, including its cache directories.
       // After the output, this static link takes object files, archives
       // and single-word flags. Keep spaces inside each input path.
-      const [flags, inputs] = invocation.split(` -o ${output} `);
-      assert.ok(flags && inputs, invocation);
+      const outputOption = ` -o ${output} `;
+      const boundary = invocation.indexOf(outputOption);
+      assert.ok(boundary > 0, invocation);
+      const flags = invocation.slice(0, boundary);
+      const inputs = invocation.slice(boundary + outputOption.length);
+      assert.ok(inputs, invocation);
       const archive = realpathSync(plan.runtimeArchivePath!);
       const { variables } = prepared.toolchainEnvironment;
       const paths = [
