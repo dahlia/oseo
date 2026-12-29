@@ -132,28 +132,33 @@ async function compilerRuntimeNames(lib: string): Promise<ReadonlySet<string>> {
 }
 
 /**
- * Read musl from the archives that Zig builds and links. A static link also
- * exposes hidden internal names, which Zig's list of musl exports omits.
+ * Read the C library archives that Zig builds and links into an executable.
+ * Their names can be hidden, and Zig's lists of libc exports omit those.
  */
-async function muslNames(zig: string): Promise<ReadonlySet<string>> {
-  const target = describeTarget("linux-aarch64-musl");
-  const directory = await mkdtemp(join(await realpath(tmpdir()), "oseo-musl-"));
+async function archiveNames(
+  zig: string,
+  targetName: TargetName,
+  triple: string,
+  libraries: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const target = describeTarget(targetName);
+  const directory = await mkdtemp(join(await realpath(tmpdir()), "oseo-libc-"));
   try {
     const source = join(directory, "main.c");
     await writeFile(source, "int main(void) { return 0; }\n");
     const { stderr } = await run(
       zig,
-      ["cc", "-target", "aarch64-linux-musl", "-v", source, "-o", "main"],
+      ["cc", "-target", triple, "-v", source, "-o", "main"],
       { cwd: directory, maxBuffer: 1 << 26 },
     );
     const link = stderr.split("\n").find((line) => line.startsWith("ld.lld "));
     // Zig prints unquoted absolute paths, which can contain spaces.
     const paths = (link ?? "").split(/ (?=\/)/u).map((path) => path.trim());
     const names = new Set<string>();
-    for (const library of ["libc.a", "libzigc.a"]) {
+    for (const library of libraries) {
       const path = paths.find((entry) => entry.endsWith(`/${library}`));
       if (path == null) throw new Error(`Zig did not link ${library}.`);
-      // eslint-disable-next-line no-await-in-loop -- Two ordered archives.
+      // eslint-disable-next-line no-await-in-loop -- Read in link order.
       const bytes = await readFile(path);
       for (const { symbols } of readNativeArchive(target, bytes, library))
         for (const { binding, name } of symbols)
@@ -188,10 +193,22 @@ export async function renderSystemSymbols(zig = "zig"): Promise<string> {
     throw new Error(`Expected Zig ${zigVersion}.`);
   const libc = join(lib, "libc");
   const systems: readonly (readonly [TargetName, ReadonlySet<string>])[] = [
-    ["linux-aarch64-musl", await muslNames(zig)],
+    [
+      "linux-aarch64-musl",
+      await archiveNames(zig, "linux-aarch64-musl", "aarch64-linux-musl", [
+        "libc.a",
+        "libzigc.a",
+      ]),
+    ],
     [
       "linux-x86_64-gnu",
-      glibcNames(await readFile(join(libc, "glibc", "abilists"))),
+      // Every glibc executable also links a small static part of glibc.
+      new Set([
+        ...glibcNames(await readFile(join(libc, "glibc", "abilists"))),
+        ...(await archiveNames(zig, "linux-x86_64-gnu", "x86_64-linux-gnu", [
+          "libc_nonshared.a",
+        ])),
+      ]),
     ],
     [
       "macos-aarch64",

@@ -43,20 +43,20 @@ __random_lockptr __register_locked_file __release_ptc __rem_pio2
 __rem_pio2_large __rem_pio2f __rem_pio2l __res_msend __res_msend_rc __reset_tls
 __restore __restore_rt __restore_sigs __rtnetlink_enumerate __secs_to_tm
 __secs_to_zone __sem_open_lockptr __set_thread_area __setjmp __setxid __shgetc
-__shlim __shm_mapname __sigsetjmp_tail __sin __sindf __stack_chk_fail_local
-__stderr_FILE __stderr_used __stdin_FILE __stdin_used __stdio_close __stdio_exit
-__stdio_exit_needed __stdio_ofl_lockptr __stdio_read __stdio_seek __stdio_write
-__stdout_FILE __stdout_used __stdout_write __strchrnul __strerror_l
-__strftime_fmt_1 __strtoimax_internal __strtoumax_internal __synccall
-__syscall_cp __syscall_cp_asm __syscall_cp_c __syscall_ret __sysinfo
-__syslog_lockptr __tan __tandf __testcancel __thread_list_lock __timedwait
-__timedwait_cp __timezone_lockptr __tl_lock __tl_sync __tl_unlock
-__tlsdesc_dynamic __tlsdesc_static __tm_to_secs __tm_to_tzname __toread
-__toread_needs_stdio_exit __towrite __towrite_needs_stdio_exit
-__tre_mem_alloc_impl __tre_mem_destroy __tre_mem_new_impl __tsearch_balance
-__unlist_locked_file __unlock __unlockfile __unmapself __utc __vdsosym __vm_lock
-__vm_unlock __vm_wait __vmlock_lockptr __year_to_secs _fini _init _ns_flagdata
-crypt_r getdents membarrier posix_close tcgetwinsize tcsetwinsize
+__shlim __shm_mapname __sigsetjmp_tail __sin __sindf __stderr_FILE __stderr_used
+__stdin_FILE __stdin_used __stdio_close __stdio_exit __stdio_exit_needed
+__stdio_ofl_lockptr __stdio_read __stdio_seek __stdio_write __stdout_FILE
+__stdout_used __stdout_write __strchrnul __strerror_l __strftime_fmt_1
+__strtoimax_internal __strtoumax_internal __synccall __syscall_cp
+__syscall_cp_asm __syscall_cp_c __syscall_ret __sysinfo __syslog_lockptr __tan
+__tandf __testcancel __thread_list_lock __timedwait __timedwait_cp
+__timezone_lockptr __tl_lock __tl_sync __tl_unlock __tlsdesc_dynamic
+__tlsdesc_static __tm_to_secs __tm_to_tzname __toread __toread_needs_stdio_exit
+__towrite __towrite_needs_stdio_exit __tre_mem_alloc_impl __tre_mem_destroy
+__tre_mem_new_impl __tsearch_balance __unlist_locked_file __unlock __unlockfile
+__unmapself __utc __vdsosym __vm_lock __vm_unlock __vm_wait __vmlock_lockptr
+__year_to_secs _fini _init _ns_flagdata crypt_r getdents membarrier posix_close
+tcgetwinsize tcsetwinsize
 `,
   "linux-aarch64-musl,linux-x86_64-gnu": `
 _Fork _IO_getc _IO_putc __assert_fail __clone __ctype_b_loc
@@ -77,17 +77,18 @@ __progname_full __pthread_key_create __pthread_mutex_lock
 __pthread_mutex_trylock __pthread_mutex_unlock __pthread_once
 __pthread_rwlock_rdlock __pthread_rwlock_tryrdlock __pthread_rwlock_trywrlock
 __pthread_rwlock_unlock __pthread_rwlock_wrlock __res_mkquery __res_send
-__res_state __sched_cpucount __signbit __signgam __sigsetjmp __stpcpy __stpncpy
-__strcasecmp_l __strcoll_l __strftime_l __strncasecmp_l __strtod_l __strtof_l
-__strtol_internal __strtold_l __strtoll_internal __strtoul_internal
-__strtoull_internal __strxfrm_l __sysv_signal __timezone __tls_get_addr
-__towctrans_l __towlower_l __towupper_l __tzname __uflow __uselocale __wait
-__wcscoll_l __wcsftime_l __wcsxfrm_l __wctrans_l __wctype_l __xmknod __xmknodat
-__xpg_basename __xpg_strerror_r __xstat _environ _flushlbf _pthread_cleanup_pop
-_pthread_cleanup_push accept4 addmntent adjtimex bind_textdomain_codeset
-bindtextdomain c16rtomb c32rtomb call_once capget capset clearenv clock_adjtime
-clock_getcpuclockid clock_nanosleep clone cnd_broadcast cnd_destroy cnd_init
-cnd_signal cnd_timedwait cnd_wait copy_file_range cuserid dcgettext dcngettext
+__res_state __sched_cpucount __signbit __signgam __sigsetjmp
+__stack_chk_fail_local __stpcpy __stpncpy __strcasecmp_l __strcoll_l
+__strftime_l __strncasecmp_l __strtod_l __strtof_l __strtol_internal __strtold_l
+__strtoll_internal __strtoul_internal __strtoull_internal __strxfrm_l
+__sysv_signal __timezone __tls_get_addr __towctrans_l __towlower_l __towupper_l
+__tzname __uflow __uselocale __wait __wcscoll_l __wcsftime_l __wcsxfrm_l
+__wctrans_l __wctype_l __xmknod __xmknodat __xpg_basename __xpg_strerror_r
+__xstat _environ _flushlbf _pthread_cleanup_pop _pthread_cleanup_push accept4
+addmntent adjtimex bind_textdomain_codeset bindtextdomain c16rtomb c32rtomb
+call_once capget capset clearenv clock_adjtime clock_getcpuclockid
+clock_nanosleep clone cnd_broadcast cnd_destroy cnd_init cnd_signal
+cnd_timedwait cnd_wait copy_file_range cuserid dcgettext dcngettext
 delete_module dgettext dl_iterate_phdr dlinfo dn_comp dn_skipname dngettext drem
 dremf eaccess endmntent endspent endutent epoll_create epoll_create1 epoll_ctl
 epoll_pwait epoll_wait ether_aton_r ether_ntoa_r euidaccess eventfd eventfd_read
@@ -139,47 +140,48 @@ unshare updwtmp updwtmpx utmpname versionsort vhangup vmsplice wcswcs y0f y1f
 ynf
 `,
   "linux-aarch64-musl,linux-x86_64-gnu,macos-aarch64": `
-_Exit __cxa_atexit __cxa_finalize __fpclassifyf __fpclassifyl __lseek __progname
-__sigaction __signbitf __signbitl __stack_chk_fail __tolower_l __toupper_l _exit
-_longjmp _setjmp a64l abort abs accept access acct acos acosf acosh acoshf
-acoshl acosl adjtime aio_cancel aio_error aio_fsync aio_read aio_return
-aio_suspend aio_write alarm aligned_alloc alphasort asctime asctime_r asin asinf
-asinh asinhf asinhl asinl asprintf atan atan2 atan2f atan2l atanf atanh atanhf
-atanhl atanl atof atoi atol atoll basename bcopy bind brk bsd_signal bsearch
-btowc bzero cabs cabsf cabsl cacos cacosf cacosh cacoshf cacoshl cacosl calloc
-carg cargf cargl casin casinf casinh casinhf casinhl casinl catan catanf catanh
-catanhf catanhl catanl catclose catgets catopen cbrt cbrtf cbrtl ccos ccosf
-ccosh ccoshf ccoshl ccosl cexp cexpf cexpl cfgetispeed cfgetospeed cfmakeraw
-cfsetispeed cfsetospeed cfsetspeed chdir chmod chown chroot cimag cimagf cimagl
-clearerr clearerr_unlocked clock clock_getres clock_gettime clock_settime clog
-clogf clogl close closedir closelog confstr conj conjf conjl connect copysign
-copysignf copysignl cosh coshf coshl cpow cpowf cpowl cproj cprojf cprojl creal
-crealf creall creat csin csinf csinh csinhf csinhl csinl csqrt csqrtf csqrtl
-ctan ctanf ctanh ctanhf ctanhl ctanl ctermid ctime ctime_r daemon daylight
-difftime dirfd dirname div dladdr dlclose dlerror dlopen dlsym dn_expand dprintf
-drand48 dup dup2 dup3 duplocale ecvt endgrent endhostent endnetent endprotoent
-endpwent endservent endusershell endutxent environ erand48 erf erfc erfcf erfcl
-erff erfl err errx ether_aton ether_hostton ether_line ether_ntoa ether_ntohost
-execl execle execlp execv execve execvp exit exp2l expl expm1 expm1f expm1l
-faccessat fchdir fchmod fchmodat fchown fchownat fclose fcntl fcvt fdatasync
-fdim fdimf fdiml fdopen fdopendir feclearexcept fegetenv fegetexceptflag
-fegetround feholdexcept feof feof_unlocked feraiseexcept ferror ferror_unlocked
-fesetenv fesetexceptflag fesetround fetestexcept feupdateenv fflush ffs ffsl
-ffsll fgetc fgetpos fgets fgetwc fgetws fgetxattr fileno fileno_unlocked
-flistxattr flock flockfile fma fmaf fmal fmemopen fmtmsg fnmatch fopen fork
-forkpty fpathconf fprintf fputc fputs fputwc fputws fread free freeaddrinfo
-freeifaddrs freelocale fremovexattr freopen frexp frexpf frexpl fscanf fseek
-fseeko fsetpos fsetxattr fstat fstatat fstatfs fstatvfs fsync ftell ftello ftime
-ftok ftruncate ftrylockfile ftw funlockfile futimens futimes fwide fwprintf
-fwrite fwscanf gai_strerror gcvt getaddrinfo getc getc_unlocked getchar
-getchar_unlocked getcwd getdate getdate_err getdelim getdomainname getdtablesize
-getegid getentropy getenv geteuid getgid getgrent getgrgid getgrgid_r getgrnam
-getgrnam_r getgrouplist getgroups gethostbyaddr gethostbyname gethostbyname2
-gethostent gethostid gethostname getifaddrs getitimer getline getloadavg
-getlogin getlogin_r getnameinfo getnetbyaddr getnetbyname getnetent getopt
-getopt_long getopt_long_only getpagesize getpass getpeername getpgid getpgrp
-getpid getppid getpriority getprotobyname getprotobynumber getprotoent getpwent
-getpwnam getpwnam_r getpwuid getpwuid_r getrlimit getrusage gets getservbyname
+_Exit __cxa_atexit __cxa_finalize __fpclassifyf __fpclassifyl __fstat __lseek
+__progname __sigaction __signbitf __signbitl __stack_chk_fail __tolower_l
+__toupper_l _exit _longjmp _setjmp a64l abort abs accept access acct acos acosf
+acosh acoshf acoshl acosl adjtime aio_cancel aio_error aio_fsync aio_read
+aio_return aio_suspend aio_write alarm aligned_alloc alphasort asctime asctime_r
+asin asinf asinh asinhf asinhl asinl asprintf at_quick_exit atan atan2 atan2f
+atan2l atanf atanh atanhf atanhl atanl atexit atof atoi atol atoll basename
+bcopy bind brk bsd_signal bsearch btowc bzero cabs cabsf cabsl cacos cacosf
+cacosh cacoshf cacoshl cacosl calloc carg cargf cargl casin casinf casinh
+casinhf casinhl casinl catan catanf catanh catanhf catanhl catanl catclose
+catgets catopen cbrt cbrtf cbrtl ccos ccosf ccosh ccoshf ccoshl ccosl cexp cexpf
+cexpl cfgetispeed cfgetospeed cfmakeraw cfsetispeed cfsetospeed cfsetspeed chdir
+chmod chown chroot cimag cimagf cimagl clearerr clearerr_unlocked clock
+clock_getres clock_gettime clock_settime clog clogf clogl close closedir
+closelog confstr conj conjf conjl connect copysign copysignf copysignl cosh
+coshf coshl cpow cpowf cpowl cproj cprojf cprojl creal crealf creall creat csin
+csinf csinh csinhf csinhl csinl csqrt csqrtf csqrtl ctan ctanf ctanh ctanhf
+ctanhl ctanl ctermid ctime ctime_r daemon daylight difftime dirfd dirname div
+dladdr dlclose dlerror dlopen dlsym dn_expand dprintf drand48 dup dup2 dup3
+duplocale ecvt endgrent endhostent endnetent endprotoent endpwent endservent
+endusershell endutxent environ erand48 erf erfc erfcf erfcl erff erfl err errx
+ether_aton ether_hostton ether_line ether_ntoa ether_ntohost execl execle execlp
+execv execve execvp exit exp2l expl expm1 expm1f expm1l faccessat fchdir fchmod
+fchmodat fchown fchownat fclose fcntl fcvt fdatasync fdim fdimf fdiml fdopen
+fdopendir feclearexcept fegetenv fegetexceptflag fegetround feholdexcept feof
+feof_unlocked feraiseexcept ferror ferror_unlocked fesetenv fesetexceptflag
+fesetround fetestexcept feupdateenv fflush ffs ffsl ffsll fgetc fgetpos fgets
+fgetwc fgetws fgetxattr fileno fileno_unlocked flistxattr flock flockfile fma
+fmaf fmal fmemopen fmtmsg fnmatch fopen fork forkpty fpathconf fprintf fputc
+fputs fputwc fputws fread free freeaddrinfo freeifaddrs freelocale fremovexattr
+freopen frexp frexpf frexpl fscanf fseek fseeko fsetpos fsetxattr fstat fstatat
+fstatfs fstatvfs fsync ftell ftello ftime ftok ftruncate ftrylockfile ftw
+funlockfile futimens futimes fwide fwprintf fwrite fwscanf gai_strerror gcvt
+getaddrinfo getc getc_unlocked getchar getchar_unlocked getcwd getdate
+getdate_err getdelim getdomainname getdtablesize getegid getentropy getenv
+geteuid getgid getgrent getgrgid getgrgid_r getgrnam getgrnam_r getgrouplist
+getgroups gethostbyaddr gethostbyname gethostbyname2 gethostent gethostid
+gethostname getifaddrs getitimer getline getloadavg getlogin getlogin_r
+getnameinfo getnetbyaddr getnetbyname getnetent getopt getopt_long
+getopt_long_only getpagesize getpass getpeername getpgid getpgrp getpid getppid
+getpriority getprotobyname getprotobynumber getprotoent getpwent getpwnam
+getpwnam_r getpwuid getpwuid_r getrlimit getrusage gets getservbyname
 getservbyport getservent getsid getsockname getsockopt getsubopt gettimeofday
 getuid getusershell getutxent getutxid getutxline getw getwc getwchar getxattr
 glob globfree gmtime gmtime_r grantpt hcreate hdestroy herror hsearch hstrerror
@@ -286,9 +288,8 @@ wctob wctomb wctrans wctrans_l wctype wctype_l wcwidth wmemchr wmemcmp wmemcpy
 wmemmove wmemset wordexp wordfree wprintf write writev wscanf y0 y1 yn
 `,
   "linux-aarch64-musl,macos-aarch64": `
-__fstat __fstatat __mmap __mprotect __munmap __stack_chk_guard at_quick_exit
-atexit crypt encrypt fgetln fpurge h_errno issetugid optreset res_init setkey
-sigsetjmp
+__fstatat __mmap __mprotect __munmap __stack_chk_guard crypt encrypt fgetln
+fpurge h_errno issetugid optreset res_init setkey sigsetjmp
 `,
   "linux-x86_64-gnu": `
 _IO_2_1_stderr_ _IO_2_1_stdin_ _IO_2_1_stdout_ _IO_adjust_column
@@ -361,26 +362,27 @@ __j1f128_finite __j1f_finite __j1l_finite __jn_finite __jnf128_finite
 __jnf_finite __jnl_finite __key_decryptsession_pk_LOCAL
 __key_encryptsession_pk_LOCAL __key_gendes_LOCAL __lgamma_r_finite
 __lgammaf128_r_finite __lgammaf_r_finite __lgammal_r_finite
-__libc_allocate_rtsig __libc_calloc __libc_free __libc_freeres __libc_init_first
-__libc_mallinfo __libc_malloc __libc_mallopt __libc_memalign __libc_pvalloc
-__libc_realloc __libc_sa_len __libc_single_threaded __libc_stack_end
-__libc_valloc __loc_aton __loc_ntoa __log10_finite __log10f128_finite
-__log10f_finite __log10l_finite __log2_finite __log2f128_finite __log2f_finite
-__log2l_finite __log_finite __logf128_finite __logf_finite __logl_finite
-__longjmp_chk __lxstat64 __malloc_hook __malloc_initialize_hook __mbrlen
-__mbrtowc __mbsnrtowcs_chk __mbsrtowcs_chk __mbstowcs_chk __memalign_hook
-__memcmpeq __mempcpy __mempcpy_chk __mempcpy_small __memset_explicit_chk
-__monstartup __morecore __mq_open_2 __nanosleep __nss_configure_lookup
-__nss_database_lookup __nss_group_lookup __nss_hostname_digits_dots
-__nss_hosts_lookup __nss_next __nss_passwd_lookup __obstack_printf_chk
-__obstack_vprintf_chk __open64 __open64_2 __open_2 __openat64_2 __openat_2
-__p_cdname __p_cdnname __p_class __p_class_syms __p_fqname __p_fqnname
-__p_option __p_query __p_rcode __p_secstodate __p_time __p_type __p_type_syms
-__poll __poll_chk __pow_finite __powf128_finite __powf_finite __powl_finite
-__ppoll_chk __pread64 __pread64_chk __pread_chk __printf_chk __printf_fp
-__profile_frequency __pthread_cleanup_routine __pthread_getspecific
-__pthread_mutex_destroy __pthread_mutex_init __pthread_mutexattr_destroy
-__pthread_mutexattr_init __pthread_mutexattr_settype __pthread_register_cancel
+__libc_allocate_rtsig __libc_calloc __libc_csu_fini __libc_csu_init __libc_free
+__libc_freeres __libc_init_first __libc_mallinfo __libc_malloc __libc_mallopt
+__libc_memalign __libc_pvalloc __libc_realloc __libc_sa_len
+__libc_single_threaded __libc_stack_end __libc_valloc __loc_aton __loc_ntoa
+__log10_finite __log10f128_finite __log10f_finite __log10l_finite __log2_finite
+__log2f128_finite __log2f_finite __log2l_finite __log_finite __logf128_finite
+__logf_finite __logl_finite __longjmp_chk __lxstat64 __malloc_hook
+__malloc_initialize_hook __mbrlen __mbrtowc __mbsnrtowcs_chk __mbsrtowcs_chk
+__mbstowcs_chk __memalign_hook __memcmpeq __mempcpy __mempcpy_chk
+__mempcpy_small __memset_explicit_chk __mknod __monstartup __morecore
+__mq_open_2 __nanosleep __nss_configure_lookup __nss_database_lookup
+__nss_group_lookup __nss_hostname_digits_dots __nss_hosts_lookup __nss_next
+__nss_passwd_lookup __obstack_printf_chk __obstack_vprintf_chk __open64
+__open64_2 __open_2 __openat64_2 __openat_2 __p_cdname __p_cdnname __p_class
+__p_class_syms __p_fqname __p_fqnname __p_option __p_query __p_rcode
+__p_secstodate __p_time __p_type __p_type_syms __poll __poll_chk __pow_finite
+__powf128_finite __powf_finite __powl_finite __ppoll_chk __pread64 __pread64_chk
+__pread_chk __printf_chk __printf_fp __profile_frequency __pthread_atfork
+__pthread_cleanup_routine __pthread_getspecific __pthread_mutex_destroy
+__pthread_mutex_init __pthread_mutexattr_destroy __pthread_mutexattr_init
+__pthread_mutexattr_settype __pthread_register_cancel
 __pthread_register_cancel_defer __pthread_rwlock_destroy __pthread_rwlock_init
 __pthread_setspecific __pthread_unregister_cancel
 __pthread_unregister_cancel_restore __pthread_unwind_next __ptsname_r_chk
@@ -652,20 +654,20 @@ y0l y1f128 y1f32 y1f32x y1f64 y1f64x y1l ynf128 ynf32 ynf32x ynf64 ynf64x ynl
 `,
   "linux-x86_64-gnu,macos-aarch64": `
 __bzero __connect __dn_skipname __fcntl __fork __getpid __gettimeofday __isctype
-__isinff __isinfl __isnanf __isnanl __memcpy_chk __memmove_chk __memset_chk
-__open __pipe __select __sigsuspend __snprintf_chk __sprintf_chk __statfs
-__stpcpy_chk __stpncpy_chk __strcat_chk __strcpy_chk __strlcat_chk __strlcpy_chk
-__strncat_chk __strncpy_chk __sysctl __vfork __vsnprintf_chk __vsprintf_chk
-_authenticate _getlong _getshort _null_auth _res _seterr_reply arc4random
-arc4random_buf arc4random_uniform authnone_create authunix_create
-authunix_create_default backtrace backtrace_symbols backtrace_symbols_fd bcmp
-bindresvport ceil ceilf ceill chflags clnt_broadcast clnt_create
-clnt_pcreateerror clnt_perrno clnt_perror clnt_spcreateerror clnt_sperrno
-clnt_sperror clntraw_create clnttcp_create clntudp_bufcreate clntudp_create cos
-cosf cosl endfsent endnetgrent endrpcent endttyent exp exp2 exp2f expf fabs
-fabsf fabsl fchflags floor floorf floorl fmax fmaxf fmaxl fmin fminf fminl fmod
-fmodf fmodl fstat64 fstatat64 fstatfs64 fts_children fts_close fts_open fts_read
-fts_set getcontext getdirentries getfsent getfsfile getfsspec
+__isinff __isinfl __isnanf __isnanl __lstat __memcpy_chk __memmove_chk
+__memset_chk __open __pipe __select __sigsuspend __snprintf_chk __sprintf_chk
+__stat __statfs __stpcpy_chk __stpncpy_chk __strcat_chk __strcpy_chk
+__strlcat_chk __strlcpy_chk __strncat_chk __strncpy_chk __sysctl __vfork
+__vsnprintf_chk __vsprintf_chk _authenticate _getlong _getshort _null_auth _res
+_seterr_reply arc4random arc4random_buf arc4random_uniform authnone_create
+authunix_create authunix_create_default backtrace backtrace_symbols
+backtrace_symbols_fd bcmp bindresvport ceil ceilf ceill chflags clnt_broadcast
+clnt_create clnt_pcreateerror clnt_perrno clnt_perror clnt_spcreateerror
+clnt_sperrno clnt_sperror clntraw_create clnttcp_create clntudp_bufcreate
+clntudp_create cos cosf cosl endfsent endnetgrent endrpcent endttyent exp exp2
+exp2f expf fabs fabsf fabsl fchflags floor floorf floorl fmax fmaxf fmaxl fmin
+fminf fminl fmod fmodf fmodl fstat64 fstatat64 fstatfs64 fts_children fts_close
+fts_open fts_read fts_set getcontext getdirentries getfsent getfsfile getfsspec
 getipv4sourcefilter getnetgrent getrpcbyname getrpcbynumber getrpcent getrpcport
 getsourcefilter getttyent getttynam getutmp getutmpx getwd inet6_opt_append
 inet6_opt_find inet6_opt_finish inet6_opt_get_val inet6_opt_init inet6_opt_next
@@ -1039,10 +1041,10 @@ __kdebug_typefilter __keymgr_dwarf2_register_sections __keymgr_initializer
 __kill __kqueue_workloop_ctl __lchown __ldtoa __libc_init __libdarwin_init
 __libkernel_init __libkernel_init_after_boot_tasks __libkernel_init_late
 __libkernel_platform_init __libkernel_voucher_init __libplatform_init __listen
-__lo0bits_D2A __log2 __log_data __lshift_D2A __lstat __lstat64_extended
-__lstat_extended __mac_execve __mac_get_fd __mac_get_file __mac_get_link
-__mac_get_mount __mac_get_pid __mac_get_proc __mac_getfsstat __mac_mount
-__mac_set_fd __mac_set_file __mac_set_link __mac_set_proc __mac_syscall
+__lo0bits_D2A __log2 __log_data __lshift_D2A __lstat64_extended __lstat_extended
+__mac_execve __mac_get_fd __mac_get_file __mac_get_link __mac_get_mount
+__mac_get_pid __mac_get_proc __mac_getfsstat __mac_mount __mac_set_fd
+__mac_set_file __mac_set_link __mac_set_proc __mac_syscall
 __mach_bridge_remote_time __mach_eventlink_signal
 __mach_eventlink_signal_wait_until __mach_eventlink_wait_until
 __mach_stack_logging_shared_memory_address __malloc_init __malloc_late_init
@@ -1090,28 +1092,27 @@ __sincosf __sincosf_stret __sincospi __sincospi_stret __sincospif
 __sincospif_stret __sinit __sinpi __sinpif __slbexpand __smakebuf __sme_memchr
 __sme_memcpy __sme_memmove __sme_memset __snprintf_object_size_chk __socketpair
 __split_page __sprintf_object_size_chk __sqrtf16 __sread __srefill __srget
-__sseek __stack_snapshot_with_config __stat __stat64_extended __stat_extended
-__stderrp __stdinp __stdoutp __strcp_D2A __sum_D2A __svfscanf __swbuf __swhatbuf
-__swrite __swsetup __syscall __syscall_logger __sysctlbyname __tanpi __tanpif
-__telemetry __tens_D2A __terminate_with_payload __thread_selfid
-__thread_selfusage __tinytens_D2A __tolower __toupper __trailz_D2A __truncdfhf2
-__truncf16 __truncsfhf2 __udivmodti4 __udivti3 __ulock_wait __ulock_wait2
-__ulock_wake __ulp_D2A __umask_extended __umodti3 __ungetc __ungetwc
-__unix_conforming __unlink __unlinkat __unw_add_dynamic_eh_frame_section
-__unw_add_dynamic_fde __unw_add_find_dynamic_unwind_sections
-__unw_remove_dynamic_eh_frame_section __unw_remove_dynamic_fde
-__unw_remove_find_dynamic_unwind_sections __user_local_dirname
-__user_relative_dirname __user_relative_dirname_with_hints __wait4
-__wait4_nocancel __waitid_nocancel __wcwidth __wcwidth_l __work_interval_ctl
-__workq_kernreturn __workq_open __write_nocancel __writev_nocancel
-__xlocale_C_collate __xpc_connection_set_logging _allocenvstate _amkrtemp
-_asl_evaluate_send _asl_fork_child _asl_lib_log _asl_log_args_to_xpc
-_asl_msg_dump _asl_mt_shim_fork_child _asl_mt_shim_send_message
-_asl_server_cancel_direct_watch _asl_server_control_query
-_asl_server_create_aux_link _asl_server_match _asl_server_message
-_asl_server_query_2 _asl_server_register_direct_watch _atexit_receipt
-_availability_version_check _c_locale _cleanup _closeutx _collate_lookup
-_container_init _container_notify_copy_notify_name
+__sseek __stack_snapshot_with_config __stat64_extended __stat_extended __stderrp
+__stdinp __stdoutp __strcp_D2A __sum_D2A __svfscanf __swbuf __swhatbuf __swrite
+__swsetup __syscall __syscall_logger __sysctlbyname __tanpi __tanpif __telemetry
+__tens_D2A __terminate_with_payload __thread_selfid __thread_selfusage
+__tinytens_D2A __tolower __toupper __trailz_D2A __truncdfhf2 __truncf16
+__truncsfhf2 __udivmodti4 __udivti3 __ulock_wait __ulock_wait2 __ulock_wake
+__ulp_D2A __umask_extended __umodti3 __ungetc __ungetwc __unix_conforming
+__unlink __unlinkat __unw_add_dynamic_eh_frame_section __unw_add_dynamic_fde
+__unw_add_find_dynamic_unwind_sections __unw_remove_dynamic_eh_frame_section
+__unw_remove_dynamic_fde __unw_remove_find_dynamic_unwind_sections
+__user_local_dirname __user_relative_dirname __user_relative_dirname_with_hints
+__wait4 __wait4_nocancel __waitid_nocancel __wcwidth __wcwidth_l
+__work_interval_ctl __workq_kernreturn __workq_open __write_nocancel
+__writev_nocancel __xlocale_C_collate __xpc_connection_set_logging
+_allocenvstate _amkrtemp _asl_evaluate_send _asl_fork_child _asl_lib_log
+_asl_log_args_to_xpc _asl_msg_dump _asl_mt_shim_fork_child
+_asl_mt_shim_send_message _asl_server_cancel_direct_watch
+_asl_server_control_query _asl_server_create_aux_link _asl_server_match
+_asl_server_message _asl_server_query_2 _asl_server_register_direct_watch
+_atexit_receipt _availability_version_check _c_locale _cleanup _closeutx
+_collate_lookup _container_init _container_notify_copy_notify_name
 _container_query_get_next_result_sync _container_query_get_result_at_index
 _container_query_get_servicing_pid _container_query_operation_set_private_flags
 _container_query_reset_iterator _container_references_get_servicing_pid

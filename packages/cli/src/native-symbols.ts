@@ -766,7 +766,7 @@ const compilerRuntimeNames = new Set(
 /** Supplied by the linker or by the C startup objects on some target. */
 const linkerNames = new Set(
   (
-    "_start _init _fini _DYNAMIC _GLOBAL_OFFSET_TABLE_ " +
+    "_start _start_c _init _fini _DYNAMIC _GLOBAL_OFFSET_TABLE_ " +
     "_PROCEDURE_LINKAGE_TABLE_ __bss_start __data_start __dso_handle " +
     "__ehdr_start __executable_start __eh_frame_hdr_start " +
     "__preinit_array_start __preinit_array_end __init_array_start " +

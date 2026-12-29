@@ -240,6 +240,11 @@ __attribute__((weak)) void free(void *value) { (void)value; }
     reason: /weak definition of free, .*system libraries/u,
   },
   {
+    // glibc links this function statically, so its shared libraries lack it.
+    sources: { "a.c": "int atexit(void (*f)(void)) { return f == 0; }\n" },
+    reason: /strong definition of atexit, .*system libraries/u,
+  },
+  {
     sources: { "a.c": "__attribute__((common)) int optind;\n" },
     reason: /definition of optind, .*system libraries/u,
   },
