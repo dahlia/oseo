@@ -137,6 +137,12 @@ none of the six executables has a separate `math_call()`, so the run was not
 repeated. The three runs of each executable gave the same displacements and call
 depths.
 
+After a merge that moved the runtime ABI to `m5-171`, both selections were built
+and measured again at `a771c3c5` with the final harness. Every compared figure
+is the same as in the first run, and *gate.ts* passes in the three builds. This
+checks the merged runtime. It is not a second attempt, because the candidate's C
+differs only in the ABI number.
+
 The first drafts of *failures.c* set the wrong attempt number, because
 `oseo_context_fail_allocation_at()` restarts the count. Their output was
 discarded. The driver was corrected without a change to the candidate.
