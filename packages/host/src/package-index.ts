@@ -18,7 +18,7 @@
 
 import { type BigIntStats, constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
-import { dirname, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** An expected failure observing a path in the package index. */
@@ -158,6 +158,10 @@ async function readObservedFile(path: ObservedPath): Promise<PackageRead> {
       : failure;
   }
 }
+
+type PathSpellings =
+  | { readonly kind: "spellings"; readonly paths: readonly string[] }
+  | PackageIndexFailure;
 
 interface PackagePathAccess {
   readonly realpath: (path: string) => Promise<string>;
@@ -368,6 +372,73 @@ export function createPackageIndexWithPathAccess(
     }
   }
 
+  /** A known directory symlink makes its descendant spellings equivalent. */
+  async function equivalentPaths(path: string): Promise<PathSpellings> {
+    const spellings = [path];
+    let current = path;
+    while (true) {
+      let projected: string | undefined;
+      let child = current;
+      let parent = dirname(child);
+      while (parent !== child) {
+        const prior = paths.get(parent);
+        if (prior?.kind === "directory" && prior.path !== parent) {
+          try {
+            // eslint-disable-next-line no-await-in-loop -- Check each alias.
+            if ((await access.realpath(parent)) !== prior.path) {
+              return ioError("An observed ancestor directory was redirected.");
+            }
+          } catch {
+            return ioError(
+              "An observed ancestor directory could not be verified.",
+            );
+          }
+          projected ??= join(prior.path, relative(parent, current));
+        }
+        child = parent;
+        parent = dirname(child);
+      }
+      if (projected == null) return { kind: "spellings", paths: spellings };
+      if (spellings.includes(projected)) {
+        return ioError("Observed directory aliases form a cycle.");
+      }
+      spellings.push(projected);
+      current = projected;
+    }
+  }
+
+  async function inspectSpellings(path: string): Promise<PathObservation> {
+    const spellings = await equivalentPaths(path);
+    if (spellings.kind !== "spellings") return spellings;
+    let prior: PathObservation | undefined;
+    for (const spelling of spellings.paths) {
+      const current = paths.get(spelling);
+      if (current == null) continue;
+      if (
+        prior != null &&
+        (prior.kind !== current.kind ||
+          ("path" in prior && "path" in current && prior.path !== current.path))
+      ) {
+        return ioError(
+          "Equivalent path spellings have conflicting observations.",
+        );
+      }
+      prior ??= current;
+    }
+
+    const observed =
+      prior == null
+        ? await inspect(path)
+        : "path" in prior
+          ? await recordPath(path, prior)
+          : prior;
+    // An alias-specific I/O error must not replace a real path observation.
+    if (observed.kind !== "io-error") {
+      for (const spelling of spellings.paths) paths.set(spelling, observed);
+    }
+    return observed;
+  }
+
   function observePath(path: string): Promise<PathObservation> {
     const observed = paths.get(path);
     if (observed != null) return Promise.resolve(observed);
@@ -375,7 +446,7 @@ export function createPackageIndexWithPathAccess(
     if (pending != null) return pending;
 
     const next = probeQueue.then(async () => {
-      const result = paths.get(path) ?? (await inspect(path));
+      const result = paths.get(path) ?? (await inspectSpellings(path));
       paths.set(path, result);
       pendingPaths.delete(path);
       return result;

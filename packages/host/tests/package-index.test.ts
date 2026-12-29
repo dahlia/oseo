@@ -478,3 +478,54 @@ test("an ancestor becoming a file prevents manifest fallback", () =>
       { observedUrl: manifest.href, outcome: "unreadable" },
     ]);
   }));
+
+test("descendants of pinned aliases share file and missing observations", () =>
+  temporaryTree(async (file) => {
+    const real = file("real");
+    const entry = file("real/entry.mjs");
+    const alias = file("link");
+    const target = file("other.mjs");
+    await mkdir(real);
+    await writeFile(entry, "export const original = true;");
+    await writeFile(target, "export const alternate = true;");
+    await symlink("real", alias, "dir");
+
+    const index = createPackageIndex();
+    assert.equal((await index.probe(alias.href)).kind, "directory");
+    const pinned = await index.read(entry.href);
+    assert.equal(pinned.kind, "file");
+    await rm(entry);
+    await symlink("../other.mjs", entry, "file");
+    const aliased = file("link/entry.mjs");
+    assert.deepEqual(await index.read(aliased.href), pinned);
+
+    const missing = file("link/missing.mjs");
+    const realMissing = file("real/missing.mjs");
+    assert.deepEqual(await index.probe(missing.href), { kind: "missing" });
+    await writeFile(realMissing, "");
+    assert.deepEqual(await index.probe(realMissing.href), { kind: "missing" });
+    assert.equal(
+      (await createPackageIndex().probe(realMissing.href)).kind,
+      "file",
+    );
+  }));
+
+test("rejects a pinned alias redirect above an implied lexical directory", () =>
+  temporaryTree(async (file) => {
+    await mkdir(file("a/sub"), { recursive: true });
+    await mkdir(file("b/sub"), { recursive: true });
+    const alias = file("link");
+    await writeFile(file("a/sub/entry.mjs"), "export {};");
+    await symlink("a", alias, "dir");
+
+    const index = createPackageIndex();
+    assert.equal((await index.probe(alias.href)).kind, "directory");
+    const child = file("link/sub/entry.mjs");
+    assert.equal((await index.probe(child.href)).kind, "file");
+    await rm(alias);
+    await symlink("b", alias, "dir");
+    const manifest = file("link/sub/package.json");
+    const result = await index.probe(manifest.href);
+    assert.equal(result.kind, "io-error");
+    assert.match(result.message, /was redirected/u);
+  }));
