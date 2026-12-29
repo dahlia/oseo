@@ -58,7 +58,7 @@ async function graphOf(
       },
     },
     {
-      resolve(importerId, specifier) {
+      async resolve(importerId, specifier) {
         return {
           canonicalId: new URL(specifier.value, importerId).href,
           diagnostics: [],

@@ -82,7 +82,7 @@ async function graphOf(sources: Readonly<Record<string, string>>) {
       },
     },
     {
-      resolve(importerId, specifier) {
+      async resolve(importerId, specifier) {
         return {
           canonicalId: new URL(specifier.value, importerId).href,
           diagnostics: [],

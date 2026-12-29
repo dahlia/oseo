@@ -1,0 +1,602 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import type {
+  ByteRange,
+  Diagnostic,
+  ModulePackageObservation,
+  ModuleRequestSite,
+  ModuleSelectionStep,
+  PackageFindingClassification,
+  SourceRange,
+} from "./source.ts";
+
+/** Format of a file module. Synthetic modules and unknown facts omit it. */
+export type ModuleFileFormat =
+  | "commonjs"
+  | "declaration"
+  | "esm"
+  | "json"
+  | "native-addon"
+  | "typescript"
+  | "unknown";
+
+/** One manifest lookup, retained whether or not the request succeeded. */
+export interface ModuleManifestObservation {
+  readonly canonicalUrl?: string;
+  /** `sha256:` and lowercase hexadecimal digits over the bytes read. */
+  readonly digest?: string;
+  readonly name?: string;
+  readonly observedUrl: string;
+  readonly outcome: "invalid" | "missing" | "read" | "unreadable";
+  readonly version?: string;
+}
+
+/**
+ * File facts that a resolver or loader reports beside its result. A host
+ * leaves out what it did not establish, and a failure keeps the facts known
+ * when it occurred.
+ */
+export interface ModuleFileObservation {
+  readonly format?: ModuleFileFormat;
+  /** Manifests consulted for this result, in lookup order. */
+  readonly manifests?: readonly ModuleManifestObservation[];
+  readonly package?: ModulePackageObservation;
+  /** Nearest manifest, which may be nested below the package root. */
+  readonly scopeManifestUrl?: string;
+  /** The target before real-path normalization. */
+  readonly selectedUrl?: string;
+  readonly selection?: readonly ModuleSelectionStep[];
+  /** `sha256:` and lowercase hexadecimal digits over the source bytes. */
+  readonly sourceDigest?: string;
+}
+
+/** What a caller knows about an entry or Script it already resolved. */
+export interface ModuleRootObservation {
+  readonly observation?: ModuleFileObservation;
+  /** The path or URL as the user wrote it. */
+  readonly writtenPath?: string;
+}
+
+/**
+ * Classifications that graph discovery and linking assign. A host's own
+ * classification takes precedence over them.
+ */
+interface CompilerFindings {
+  /** The host reported two different facts about one input. */
+  readonly contradictoryObservation: PackageFindingClassification;
+  /** An import attribute that the request's module kind does not accept. */
+  readonly importAttribute: PackageFindingClassification;
+  /** JSON text that is malformed or exceeds the compiler's limits. */
+  readonly json: PackageFindingClassification;
+  /** An import or export name that linking could not bind. */
+  readonly link: PackageFindingClassification;
+  /** A module kind that the request or entry position does not admit. */
+  readonly moduleKind: PackageFindingClassification;
+  /** Source that the frontend rejected. */
+  readonly parse: PackageFindingClassification;
+  /** A private or FFI module requested outside its trusted importers. */
+  readonly privateModule: PackageFindingClassification;
+  /** The loader failed without a classification. */
+  readonly unloadable: PackageFindingClassification;
+  /** The resolver failed without a classification. */
+  readonly unresolved: PackageFindingClassification;
+}
+
+export const compilerFindings: CompilerFindings = {
+  contradictoryObservation: {
+    category: "resolution",
+    reason: "contradictory-observation",
+  },
+  importAttribute: { category: "language", reason: "import-attribute" },
+  json: { category: "format", reason: "json-source" },
+  link: { category: "language", reason: "link" },
+  moduleKind: { category: "format", reason: "module-kind" },
+  parse: { category: "language", reason: "parse" },
+  privateModule: { category: "resolution", reason: "private-module" },
+  unloadable: { category: "resolution", reason: "unloadable" },
+  unresolved: { category: "resolution", reason: "unresolved" },
+};
+
+/** A manifest URL and the trace record of its read, when one exists. */
+export interface ModuleTraceManifestReference {
+  /** Index in {@link ModuleResolutionTrace.manifests}. */
+  readonly manifest?: number;
+  readonly url: string;
+}
+
+/** Package facts that roots, visits, and requests share. */
+export interface ModuleTraceFacts {
+  readonly format?: ModuleFileFormat;
+  /** Index in {@link ModuleResolutionTrace.packages}. */
+  readonly package?: number;
+  /** The nearest manifest, separate from the package's root manifest. */
+  readonly scope?: ModuleTraceManifestReference;
+}
+
+/** An entry module or Script referrer from which discovery started. */
+export interface ModuleTraceRoot extends ModuleTraceFacts {
+  readonly canonicalId: string;
+  readonly kind: "module" | "script";
+  /** Indices in {@link ModuleResolutionTrace.manifests}. */
+  readonly manifests?: readonly number[];
+  readonly selectedUrl?: string;
+  readonly sourceDigest?: string;
+  readonly writtenPath?: string;
+}
+
+/** One package instance, identified by its real directory when known. */
+export interface ModuleTracePackage {
+  readonly index: number;
+  readonly manifest?: ModuleTraceManifestReference;
+  readonly name?: string;
+  readonly rootUrl?: string;
+  readonly version?: string;
+}
+
+/** One manifest URL, in the order the build first consulted it. */
+export interface ModuleTraceManifest extends ModuleManifestObservation {
+  readonly index: number;
+}
+
+/** One module that discovery asked the loader for. */
+export interface ModuleTraceVisit extends ModuleTraceFacts {
+  readonly canonicalId: string;
+  readonly index: number;
+  readonly kind: "file" | "synthetic";
+  /**
+   * `loaded` means that no request reached the frontend with the module. It
+   * is the final state of a synthetic module and of a source that every
+   * request was refused for.
+   */
+  readonly outcome: "load-failed" | "loaded" | "parse-failed" | "parsed";
+  readonly sourceDigest?: string;
+  /** Content identity from the loader, as in the module graph. */
+  readonly sourceHash?: string;
+}
+
+/** One written request, including repeated and failed ones. */
+export interface ModuleTraceRequest extends ModuleTraceFacts {
+  readonly attributes: readonly {
+    readonly key: string;
+    readonly value: string;
+  }[];
+  readonly byteRange: ByteRange;
+  readonly canonicalId?: string;
+  readonly edgeKind: ModuleRequestSite["edgeKind"];
+  readonly index: number;
+  /** Indices in {@link ModuleResolutionTrace.manifests}, in lookup order. */
+  readonly manifests?: readonly number[];
+  /**
+   * `invalid-attributes` fails before lookup and `unresolved` during it.
+   * `refused` has a target that this request may not use. The outcome of a
+   * `resolved` request's target is in its visit.
+   */
+  readonly outcome:
+    | "invalid-attributes"
+    | "refused"
+    | "resolved"
+    | "unresolved";
+  readonly range: SourceRange;
+  readonly referrer: ModuleRequestSite["referrer"];
+  readonly requestedPackage?: string;
+  readonly selectedUrl?: string;
+  readonly selection?: readonly ModuleSelectionStep[];
+  readonly specifier: string;
+  /** Index in {@link ModuleResolutionTrace.visits}. */
+  readonly visit?: number;
+}
+
+/** One graph diagnostic and the records it concerns. */
+export interface ModuleTraceFailure {
+  readonly diagnostic: Diagnostic;
+  /** Index in {@link ModuleResolutionTrace.requests}. */
+  readonly request?: number;
+  /** Index in {@link ModuleResolutionTrace.visits}. */
+  readonly visit?: number;
+}
+
+/**
+ * What graph discovery observed, on success and on failure. Every list is
+ * in discovery order and request order follows the source, so the trace does
+ * not depend on when I/O completes. It carries observations only: compiling
+ * needs the graph itself, and no digest here grants an approval.
+ */
+export interface ModuleResolutionTrace {
+  readonly conditions: {
+    /** Active package map conditions, sorted by code unit. */
+    readonly active: readonly string[];
+    /** The condition that matches whatever the active set is. */
+    readonly unconditional: "default";
+  };
+  readonly failures: readonly ModuleTraceFailure[];
+  readonly kind: "module-resolution-trace";
+  readonly manifests: readonly ModuleTraceManifest[];
+  readonly packages: readonly ModuleTracePackage[];
+  readonly requests: readonly ModuleTraceRequest[];
+  readonly roots: readonly ModuleTraceRoot[];
+  readonly version: 1;
+  readonly visits: readonly ModuleTraceVisit[];
+}
+
+/** Facts about one module that hold for every request that reaches it. */
+export type ModuleFacts = Pick<
+  ModuleFileObservation,
+  "format" | "package" | "scopeManifestUrl" | "sourceDigest"
+>;
+
+interface VisitState {
+  readonly canonicalId: string;
+  readonly kind: ModuleTraceVisit["kind"];
+  outcome: ModuleTraceVisit["outcome"];
+  readonly sourceHash: string | undefined;
+}
+
+interface RequestState {
+  canonicalId?: string;
+  observation?: ModuleFileObservation;
+  outcome: ModuleTraceRequest["outcome"];
+  readonly attributes: ModuleTraceRequest["attributes"];
+  readonly site: ModuleRequestSite;
+}
+
+/** The records behind a diagnostic, before the trace is numbered. */
+export interface ModuleFailureSubject {
+  /** The visited module. */
+  readonly canonicalId?: string;
+  /** Index that {@link ModuleTraceRecorder.request} returned. */
+  readonly request?: number;
+}
+
+/** Collects one build's observations as graph discovery makes them. */
+export interface ModuleTraceRecorder {
+  fail(diagnostic: Diagnostic, subject: ModuleFailureSubject): void;
+  facts(canonicalId: string): ModuleFacts | undefined;
+  finish(): ModuleResolutionTrace;
+  /**
+   * Add facts about a module. Returns the first field that contradicts an
+   * earlier observation in this build, and then keeps the earlier facts.
+   */
+  observe(
+    canonicalId: string | undefined,
+    observation: ModuleFileObservation | undefined,
+  ): string | undefined;
+  /** Record a written request and return its index. */
+  request(
+    site: ModuleRequestSite,
+    attributes: ModuleTraceRequest["attributes"],
+  ): number;
+  root(
+    kind: ModuleTraceRoot["kind"],
+    canonicalId: string,
+    root: ModuleRootObservation | undefined,
+  ): void;
+  /** Set a request's outcome and add what its lookup established. */
+  settle(
+    index: number,
+    outcome: ModuleTraceRequest["outcome"],
+    canonicalId?: string,
+    observation?: ModuleFileObservation,
+  ): void;
+  /** Record a loaded module, or update the outcome of an earlier visit. */
+  visit(
+    canonicalId: string,
+    kind: ModuleTraceVisit["kind"],
+    outcome: ModuleTraceVisit["outcome"],
+    sourceHash?: string,
+  ): void;
+}
+
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** Copy the fields that have a value, leaving the unknown ones absent. */
+function known<const Fields extends object>(
+  fields: Fields,
+): { [Key in keyof Fields]?: Exclude<Fields[Key], undefined> } {
+  // SAFETY: Only entries whose value is undefined are removed.
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  ) as { [Key in keyof Fields]?: Exclude<Fields[Key], undefined> };
+}
+
+/** The first field on which two observations of one thing disagree. */
+function contradiction<Facts extends object>(
+  earlier: Facts,
+  later: Facts,
+  fields: readonly (keyof Facts & string)[],
+): string | undefined {
+  return fields.find(
+    (field) =>
+      earlier[field] != null &&
+      later[field] != null &&
+      earlier[field] !== later[field],
+  );
+}
+
+/**
+ * Identify a package instance. A lookup that found no package has a
+ * requested name and no instance.
+ */
+function packageKey(
+  value: ModulePackageObservation | undefined,
+): string | undefined {
+  if (value == null) return undefined;
+  if (value.rootUrl != null) return value.rootUrl;
+  const parts = [value.manifestUrl, value.name, value.version];
+  return parts.every((part) => part == null)
+    ? undefined
+    : JSON.stringify(parts);
+}
+
+/** Combine two observations of a package, preferring the first one's facts. */
+export function mergePackage(
+  preferred: ModulePackageObservation | undefined,
+  other: ModulePackageObservation | undefined,
+): ModulePackageObservation | undefined {
+  return preferred == null || other == null
+    ? (preferred ?? other)
+    : { ...other, ...preferred };
+}
+
+/** Create the recorder for one graph discovery. */
+export function createModuleTraceRecorder(
+  activeConditions: readonly string[] = [],
+): ModuleTraceRecorder {
+  const active = [...new Set(activeConditions)].toSorted(compareCodeUnits);
+  const facts = new Map<string, ModuleFacts>();
+  const failures: {
+    readonly diagnostic: Diagnostic;
+    readonly subject: ModuleFailureSubject;
+  }[] = [];
+  const manifests = new Map<string, ModuleManifestObservation>();
+  const packages = new Map<string, ModulePackageObservation>();
+  const requests: RequestState[] = [];
+  const roots: {
+    readonly canonicalId: string;
+    readonly kind: ModuleTraceRoot["kind"];
+    readonly root: ModuleRootObservation | undefined;
+  }[] = [];
+  const visits = new Map<string, VisitState>();
+
+  const contradicts = (
+    canonicalId: string | undefined,
+    observation: ModuleFileObservation,
+  ): string | undefined => {
+    for (const manifest of observation.manifests ?? []) {
+      const earlier = manifests.get(manifest.observedUrl);
+      const field =
+        earlier == null
+          ? undefined
+          : contradiction(earlier, manifest, [
+              "outcome",
+              "canonicalUrl",
+              "digest",
+            ]);
+      if (field != null) return `manifest ${field}`;
+    }
+    const key = packageKey(observation.package);
+    const instance = key == null ? undefined : packages.get(key);
+    if (observation.package != null && instance != null) {
+      const field = contradiction(instance, observation.package, [
+        "manifestUrl",
+        "name",
+        "version",
+      ]);
+      if (field != null) return `package ${field}`;
+    }
+    const module = canonicalId == null ? undefined : facts.get(canonicalId);
+    if (module == null) return undefined;
+    const field = contradiction<ModuleFacts>(module, observation, [
+      "format",
+      "scopeManifestUrl",
+      "sourceDigest",
+    ]);
+    if (field != null) return field;
+    return module.package != null &&
+      observation.package != null &&
+      contradiction(module.package, observation.package, ["rootUrl"]) != null
+      ? "package rootUrl"
+      : undefined;
+  };
+
+  const observe: ModuleTraceRecorder["observe"] = (
+    canonicalId,
+    observation,
+  ) => {
+    if (observation == null) return undefined;
+    const conflict = contradicts(canonicalId, observation);
+    for (const manifest of observation.manifests ?? []) {
+      if (!manifests.has(manifest.observedUrl)) {
+        manifests.set(manifest.observedUrl, manifest);
+      }
+    }
+    const key = packageKey(observation.package);
+    if (key != null && observation.package != null) {
+      const { requestedName: _, ...instance } = observation.package;
+      packages.set(key, { ...instance, ...packages.get(key) });
+    }
+    if (conflict != null || canonicalId == null) return conflict;
+    const earlier = facts.get(canonicalId);
+    const merged = known({
+      format: earlier?.format ?? observation.format,
+      package: mergePackage(earlier?.package, observation.package),
+      scopeManifestUrl:
+        earlier?.scopeManifestUrl ?? observation.scopeManifestUrl,
+      sourceDigest: earlier?.sourceDigest ?? observation.sourceDigest,
+    });
+    if (Object.keys(merged).length > 0) facts.set(canonicalId, merged);
+    return undefined;
+  };
+
+  const finish = (): ModuleResolutionTrace => {
+    const manifestRecords = Array.from(
+      manifests.values(),
+      (manifest, index): ModuleTraceManifest => ({ ...manifest, index }),
+    );
+    const manifestIndices = new Map(
+      [...manifests.keys()].map((url, index) => [url, index]),
+    );
+    const canonicalManifests = new Map<string, number>();
+    for (const { canonicalUrl, index } of manifestRecords) {
+      if (canonicalUrl != null && !canonicalManifests.has(canonicalUrl)) {
+        canonicalManifests.set(canonicalUrl, index);
+      }
+    }
+    const reference = (
+      url: string | undefined,
+    ): ModuleTraceManifestReference | undefined =>
+      url == null
+        ? undefined
+        : {
+            ...known({
+              manifest: canonicalManifests.get(url) ?? manifestIndices.get(url),
+            }),
+            url,
+          };
+    const consulted = (
+      observation: ModuleFileObservation | undefined,
+    ): readonly number[] | undefined =>
+      observation?.manifests?.map(({ observedUrl }) =>
+        manifestIndices.get(observedUrl)!,
+      );
+    const packageIndices = new Map(
+      [...packages.keys()].map((key, index) => [key, index]),
+    );
+    const traceFacts = (value: ModuleFacts | undefined): ModuleTraceFacts => {
+      const key = packageKey(value?.package);
+      return known({
+        format: value?.format,
+        package: key == null ? undefined : packageIndices.get(key),
+        scope: reference(value?.scopeManifestUrl),
+      });
+    };
+    const visitIndices = new Map(
+      [...visits.keys()].map((canonicalId, index) => [canonicalId, index]),
+    );
+    return {
+      conditions: { active, unconditional: "default" },
+      failures: Array.from(failures, ({ diagnostic, subject }) => ({
+        diagnostic,
+        ...known({
+          request: subject.request,
+          visit:
+            subject.canonicalId == null
+              ? undefined
+              : visitIndices.get(subject.canonicalId),
+        }),
+      })),
+      kind: "module-resolution-trace",
+      manifests: manifestRecords,
+      packages: Array.from(packages.values(), (value, index) => ({
+        index,
+        ...known({
+          manifest: reference(value.manifestUrl),
+          name: value.name,
+          rootUrl: value.rootUrl,
+          version: value.version,
+        }),
+      })),
+      requests: Array.from(requests, (request, index) => ({
+        ...request.site,
+        attributes: request.attributes,
+        index,
+        outcome: request.outcome,
+        ...traceFacts(request.observation),
+        ...known({
+          canonicalId: request.canonicalId,
+          manifests: consulted(request.observation),
+          requestedPackage: request.observation?.package?.requestedName,
+          selectedUrl: request.observation?.selectedUrl,
+          selection: request.observation?.selection,
+          visit:
+            request.canonicalId == null || request.outcome === "unresolved"
+              ? undefined
+              : visitIndices.get(request.canonicalId),
+        }),
+      })),
+      roots: Array.from(roots, ({ canonicalId, kind, root }) => ({
+        canonicalId,
+        kind,
+        ...traceFacts(root?.observation),
+        ...known({
+          manifests: consulted(root?.observation),
+          selectedUrl: root?.observation?.selectedUrl,
+          sourceDigest: root?.observation?.sourceDigest,
+          writtenPath: root?.writtenPath,
+        }),
+      })),
+      version: 1,
+      visits: Array.from(visits.values(), (visit, index) => ({
+        canonicalId: visit.canonicalId,
+        index,
+        kind: visit.kind,
+        outcome: visit.outcome,
+        ...traceFacts(facts.get(visit.canonicalId)),
+        ...known({
+          sourceDigest: facts.get(visit.canonicalId)?.sourceDigest,
+          sourceHash: visit.sourceHash,
+        }),
+      })),
+    };
+  };
+
+  return {
+    fail(diagnostic, subject) {
+      failures.push({ diagnostic, subject });
+    },
+    facts: (canonicalId) => facts.get(canonicalId),
+    finish,
+    observe,
+    request(site, attributes) {
+      requests.push({ attributes, outcome: "resolved", site });
+      return requests.length - 1;
+    },
+    root(kind, canonicalId, root) {
+      roots.push({ canonicalId, kind, root });
+    },
+    settle(index, outcome, canonicalId, observation) {
+      const request = requests[index]!;
+      request.outcome = outcome;
+      if (canonicalId != null) request.canonicalId = canonicalId;
+      if (observation != null) request.observation = observation;
+    },
+    visit(canonicalId, kind, outcome, sourceHash) {
+      const earlier = visits.get(canonicalId);
+      if (earlier != null) earlier.outcome = outcome;
+      else visits.set(canonicalId, { canonicalId, kind, outcome, sourceHash });
+    },
+  };
+}
+
+/**
+ * Print a trace as JSON with its object keys in code unit order, so equal
+ * traces are equal text whatever order a host built its observations in.
+ */
+export function printModuleResolutionTrace(
+  trace: ModuleResolutionTrace,
+): string {
+  const keys = new Set<string>();
+  JSON.stringify(trace, (key, value) => {
+    keys.add(key);
+    return value;
+  });
+  // A list of property names fixes their order at every depth.
+  return `${JSON.stringify(trace, [...keys].toSorted(compareCodeUnits), 2)}\n`;
+}

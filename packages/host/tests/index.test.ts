@@ -810,8 +810,8 @@ const moduleRange = {
   start: { column: 1, line: 1 },
 } as const;
 
-test("normalizes relative file module identities", () => {
-  const result = fileModuleResolver.resolve("file:///work/src/main.js", {
+test("normalizes relative file module identities", async () => {
+  const result = await fileModuleResolver.resolve("file:///work/src/main.js", {
     byteRange: { end: 15, start: 8 },
     range: moduleRange,
     value: "../lib/./value.js",
@@ -822,13 +822,13 @@ test("normalizes relative file module identities", () => {
   });
 });
 
-test("decodes unreserved bytes in file module identities", () => {
-  const plain = fileModuleResolver.resolve("file:///work/main.js", {
+test("decodes unreserved bytes in file module identities", async () => {
+  const plain = await fileModuleResolver.resolve("file:///work/main.js", {
     byteRange: { end: 10, start: 0 },
     range: moduleRange,
     value: "./dep.js",
   });
-  const encoded = fileModuleResolver.resolve("file:///work/main.js", {
+  const encoded = await fileModuleResolver.resolve("file:///work/main.js", {
     byteRange: { end: 12, start: 0 },
     range: moduleRange,
     value: "./%64ep.js",
@@ -837,8 +837,8 @@ test("decodes unreserved bytes in file module identities", () => {
   assert.equal(encoded.canonicalId, "file:///work/dep.js");
 });
 
-test("rejects bare and non-file module resolution", () => {
-  const bare = fileModuleResolver.resolve("file:///work/main.js", {
+test("rejects bare and non-file module resolution", async () => {
+  const bare = await fileModuleResolver.resolve("file:///work/main.js", {
     byteRange: { end: 5, start: 0 },
     range: moduleRange,
     value: "react",
@@ -847,11 +847,14 @@ test("rejects bare and non-file module resolution", () => {
   assert.equal(bare.diagnostics[0]?.sourceId, "file:///work/main.js");
   assert.deepEqual(bare.diagnostics[0]?.byteRange, { end: 5, start: 0 });
 
-  const remote = fileModuleResolver.resolve("https://example.test/main.js", {
-    byteRange: { end: 8, start: 0 },
-    range: moduleRange,
-    value: "./dep.js",
-  });
+  const remote = await fileModuleResolver.resolve(
+    "https://example.test/main.js",
+    {
+      byteRange: { end: 8, start: 0 },
+      range: moduleRange,
+      value: "./dep.js",
+    },
+  );
   assert.equal(remote.canonicalId, undefined);
   assert.match(remote.diagnostics[0]?.message ?? "", /Cannot resolve/u);
 });
@@ -957,7 +960,7 @@ test("encodes literal percent signs in Deno file identities", async () => {
     const canonicalId =
       await createDenoHost().canonicalizeFile?.("/work/entry%20.mjs");
     const relativeId = await host.canonicalizeFile?.("entry%20.mjs");
-    const resolved = fileModuleResolver.resolve("file:///work/root.mjs", {
+    const resolved = await fileModuleResolver.resolve("file:///work/root.mjs", {
       byteRange: { end: 20, start: 2 },
       range: moduleRange,
       value: "./entry%2520.mjs",

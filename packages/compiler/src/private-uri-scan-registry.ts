@@ -45,7 +45,8 @@ export interface PrivateUriScanRegistration extends UriScanSourceIdentity {
 
 /** Build only from text that matches this registry's expected source. */
 interface PrivateUriScanRegistry {
-  buildGraph(source: SourceInput): Promise<ModuleGraphResult>;
+  /** The closed scan source selects no packages, so it returns no trace. */
+  buildGraph(source: SourceInput): Promise<Omit<ModuleGraphResult, "trace">>;
 }
 
 interface RegisteredUriSource {
@@ -184,7 +185,7 @@ export function createPrivateUriScanRegistry(
         },
         loader,
         {
-          resolve: (_, specifier) =>
+          resolve: async (_, specifier) =>
             specifier.value === privateStringModuleId
               ? { canonicalId: privateStringModuleId, diagnostics: [] }
               : {

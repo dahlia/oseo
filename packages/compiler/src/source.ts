@@ -43,6 +43,74 @@ export interface SourceRange {
   readonly sourceId?: string;
 }
 
+/** Facts about one installed package that a host observed. */
+export interface ModulePackageObservation {
+  /** Absolute canonical URL of the root manifest. */
+  readonly manifestUrl?: string;
+  /** Name in the root manifest, which an install alias can differ from. */
+  readonly name?: string;
+  /** Package name as the request wrote it. */
+  readonly requestedName?: string;
+  /** Absolute canonical URL of the instance directory. */
+  readonly rootUrl?: string;
+  readonly version?: string;
+}
+
+/** One package map step that led to a target, in lookup order. */
+export interface ModuleSelectionStep {
+  /** The matched exact or pattern key. */
+  readonly key: string;
+  readonly manifestUrl: string;
+  readonly map: "exports" | "imports";
+  /** Condition keys as strings and zero-based array indices as numbers. */
+  readonly path: readonly (string | number)[];
+}
+
+/** The part of the contract that a package finding concerns. */
+export type PackageFindingCategory =
+  | "convention"
+  | "format"
+  | "language"
+  | "native-dependency"
+  | "resolution"
+  | "runtime-api";
+
+/** A finding's category and its stable, kebab-case reason within it. */
+export interface PackageFindingClassification {
+  readonly category: PackageFindingCategory;
+  readonly reason: string;
+}
+
+/** One request on the way from a root to a finding. */
+export interface ModuleRequestSite {
+  readonly byteRange: ByteRange;
+  readonly edgeKind: "discovery" | "evaluation";
+  readonly range: SourceRange;
+  readonly referrer: {
+    readonly id: string;
+    readonly kind: "module" | "script";
+  };
+  /** The specifier as written. */
+  readonly specifier: string;
+}
+
+/**
+ * Where a finding about a package came from. A host may set only
+ * `classification` on a diagnostic it returns. Graph discovery fills in the
+ * other fields, and always sets `importerChain` and `selection`.
+ */
+export interface PackageProvenance {
+  readonly classification: PackageFindingClassification;
+  /** Request sites from the module or Script root to the finding. */
+  readonly importerChain?: readonly ModuleRequestSite[];
+  /** The package that contains the referrer. */
+  readonly importerPackage?: ModulePackageObservation;
+  /** The package that the request selected or the finding is located in. */
+  readonly package?: ModulePackageObservation;
+  /** Empty when no package map took part. */
+  readonly selection?: readonly ModuleSelectionStep[];
+}
+
 /** A source-located error independent of a bootstrap parser or host. */
 export interface Diagnostic {
   readonly code: DiagnosticCode;
@@ -51,6 +119,8 @@ export interface Diagnostic {
   readonly range: SourceRange;
   readonly message: string;
   readonly notes?: readonly string[];
+  /** Present when the finding concerns a package or a classified lookup. */
+  readonly packageProvenance?: PackageProvenance;
 }
 
 /** Input accepted by a source frontend implementation. */

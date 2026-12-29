@@ -38,6 +38,20 @@ has a referrer, source location, decoded specifier, canonical target, and
 edge includes importer-chain notes; a static-only graph retains its existing
 diagnostics.
 
+Discovery awaits `ModuleResolver.resolve()` for one request at a time, in
+source order. Resolvers and loaders can return a `ModuleFileObservation`
+beside their result, on failure as well as on success. Both entry points
+return a `ModuleResolutionTrace` that records the roots, requests, visits,
+manifests, and failures even when there is no graph. Request indices in the
+trace count failed requests too, so they can differ from `ModuleGraph.requests`.
+`printModuleResolutionTrace()` prints the trace as JSON with sorted keys.
+
+A diagnostic gets `packageProvenance` when either end of its request is in a
+known package or when the host classified the failure. A host sets only
+`classification`; discovery and linking fill in the package, map selection, and
+importer chain. Contradictory observations of the same module, package, or
+manifest fail the build.
+
 Discovery edges do not enter a module's static dependencies. Their targets
 join the linked graph after the entry's static closure and are instantiated
 without adding startup evaluation. The compiler lowers each literal site to

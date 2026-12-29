@@ -523,8 +523,8 @@ assessments:
         "83cc3b596464d2dfb69a1c3358e99b8c782bdc4401a58d9fb0\
         8b444c9de8d8df"
       tests/property/m5-import-attributes.property.test.ts:
-        "ce470c1a509772112b38a0ec5334da7f0c8a6af156c986b853\
-        ebbb6870819436"
+        "be5d9fd6862d3b7069a148150c510668e0dcd107230c66802b\
+        a85caa78e8fd46"
     reason: >-
       The subject is that every import site of one JSON module receives the
       same object, and the import sites include a dynamic import() call. Its
@@ -3321,8 +3321,8 @@ assessments:
         "fa1e7018641f8550f5a381b6a36c23a0\
         4176f0ebc0c93ff3478b820ee8ec5111"
       tests/module-goal-validation-source.test.ts:
-        "76007a5da7cb3b653052c8a3fce4501c\
-        ee8cf3308606a58e3960bb151f3a704b"
+        "0a2b77c4f999e2b402717228e20dfebb\
+        fb3891d74bf676364e1f1ccbdb75a9f9"
     reason: >-
       The same var/function collision is accepted as sloppy and strict Script
       and rejected by Module parsing, both directly and through a static
@@ -3346,8 +3346,8 @@ assessments:
         "fa1e7018641f8550f5a381b6a36c23a0\
         4176f0ebc0c93ff3478b820ee8ec5111"
       tests/module-goal-validation-source.test.ts:
-        "76007a5da7cb3b653052c8a3fce4501c\
-        ee8cf3308606a58e3960bb151f3a704b"
+        "0a2b77c4f999e2b402717228e20dfebb\
+        fb3891d74bf676364e1f1ccbdb75a9f9"
     reason: >-
       The same indirect re-export requests x from two distinct star-export
       sources. All modules parse; Oseo linking rejects the ambiguous resolution
@@ -3370,8 +3370,8 @@ assessments:
         "fa1e7018641f8550f5a381b6a36c23a0\
         4176f0ebc0c93ff3478b820ee8ec5111"
       tests/module-goal-validation-source.test.ts:
-        "76007a5da7cb3b653052c8a3fce4501c\
-        ee8cf3308606a58e3960bb151f3a704b"
+        "0a2b77c4f999e2b402717228e20dfebb\
+        fb3891d74bf676364e1f1ccbdb75a9f9"
     reason: >-
       The same two-module indirect re-export cycle has no concrete x binding.
       All modules parse; Oseo linking rejects that unresolved resolution under
@@ -3394,8 +3394,8 @@ assessments:
         "fa1e7018641f8550f5a381b6a36c23a0\
         4176f0ebc0c93ff3478b820ee8ec5111"
       tests/module-goal-validation-source.test.ts:
-        "76007a5da7cb3b653052c8a3fce4501c\
-        ee8cf3308606a58e3960bb151f3a704b"
+        "0a2b77c4f999e2b402717228e20dfebb\
+        fb3891d74bf676364e1f1ccbdb75a9f9"
       tests/module-goal-validation-native.test.ts:
         "0b89dbc2bd8802bc46a0b51469a33fc2\
         7d629295d7e0bd303d7d3ac25da86af6"

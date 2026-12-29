@@ -21,23 +21,30 @@ import test from "node:test";
 
 import {
   buildModuleGraph,
+  buildScriptRequests,
   compilePrivateFfiEntry,
   compileModuleGraph,
   createFfiModuleLoader,
   printHir,
   printMir,
+  printModuleResolutionTrace,
   privateStringModuleId,
   linkModuleGraph,
 } from "../src/index.ts";
 import type {
   Diagnostic,
+  ModuleFileObservation,
   ModuleGraph,
+  ModuleLoadResult,
+  ModuleResolutionResult,
+  ModuleResolutionTrace,
   PrivateIntrinsicRegistration,
   RegisteredPrivateIntrinsicModule,
   SourceRange,
   SyntaxExpression,
   SyntaxModule,
   SyntaxModuleSpecifier,
+  SyntaxProgram,
 } from "../src/index.ts";
 
 function includePropertiesWhen<const Properties extends object>(
@@ -148,7 +155,7 @@ test("private calls resolve aliases and respect shadowing", async () => {
       },
       loader,
       {
-        resolve: (_, specifier) => ({
+        resolve: async (_, specifier) => ({
           canonicalId: specifier.value,
           diagnostics: [],
         }),
@@ -269,7 +276,12 @@ test("ordinary sources cannot occupy the private string ID", async () => {
             source: { sourceId: id, source: "", sourceHash: id },
           }),
       },
-      { resolve: (_, site) => ({ canonicalId: site.value, diagnostics: [] }) },
+      {
+        resolve: async (_, site) => ({
+          canonicalId: site.value,
+          diagnostics: [],
+        }),
+      },
       sourceId,
     );
   for (const result of await Promise.all([compile(false), compile(true)])) {
@@ -357,7 +369,7 @@ test("deduplicates module instances across cycles and aliases", async () => {
       },
     },
     {
-      resolve(importerId, specifier) {
+      async resolve(importerId, specifier) {
         return {
           canonicalId: new URL(specifier.value, importerId).href,
           diagnostics: [],
@@ -444,7 +456,7 @@ test("keeps dependency order and canonical parser identity", async () => {
       },
     },
     {
-      resolve(importerId, sourceSpecifier) {
+      async resolve(importerId, sourceSpecifier) {
         return {
           canonicalId: new URL(sourceSpecifier.value, importerId).href,
           diagnostics: [],
@@ -475,7 +487,7 @@ test("keeps module loader failures as owned graph diagnostics", async () => {
     {
       load: () => Promise.resolve({ diagnostics: [diagnostic] }),
     },
-    { resolve: () => ({ diagnostics: [] }) },
+    { resolve: async () => ({ diagnostics: [] }) },
     "file:///missing.js",
   );
   assert.equal(result.graph, undefined);
@@ -1427,4 +1439,805 @@ test("suspends await in top-level binding-pattern keys", () => {
   assert.deepEqual(result.diagnostics, []);
   assert.ok(result.mir != null);
   assert.ok(result.mir.functions.some((value) => value.asyncFunction));
+});
+
+/** One request in a trace fixture. Its index fixes where it is located. */
+interface TraceRequest {
+  readonly attribute?: string;
+  readonly kind?: "export" | "import-call";
+  /** Import this name, so that linking checks it. */
+  readonly name?: string;
+  readonly value: string;
+}
+
+interface TraceFixture {
+  /** Milliseconds that resolving a specifier takes, by specifier. */
+  readonly delays?: Readonly<Record<string, number>>;
+  /** Load results that replace the fixture's own source. */
+  readonly loads?: Readonly<Record<string, ModuleLoadResult>>;
+  readonly modules: Readonly<Record<string, readonly TraceRequest[]>>;
+  /** Modules that the frontend rejects. */
+  readonly rejected?: readonly string[];
+  /** Results that replace plain URL resolution, by specifier. */
+  readonly resolutions?: Readonly<Record<string, ModuleResolutionResult>>;
+}
+
+function traceSpecifier(
+  request: TraceRequest,
+  index: number,
+): SyntaxModuleSpecifier {
+  const start = index * 100;
+  const byteRange = { end: start + request.value.length, start };
+  const location = {
+    end: { column: request.value.length + 1, line: index + 1 },
+    start: { column: 1, line: index + 1 },
+  };
+  return {
+    byteRange,
+    range: location,
+    value: request.value,
+    ...includePropertiesWhen(() =>
+      request.attribute == null
+        ? undefined
+        : {
+            attributes: [
+              {
+                byteRange,
+                key: "type",
+                range: location,
+                value: request.attribute,
+              },
+            ],
+          },
+    ),
+  };
+}
+
+function traceImportCalls(requests: readonly TraceRequest[]) {
+  return requests.flatMap((request, index) => {
+    if (request.kind !== "import-call") return [];
+    const specifier = traceSpecifier(request, index);
+    return [
+      { kind: "import-call" as const, range: specifier.range, specifier },
+    ];
+  });
+}
+
+function traceModule(
+  sourceId: string,
+  requests: readonly TraceRequest[],
+): SyntaxModule {
+  const located = requests.map((request, index) => ({
+    request,
+    specifier: traceSpecifier(request, index),
+  }));
+  return {
+    ...testModule(sourceId, ""),
+    exports: located
+      .filter(({ request }) => request.kind === "export")
+      .map(({ specifier }) => ({
+        kind: "star",
+        range: specifier.range,
+        specifier,
+      })),
+    importCalls: traceImportCalls(requests),
+    imports: located
+      .filter(({ request }) => request.kind == null)
+      .map(({ request, specifier }) => ({
+        byteRange: specifier.byteRange,
+        importedName: request.name,
+        localName: request.name,
+        range: specifier.range,
+        specifier,
+      })),
+  };
+}
+
+function hostDiagnostic(
+  sourceId: string,
+  specifier: SyntaxModuleSpecifier | undefined,
+  message: string,
+): Diagnostic {
+  return {
+    byteRange: specifier?.byteRange ?? { end: 0, start: 0 },
+    code: "OSEO3001",
+    message,
+    range: specifier?.range ?? moduleRange,
+    sourceId,
+  };
+}
+
+function traceHost(fixture: TraceFixture) {
+  let pending = 0;
+  const resolved: string[] = [];
+  return {
+    frontend: {
+      parseModule({ sourceId }: { readonly sourceId: string }) {
+        const rejected = fixture.rejected?.includes(sourceId) === true;
+        return {
+          diagnostics: rejected
+            ? [{ ...diagnostic, message: "Rejected source.", sourceId }]
+            : [],
+          parsed: !rejected,
+          sourceId,
+          ...includePropertiesWhen(() =>
+            rejected
+              ? undefined
+              : {
+                  module: traceModule(
+                    sourceId,
+                    fixture.modules[sourceId] ?? [],
+                  ),
+                },
+          ),
+        };
+      },
+    },
+    loader: {
+      async load(canonicalId: string): Promise<ModuleLoadResult> {
+        return (
+          fixture.loads?.[canonicalId] ?? {
+            diagnostics: [],
+            source: {
+              source: "",
+              sourceHash: `hash:${canonicalId}`,
+              sourceId: canonicalId,
+            },
+          }
+        );
+      },
+    },
+    resolved,
+    resolver: {
+      activeConditions: ["oseo", "import", "custom", "import"],
+      async resolve(
+        importerId: string,
+        specifier: SyntaxModuleSpecifier,
+      ): Promise<ModuleResolutionResult> {
+        pending += 1;
+        assert.equal(pending, 1, "requests must resolve one at a time");
+        const delay = fixture.delays?.[specifier.value] ?? 0;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        pending -= 1;
+        resolved.push(`${importerId} ${specifier.value}`);
+        return (
+          fixture.resolutions?.[specifier.value] ?? {
+            canonicalId: new URL(specifier.value, importerId).href,
+            diagnostics: [],
+          }
+        );
+      },
+    },
+  };
+}
+
+const traceEntry = "file:///app/main.js";
+
+function buildTrace(fixture: TraceFixture) {
+  const { frontend, loader, resolver } = traceHost(fixture);
+  return buildModuleGraph(frontend, loader, resolver, traceEntry);
+}
+
+function requestRows(trace: ModuleResolutionTrace) {
+  return trace.requests.map((request) => [
+    request.referrer.id.slice("file:///app/".length),
+    request.specifier,
+    request.edgeKind,
+    request.outcome,
+    request.visit,
+  ]);
+}
+
+const widgetRoot = "file:///store/widget@1/node_modules/widget";
+const widgetObservation = {
+  format: "esm",
+  manifests: [
+    {
+      canonicalUrl: `${widgetRoot}/package.json`,
+      digest: "sha256:01",
+      name: "widget",
+      observedUrl: "file:///app/node_modules/widget/package.json",
+      outcome: "read",
+      version: "1.0.0",
+    },
+    {
+      canonicalUrl: `${widgetRoot}/esm/package.json`,
+      digest: "sha256:02",
+      observedUrl: "file:///app/node_modules/widget/esm/package.json",
+      outcome: "read",
+    },
+  ],
+  package: {
+    manifestUrl: `${widgetRoot}/package.json`,
+    name: "widget",
+    requestedName: "alias",
+    rootUrl: widgetRoot,
+    version: "1.0.0",
+  },
+  scopeManifestUrl: `${widgetRoot}/esm/package.json`,
+  selectedUrl: "file:///app/node_modules/widget/esm/index.js",
+  selection: [
+    {
+      key: ".",
+      manifestUrl: `${widgetRoot}/package.json`,
+      map: "exports",
+      path: ["import", 0],
+    },
+  ],
+} as const satisfies ModuleFileObservation;
+const widgetId = `${widgetRoot}/esm/index.js`;
+
+test("awaits resolution in order and traces every request", async () => {
+  const fixture: TraceFixture = {
+    loads: {
+      [widgetId]: {
+        diagnostics: [],
+        observation: { format: "esm", sourceDigest: "sha256:03" },
+        source: { source: "", sourceHash: "widget", sourceId: widgetId },
+      },
+    },
+    modules: {
+      "file:///app/a.js": [{ value: "./main.js" }],
+      "file:///app/lazy.js": [{ value: "./b.js" }],
+      [traceEntry]: [
+        { value: "./a.js" },
+        { value: "././a.js" },
+        { kind: "import-call", value: "./lazy.js" },
+        { kind: "export", value: "./b.js" },
+        { value: "./a.js" },
+        { value: "alias" },
+      ],
+    },
+    resolutions: {
+      alias: {
+        canonicalId: widgetId,
+        diagnostics: [],
+        observation: widgetObservation,
+      },
+    },
+  };
+  const slowFirst = { "./a.js": 12, "././a.js": 8, "./lazy.js": 4 };
+  const { frontend, loader, resolved, resolver } = traceHost({
+    ...fixture,
+    delays: slowFirst,
+  });
+  const result = await buildModuleGraph(
+    frontend,
+    loader,
+    resolver,
+    traceEntry,
+    {
+      root: {
+        observation: { selectedUrl: "file:///link/main.js" },
+        writtenPath: "../link/main.js",
+      },
+    },
+  );
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(resolved, [
+    "file:///app/main.js ./a.js",
+    "file:///app/main.js ././a.js",
+    "file:///app/main.js ./lazy.js",
+    "file:///app/main.js ./b.js",
+    "file:///app/main.js ./a.js",
+    "file:///app/main.js alias",
+    "file:///app/a.js ./main.js",
+    "file:///app/lazy.js ./b.js",
+  ]);
+  const { trace } = result;
+  assert.equal(trace.kind, "module-resolution-trace");
+  assert.equal(trace.version, 1);
+  assert.deepEqual(trace.conditions, {
+    active: ["custom", "import", "oseo"],
+    unconditional: "default",
+  });
+  assert.deepEqual(trace.roots, [
+    {
+      canonicalId: traceEntry,
+      kind: "module",
+      selectedUrl: "file:///link/main.js",
+      writtenPath: "../link/main.js",
+    },
+  ]);
+  assert.deepEqual(requestRows(trace), [
+    ["main.js", "./a.js", "evaluation", "resolved", 1],
+    ["main.js", "././a.js", "evaluation", "resolved", 1],
+    ["main.js", "./lazy.js", "discovery", "resolved", 4],
+    ["main.js", "./b.js", "evaluation", "resolved", 2],
+    ["main.js", "./a.js", "evaluation", "resolved", 1],
+    ["main.js", "alias", "evaluation", "resolved", 3],
+    ["a.js", "./main.js", "evaluation", "resolved", 0],
+    ["lazy.js", "./b.js", "evaluation", "resolved", 2],
+  ]);
+  // Graph request indices agree with the trace while nothing has failed.
+  assert.deepEqual(
+    result.graph?.requests?.map((request) => request.specifier.value),
+    trace.requests.map((request) => request.specifier),
+  );
+  assert.deepEqual(
+    trace.visits.map((visit) => [visit.canonicalId, visit.outcome]),
+    [
+      [traceEntry, "parsed"],
+      ["file:///app/a.js", "parsed"],
+      ["file:///app/b.js", "parsed"],
+      [widgetId, "parsed"],
+      ["file:///app/lazy.js", "parsed"],
+    ],
+  );
+  // The nested scope stays apart from the package's root manifest.
+  assert.deepEqual(trace.visits[3], {
+    canonicalId: widgetId,
+    format: "esm",
+    index: 3,
+    kind: "file",
+    outcome: "parsed",
+    package: 0,
+    scope: { manifest: 1, url: `${widgetRoot}/esm/package.json` },
+    sourceDigest: "sha256:03",
+    sourceHash: "widget",
+  });
+  assert.deepEqual(trace.packages, [
+    {
+      index: 0,
+      manifest: { manifest: 0, url: `${widgetRoot}/package.json` },
+      name: "widget",
+      rootUrl: widgetRoot,
+      version: "1.0.0",
+    },
+  ]);
+  assert.deepEqual(
+    trace.manifests,
+    widgetObservation.manifests.map((manifest, index) => ({
+      ...manifest,
+      index,
+    })),
+  );
+  const { requestedPackage, selectedUrl, selection } = trace.requests[5]!;
+  assert.deepEqual(
+    { requestedPackage, selectedUrl, selection },
+    {
+      requestedPackage: "alias",
+      selectedUrl: widgetObservation.selectedUrl,
+      selection: widgetObservation.selection,
+    },
+  );
+  assert.deepEqual(trace.failures, []);
+
+  // Neither timing nor a host's property order reaches the printed trace.
+  const reordered = await buildTrace({
+    ...fixture,
+    resolutions: {
+      alias: {
+        canonicalId: widgetId,
+        diagnostics: [],
+        // SAFETY: Reversing the entries keeps every field and value.
+        observation: Object.fromEntries(
+          Object.entries(widgetObservation).toReversed(),
+        ) as ModuleFileObservation,
+      },
+    },
+  });
+  const immediate = await buildTrace(fixture);
+  const text = printModuleResolutionTrace(immediate.trace);
+  assert.equal(printModuleResolutionTrace(reordered.trace), text);
+  assert.deepEqual(JSON.parse(text), immediate.trace);
+  assert.deepEqual(immediate.trace.requests, trace.requests);
+});
+
+test("keeps earlier observations when discovery fails", async () => {
+  const missing = traceSpecifier({ value: "./target.js" }, 1);
+  const target = "file:///app/target.js";
+  const manifest = {
+    observedUrl: "file:///app/node_modules/other/package.json",
+    outcome: "missing",
+  } as const;
+  const modules = {
+    [traceEntry]: [{ value: "alias" }, { value: "./target.js" }],
+  };
+  const stages: readonly {
+    readonly fixture: Partial<TraceFixture>;
+    readonly message: string;
+    readonly outcome: string;
+    readonly sourceId: string;
+    readonly stage: string;
+    readonly visit?: string;
+  }[] = [
+    {
+      fixture: {
+        modules: {
+          [traceEntry]: [
+            { value: "alias" },
+            { attribute: "css", value: "./target.js" },
+          ],
+        },
+      },
+      message: "Unsupported static import attribute.",
+      outcome: "invalid-attributes",
+      sourceId: traceEntry,
+      stage: "attributes",
+    },
+    {
+      fixture: {
+        resolutions: {
+          "./target.js": {
+            diagnostics: [
+              hostDiagnostic(traceEntry, missing, "Cannot resolve."),
+            ],
+            observation: { manifests: [manifest] },
+          },
+        },
+      },
+      message: "Cannot resolve.",
+      outcome: "unresolved",
+      sourceId: traceEntry,
+      stage: "resolution",
+    },
+    {
+      fixture: {
+        loads: {
+          [target]: {
+            diagnostics: [hostDiagnostic(traceEntry, missing, "Cannot read.")],
+          },
+        },
+      },
+      message: "Cannot read.",
+      outcome: "resolved",
+      sourceId: traceEntry,
+      stage: "loading",
+      visit: "load-failed",
+    },
+    {
+      fixture: { rejected: [target] },
+      message: "Rejected source.",
+      outcome: "resolved",
+      sourceId: target,
+      stage: "parsing",
+      visit: "parse-failed",
+    },
+  ];
+  for (const { fixture, stage, ...expected } of stages) {
+    // eslint-disable-next-line no-await-in-loop -- Each stage is independent.
+    const result = await buildTrace({
+      modules,
+      ...fixture,
+      resolutions: {
+        alias: {
+          canonicalId: widgetId,
+          diagnostics: [],
+          observation: widgetObservation,
+        },
+        ...fixture.resolutions,
+      },
+    });
+    assert.equal(result.graph, undefined, stage);
+    assert.equal(result.diagnostics.length, 1, stage);
+    const failure = result.diagnostics[0]!;
+    assert.equal(failure.message, expected.message, stage);
+    assert.equal(failure.sourceId, expected.sourceId, stage);
+    if (expected.sourceId === traceEntry) {
+      assert.deepEqual(failure.byteRange, missing.byteRange, stage);
+      assert.deepEqual(failure.range, missing.range, stage);
+    }
+    // Neither end of the edge is in a package and the host said no more.
+    assert.equal(failure.packageProvenance, undefined, stage);
+    const { trace } = result;
+    assert.deepEqual(trace.packages[0]?.rootUrl, widgetRoot, stage);
+    assert.equal(trace.requests[0]?.outcome, "resolved", stage);
+    assert.equal(trace.requests[1]?.outcome, expected.outcome, stage);
+    const visit = trace.visits.find((value) => value.canonicalId === target);
+    assert.equal(visit?.outcome, expected.visit, stage);
+    assert.deepEqual(
+      trace.failures,
+      [
+        {
+          diagnostic: failure,
+          request: 1,
+          ...includePropertiesWhen(() =>
+            visit == null ? undefined : { visit: visit.index },
+          ),
+        },
+      ],
+      stage,
+    );
+    assert.equal(trace.failures[0]?.diagnostic, failure, stage);
+    if (stage === "resolution") {
+      assert.deepEqual(trace.requests[1]?.manifests, [2]);
+      assert.deepEqual(trace.manifests[2], { ...manifest, index: 2 });
+    }
+  }
+});
+
+test("reports a failed package module once with its first path", async () => {
+  const result = await buildTrace({
+    modules: {
+      "file:///app/a.js": [{ value: "alias" }],
+      [traceEntry]: [
+        { value: "./a.js" },
+        { value: "alias" },
+        { kind: "import-call", value: "alias" },
+      ],
+    },
+    rejected: [widgetId],
+    resolutions: {
+      alias: {
+        canonicalId: widgetId,
+        diagnostics: [],
+        observation: widgetObservation,
+      },
+    },
+  });
+  assert.equal(result.graph, undefined);
+  assert.equal(result.diagnostics.length, 1);
+  const { message, packageProvenance, sourceId } = result.diagnostics[0]!;
+  assert.deepEqual([message, sourceId], ["Rejected source.", widgetId]);
+  assert.deepEqual(packageProvenance, {
+    classification: { category: "language", reason: "parse" },
+    importerChain: [
+      {
+        byteRange: { end: 6, start: 0 },
+        edgeKind: "evaluation",
+        range: { end: { column: 7, line: 1 }, start: { column: 1, line: 1 } },
+        referrer: { id: traceEntry, kind: "module" },
+        specifier: "./a.js",
+      },
+      {
+        byteRange: { end: 5, start: 0 },
+        edgeKind: "evaluation",
+        range: { end: { column: 6, line: 1 }, start: { column: 1, line: 1 } },
+        referrer: { id: "file:///app/a.js", kind: "module" },
+        specifier: "alias",
+      },
+    ],
+    package: widgetObservation.package,
+    selection: widgetObservation.selection,
+  });
+  // Every request that reached the module points at its one failed visit.
+  const visit = result.trace.visits.find(
+    (value) => value.canonicalId === widgetId,
+  );
+  assert.equal(visit?.outcome, "parse-failed");
+  assert.deepEqual(
+    result.trace.requests
+      .filter((request) => request.specifier === "alias")
+      .map((request) => request.visit),
+    [visit.index, visit.index, visit.index],
+  );
+  assert.equal(result.trace.failures.length, 1);
+});
+
+test("completes a host classification with the graph's facts", async () => {
+  const classification = {
+    category: "convention",
+    reason: "require-only",
+  } as const;
+  const blocked = {
+    ...hostDiagnostic(
+      widgetId,
+      traceSpecifier({ value: "peer" }, 0),
+      "Blocked.",
+    ),
+    packageProvenance: { classification },
+  };
+  const result = await buildTrace({
+    modules: {
+      [traceEntry]: [{ value: "alias" }],
+      [widgetId]: [{ value: "peer" }],
+    },
+    resolutions: {
+      alias: {
+        canonicalId: widgetId,
+        diagnostics: [],
+        observation: widgetObservation,
+      },
+      peer: {
+        diagnostics: [blocked],
+        observation: { package: { requestedName: "peer" } },
+      },
+    },
+  });
+  const provenance = result.diagnostics[0]?.packageProvenance;
+  assert.deepEqual(provenance?.classification, classification);
+  assert.deepEqual(provenance?.package, { requestedName: "peer" });
+  assert.deepEqual(provenance?.importerPackage, widgetObservation.package);
+  assert.deepEqual(provenance?.selection, []);
+  assert.deepEqual(
+    provenance?.importerChain?.map((site) => site.specifier),
+    ["alias", "peer"],
+  );
+  // A package that was never found has a name but no instance.
+  assert.equal(result.trace.requests[1]?.requestedPackage, "peer");
+  assert.equal(result.trace.requests[1]?.package, undefined);
+
+  const local = await buildTrace({
+    loads: { [traceEntry]: { diagnostics: [blocked] } },
+    modules: {},
+  });
+  assert.deepEqual(local.diagnostics[0]?.packageProvenance, {
+    classification,
+    importerChain: [],
+    selection: [],
+  });
+});
+
+test("keeps a Script apart from a module with its identity", async () => {
+  const program: SyntaxProgram = {
+    body: [],
+    importCalls: traceImportCalls([
+      { kind: "import-call", value: "./main.js" },
+      { kind: "import-call", value: "./gone.js" },
+    ]),
+    kind: "program",
+    range: moduleRange,
+    sourceId: "main.js",
+  };
+  const root = {
+    observation: { ...widgetObservation, sourceDigest: "sha256:04" },
+    writtenPath: "main.js",
+  };
+  const { frontend, loader, resolver } = traceHost({
+    loads: { "file:///app/gone.js": { diagnostics: [diagnostic] } },
+    modules: { [traceEntry]: [{ value: "./gone.js" }] },
+  });
+  const result = await buildScriptRequests(frontend, loader, resolver, [
+    { canonicalId: traceEntry, program, root },
+  ]);
+  assert.equal(result.closure, undefined);
+  const { trace } = result;
+  assert.equal(trace.roots.length, 1);
+  assert.equal(trace.roots[0]?.kind, "script");
+  assert.equal(trace.roots[0]?.package, 0);
+  assert.equal(trace.roots[0]?.sourceDigest, "sha256:04");
+  assert.deepEqual(
+    trace.requests.map((request) => [
+      request.referrer.kind,
+      request.specifier,
+      request.visit,
+    ]),
+    [
+      ["script", "./main.js", 0],
+      ["script", "./gone.js", 1],
+      ["module", "./gone.js", 1],
+    ],
+  );
+  // The Script's package says nothing about the module's.
+  assert.equal(trace.visits[0]?.package, undefined);
+  assert.equal(trace.visits[0]?.sourceDigest, undefined);
+  // The module reached the target first, and its chain starts at the Script.
+  assert.equal(trace.failures[0]?.request, 2);
+  assert.equal(result.diagnostics[0]?.packageProvenance, undefined);
+
+  const direct = traceHost({
+    loads: { [traceEntry]: { diagnostics: [diagnostic] } },
+    modules: {},
+  });
+  const failed = await buildScriptRequests(
+    direct.frontend,
+    direct.loader,
+    direct.resolver,
+    [{ canonicalId: traceEntry, program, root }],
+  );
+  const provenance = failed.diagnostics[0]?.packageProvenance;
+  assert.deepEqual(provenance?.importerPackage, widgetObservation.package);
+  assert.deepEqual(
+    provenance?.importerChain?.map((site) => [
+      site.referrer.kind,
+      site.edgeKind,
+      site.specifier,
+    ]),
+    [["script", "discovery", "./main.js"]],
+  );
+});
+
+test("keeps discovery evidence for a later link failure", async () => {
+  const result = await buildTrace({
+    modules: {
+      "file:///app/a.js": [{ name: "absent", value: "alias" }],
+      [traceEntry]: [{ value: "./a.js" }],
+    },
+    resolutions: {
+      alias: {
+        canonicalId: widgetId,
+        diagnostics: [],
+        observation: widgetObservation,
+      },
+    },
+  });
+  assert.ok(result.graph);
+  assert.equal(result.trace.packages.length, 1);
+  const linked = linkModuleGraph(result.graph);
+  assert.equal(linked.graph, undefined);
+  assert.equal(linked.diagnostics.length, 1);
+  const { message, notes, packageProvenance } = linked.diagnostics[0]!;
+  assert.equal(message, "Module has no export 'absent'.");
+  assert.equal(notes, undefined);
+  assert.deepEqual(packageProvenance?.classification, {
+    category: "language",
+    reason: "link",
+  });
+  assert.deepEqual(packageProvenance?.package, widgetObservation.package);
+  assert.equal(packageProvenance?.importerPackage, undefined);
+  assert.deepEqual(packageProvenance?.selection, widgetObservation.selection);
+  assert.deepEqual(
+    packageProvenance?.importerChain?.map((site) => site.specifier),
+    ["./a.js", "alias"],
+  );
+});
+
+test("rejects contradictory observations in either order", async () => {
+  const plain = { canonicalId: widgetId, diagnostics: [] };
+  const conflicts: readonly (readonly [string, ModuleFileObservation])[] = [
+    ["format", { format: "commonjs" }],
+    ["scopeManifestUrl", { scopeManifestUrl: "file:///other/package.json" }],
+    ["package rootUrl", { package: { rootUrl: "file:///other" } }],
+    ["package version", { package: { rootUrl: widgetRoot, version: "2.0.0" } }],
+    [
+      "manifest digest",
+      {
+        manifests: [{ ...widgetObservation.manifests[0], digest: "sha256:ff" }],
+      },
+    ],
+  ];
+  const modules = { [traceEntry]: [{ value: "first" }, { value: "second" }] };
+  for (const [field, observation] of conflicts) {
+    for (const pair of [
+      [widgetObservation, observation],
+      [observation, widgetObservation],
+    ] as const) {
+      // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+      const result = await buildTrace({
+        modules,
+        resolutions: {
+          first: { ...plain, observation: pair[0] },
+          second: { ...plain, observation: pair[1] },
+        },
+      });
+      assert.equal(result.graph, undefined, field);
+      assert.equal(result.diagnostics.length, 1, field);
+      const [failure] = result.diagnostics;
+      assert.equal(
+        failure?.message,
+        `The host reported a contradictory ${field} in one build.`,
+      );
+      assert.deepEqual(failure?.byteRange, { end: 106, start: 100 }, field);
+      assert.equal(
+        failure?.packageProvenance?.classification.reason,
+        "contradictory-observation",
+      );
+      assert.deepEqual(
+        result.trace.requests.map((request) => request.outcome),
+        ["resolved", "refused"],
+        field,
+      );
+    }
+  }
+
+  // The loader contradicts the resolver about the same module.
+  const loaded = await buildTrace({
+    loads: {
+      [widgetId]: {
+        diagnostics: [],
+        observation: { format: "json" },
+        source: { source: "", sourceHash: "widget", sourceId: widgetId },
+      },
+    },
+    modules,
+    resolutions: {
+      first: { ...plain, observation: widgetObservation },
+      second: { ...plain, observation: widgetObservation },
+    },
+  });
+  assert.equal(loaded.graph, undefined);
+  assert.equal(loaded.diagnostics.length, 1);
+  assert.equal(loaded.trace.visits.at(-1)?.outcome, "load-failed");
+
+  // A lookup may name the package of a file first reached by its path.
+  const assigned = await buildTrace({
+    modules,
+    resolutions: {
+      first: plain,
+      second: { ...plain, observation: widgetObservation },
+    },
+  });
+  assert.deepEqual(assigned.diagnostics, []);
+  assert.equal(assigned.trace.visits.at(-1)?.package, 0);
 });

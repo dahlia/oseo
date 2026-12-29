@@ -206,7 +206,7 @@ async function discover(program: GeneratedProgram) {
       },
     },
     {
-      resolve(importerId, specifier) {
+      async resolve(importerId, specifier) {
         const resolved = new URL(specifier.value, importerId).href;
         if (resolved.endsWith("/missing.js")) {
           return {
