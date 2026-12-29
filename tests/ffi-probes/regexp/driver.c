@@ -156,6 +156,14 @@ static void limits(bool slow_control) {
     compare(source, "", true, false);
     free(source);
 
+    /* C inserts the fork after the first alternative. The final repeat
+     * instruction fits, so normalizing the next class costs attempts. */
+    const char suffix[] = "a{1,2}[a-c]|b";
+    source = repeat("a", 1048570 + sizeof suffix - 1);
+    memcpy(source + 1048570, suffix, sizeof suffix);
+    compare(source, "", true, false);
+    free(source);
+
     /* C moves all earlier labels for each fork. Run the quadratic
      * control separately. Always check the native diagnostic here. */
     source = repeat("(?:|a)", 349525);

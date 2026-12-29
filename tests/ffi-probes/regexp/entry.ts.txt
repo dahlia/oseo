@@ -275,10 +275,11 @@ export function compile(source: string, control: boolean) {
     var k = 0;
     while (k < count) {
       if (pc >= 1048576) {
-        // The first arm can fit one more atom before C inserts its fork.
-        // No program this long can be published. Account for that atom
-        // and any work before the following emit fails.
-        if (pc === 1048576 && fork >= 0 && jump < 0 && op === 2 && !repeat) {
+        // The first arm has one more slot before C inserts its fork.
+        // That slot can hold an atom or the last repeat instruction
+        // before the next atom fails. Such a program cannot publish.
+        if (pc === 1048576 && fork >= 0 && jump < 0 &&
+            op === 2 && k + 1 === count) {
           pc++;
           break;
         }
