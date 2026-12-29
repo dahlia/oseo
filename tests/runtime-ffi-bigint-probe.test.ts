@@ -20,8 +20,10 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { parse } from "@babel/parser";
 
 import {
+  type NativeExecutionOptions,
   prepareNativeRuntime,
   runNativeUnits,
 } from "../packages/cli/src/index.ts";
@@ -35,9 +37,12 @@ import {
   entrySymbol,
   fixture,
   host,
+  observeBigIntArchive,
   withBigIntWorkspace,
 } from "./ffi-probes/bigint/workspace.ts";
 import { elfSymbols } from "./helpers/elf-symbols.ts";
+import { isObject } from "../tools/value-kinds.ts";
+import { runNativeCli } from "./native-cli.ts";
 import {
   hostCcLane,
   nativeBuildConfiguration,
@@ -46,6 +51,57 @@ import {
 
 const target = targetForExecutionHost(host.executionHost!);
 const skip = target == null ? "requires a supported native host" : false;
+
+// In this fixture each input can appear only in its parameter declaration
+// and its view constructor. Generic C operators can otherwise dispatch to
+// BigInt arithmetic without naming the BigInt helper in the emitted unit.
+function assertViewOperands(source: string): void {
+  const { tokens } = parse(source, {
+    sourceType: "module",
+    plugins: ["typescript"],
+    tokens: true,
+  });
+  const lexemes =
+    tokens?.flatMap(({ type, value, start, end }) => {
+      if (!isObject(type)) return [];
+      return [type.label === "name" ? String(value) : source.slice(start, end)];
+    }) ?? [];
+  for (const operand of ["left", "right"]) {
+    const occurrences = lexemes.flatMap((lexeme, index) =>
+      lexeme === operand ? [index] : [],
+    );
+    assert.equal(
+      occurrences.length,
+      2,
+      `The ${operand} operand must be used only to open a view.`,
+    );
+    const [parameter, use] = occurrences;
+    assert.deepEqual(lexemes.slice(parameter!, parameter! + 3), [
+      operand,
+      ":",
+      "bigint",
+    ]);
+    assert.deepEqual(lexemes.slice(use! - 2, use! + 2), [
+      "openBigIntView",
+      "(",
+      operand,
+      ")",
+    ]);
+  }
+}
+
+test("the oracle refuses direct BigInt operand operations", async () => {
+  const entry = await readFile(fixture("arithmetic.ts"), "utf8");
+  assertViewOperands(entry);
+  for (const operator of ["+", "*"]) {
+    const delegated = entry.replace(
+      "if (multiply) {",
+      `if (multiply) { return left ${operator} right;`,
+    );
+    assert.notEqual(delegated, entry);
+    assert.throws(() => assertViewOperands(delegated), /only to open a view/u);
+  }
+});
 
 test(
   "the private arithmetic matches native and host BigInt",
@@ -86,9 +142,11 @@ test(
       arithmeticRow(true, full, 0n),
       arithmeticRow(true, full, 2n),
     );
-    await withBigIntWorkspace(entry, "arithmetic", async ({ runtime }) => {
+    await withBigIntWorkspace(entry, "arithmetic", async (workspace) => {
+      const { directory, input, runtime } = workspace;
+      const archive = observeBigIntArchive(directory);
       const prepared = await prepareNativeRuntime(
-        host,
+        archive.host,
         nativeToolchain,
         target!,
         runtime,
@@ -102,25 +160,76 @@ test(
       );
       assert.match(generated.contents, /\boseo_private_bigint_publish\(/u);
       assert.match(generated.contents, /\boseo_private_lease_write\(/u);
-      const result = await runNativeUnits(
-        {
-          sources: [{ source: driver, sourceName: "driver.c" }],
-          prebuiltObjectPaths: [],
-        },
-        "driver.c",
-        host,
-        nativeToolchain,
-        "enabled",
-        prepared,
-        nativeBuildConfiguration,
-        {
-          input: rows.join(""),
-          environment: { variables: { OSEO_GC_EVERY_SAFEPOINT: "1" } },
-        },
-        runtime,
+      const run = (
+        source: string,
+        execution?: NativeExecutionOptions,
+        provider = runtime,
+      ) =>
+        runNativeUnits(
+          {
+            sources: [{ source, sourceName: "driver.c" }],
+            prebuiltObjectPaths: [],
+          },
+          "driver.c",
+          archive.host,
+          nativeToolchain,
+          "enabled",
+          prepared,
+          nativeBuildConfiguration,
+          execution,
+          provider,
+        );
+      const cold = await run(driver, {
+        args: ["allocation-sweep"],
+        input: rows.join(""),
+        environment: { variables: { OSEO_GC_EVERY_SAFEPOINT: "1" } },
+      });
+      assert.equal(
+        cold.exitStatus,
+        0,
+        [cold.stderr, ...archive.failures].join("\n"),
       );
-      assert.equal(result.exitStatus, 0, result.stderr);
-      assert.equal(result.stdout, "ok\n".repeat(rows.length));
+      assert.equal(
+        cold.stdout,
+        "allocation sweep ok\n" + "ok\n".repeat(rows.length),
+      );
+      assert.equal(archive.entryCompilations, 1);
+
+      const warm = await run(driver, {
+        input: arithmeticRow(true, many, limb),
+      });
+      assert.equal(warm.exitStatus, 0, warm.stderr);
+      assert.equal(warm.stdout, "ok\n");
+      assert.equal(archive.entryCompilations, 1);
+
+      const program = join(directory, "program.js");
+      await writeFile(program, "console.log(1n + 2n);\n");
+      const emitted = await runNativeCli(
+        { args: ["build", "--emit-c", program], version: "0.0.0" },
+        archive.host,
+        undefined,
+        undefined,
+        { runtime },
+      );
+      assert.equal(emitted.exitStatus, 0, emitted.stderr);
+      const standalone = await run(emitted.stdout);
+      assert.equal(standalone.exitStatus, 0, standalone.stderr);
+      assert.equal(standalone.stdout, "3\n");
+      assert.equal(archive.entryCompilations, 1);
+
+      const requests = archive.buildRequests;
+      await assert.rejects(
+        run(driver, undefined, {
+          getRuntimeInput: () => ({
+            ...input,
+            ffiCapabilities: input.ffiCapabilities!.filter(
+              ({ capability }) => capability.kind !== "lease",
+            ),
+          }),
+        }),
+        /capability registration/iu,
+      );
+      assert.equal(archive.buildRequests, requests);
     });
   },
 );

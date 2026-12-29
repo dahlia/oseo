@@ -20,6 +20,15 @@ static OseoValue parse(OseoContext *ctx, const char *text) {
     return negative ? checked(oseo_negate(ctx, magnitude)) : magnitude;
 }
 
+static OseoResult run_probe(OseoContext *ctx, const OseoValue *args) {
+    OseoRootFrame *roots = ctx->roots;
+    OseoPrivateLease *lease = ctx->ffi_lease;
+    OseoResult result = oseo_private_entry_ffi_bigint_probe(
+        ctx, oseo_undefined(), 3u, args);
+    assert(ctx->roots == roots && ctx->ffi_lease == lease);
+    return result;
+}
+
 static void row(
     unsigned multiply, const char *left, const char *right, const char *answer
 ) {
@@ -34,11 +43,9 @@ static void row(
         &ctx, args[1], args[2],
         multiply ? OSEO_BIGINT_MULTIPLY : OSEO_BIGINT_ADD);
     args[3] = control.value;
-    OseoResult probe = oseo_private_entry_ffi_bigint_probe(
-        &ctx, oseo_undefined(), 3u, args);
+    OseoResult probe = run_probe(&ctx, args);
     args[4] = probe.value;
 
-    assert(ctx.ffi_lease == NULL && ctx.roots == &frame);
     assert(!ctx.has_diagnostic);
     if (strcmp(answer, "limit") == 0) {
         assert(control.status == OSEO_STATUS_THROW);
@@ -68,7 +75,51 @@ static void row(
     puts("ok");
 }
 
-int main(void) {
+static void sweep(bool multiply) {
+    bool reached_publication = false;
+    size_t attempts = 0u;
+    for (size_t i = 0; i <= attempts; i++) {
+        OseoContext ctx;
+        oseo_context_init(&ctx, "sweep", 5u);
+        OseoValue args[] = {oseo_boolean(multiply), 0, 0, 0};
+        OseoRootFrame frame = {NULL, args, 4u};
+        oseo_roots_push(&ctx, &frame);
+        args[1] = parse(&ctx, "40000001");
+        args[2] = parse(&ctx, "3fffffff");
+        args[3] = checked(oseo_internal_bigint_binary(
+            &ctx, args[1], args[2],
+            multiply ? OSEO_BIGINT_MULTIPLY : OSEO_BIGINT_ADD));
+        oseo_context_fail_allocation_at(&ctx, i);
+        OseoResult result = run_probe(&ctx, args);
+        if (i == 0u) {
+            assert(oseo_internal_bigint_equal(checked(result), args[3]));
+            attempts = ctx.allocation_attempts;
+        } else {
+            assert(result.status == OSEO_STATUS_THROW && ctx.has_diagnostic);
+            assert(strcmp(ctx.error_code, "OSEO2001") == 0);
+            if (strcmp(ctx.error_message, "BigInt allocation failed.") == 0) {
+                reached_publication = true;
+                assert(i == attempts);
+            }
+            oseo_context_clear_language_error(&ctx);
+            oseo_context_fail_allocation_at(&ctx, 0);
+            assert(oseo_internal_bigint_equal(
+                checked(run_probe(&ctx, args)), args[3]));
+        }
+        oseo_roots_pop(&ctx, &frame);
+        oseo_context_destroy(&ctx);
+    }
+    assert(reached_publication);
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "allocation-sweep") == 0) {
+        sweep(false);
+        sweep(true);
+        puts("allocation sweep ok");
+    } else {
+        assert(argc == 1);
+    }
     unsigned multiply;
     char left[16386], right[16386], answer[16386];
     while (scanf("%u%16385s%16385s%16385s",

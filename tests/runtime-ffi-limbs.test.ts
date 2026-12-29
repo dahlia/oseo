@@ -17,7 +17,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -35,8 +35,8 @@ import {
   nativeToolchain,
 } from "./native-toolchain.ts";
 import {
-  entryName,
   host,
+  observeBigIntArchive,
   withBigIntWorkspace,
 } from "./ffi-probes/bigint/workspace.ts";
 
@@ -257,33 +257,9 @@ test(
   async () => {
     await withBigIntWorkspace(entrySource, "copy", async (workspace) => {
       const { directory, runtime, input } = workspace;
-      const cache = host.cache!;
-      let builds = 0;
-      const failures: string[] = [];
-      const archiveHost = {
-        ...host,
-        cache: {
-          ...cache,
-          async getDirectory(name: string) {
-            const path = join(directory, "cache", name);
-            await mkdir(path, { recursive: true });
-            return path;
-          },
-        },
-        async run(request: Parameters<typeof host.run>[0]) {
-          if (
-            request.args.includes("-c") &&
-            request.args.some((arg) => arg.endsWith(entryName))
-          ) {
-            builds++;
-          }
-          const result = await host.run(request);
-          if (result.exitStatus !== 0) failures.push(result.stderr);
-          return result;
-        },
-      };
+      const archive = observeBigIntArchive(directory);
       const prepared = await prepareNativeRuntime(
-        archiveHost,
+        archive.host,
         nativeToolchain,
         target!,
         runtime,
@@ -296,7 +272,7 @@ test(
             prebuiltObjectPaths: [],
           },
           "limb_driver.c",
-          archiveHost,
+          archive.host,
           nativeToolchain,
           "enabled",
           prepared,
@@ -312,18 +288,22 @@ test(
           provider,
         );
       const cold = await run(driver, true);
-      assert.equal(cold.exitStatus, 0, [cold.stderr, ...failures].join("\n"));
+      assert.equal(
+        cold.exitStatus,
+        0,
+        [cold.stderr, ...archive.failures].join("\n"),
+      );
       assert.equal(cold.stdout, "limbs ok\n");
-      assert.equal(builds, 1);
+      assert.equal(archive.entryCompilations, 1);
       const warm = await run(driver, false);
       assert.equal(warm.exitStatus, 0, warm.stderr);
       assert.equal(warm.stdout, "limbs ok\n");
-      assert.equal(builds, 1);
+      assert.equal(archive.entryCompilations, 1);
       const program = join(directory, "program.js");
       await writeFile(program, "console.log(1n + 2n);\n");
       const emitted = await runNativeCli(
         { args: ["build", "--emit-c", program], version: "0.0.0" },
-        archiveHost,
+        archive.host,
         undefined,
         undefined,
         { runtime },
@@ -332,7 +312,8 @@ test(
       const standalone = await run(emitted.stdout, true);
       assert.equal(standalone.exitStatus, 0, standalone.stderr);
       assert.equal(standalone.stdout, "3\n");
-      assert.equal(builds, 1);
+      assert.equal(archive.entryCompilations, 1);
+      const requests = archive.buildRequests;
       await assert.rejects(
         run(driver, false, {
           getRuntimeInput: () => ({
@@ -342,7 +323,7 @@ test(
         }),
         /capability registration/iu,
       );
-      assert.equal(builds, 1);
+      assert.equal(archive.buildRequests, requests);
     });
   },
 );

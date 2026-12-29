@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -102,6 +102,53 @@ export async function withBigIntWorkspace<T>(
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+interface ArchiveObservation {
+  readonly host: CompilerHost;
+  readonly failures: readonly string[];
+  readonly entryCompilations: number;
+  readonly buildRequests: number;
+}
+
+/** Isolate the archive cache and count work for the generated entry. */
+export function observeBigIntArchive(directory: string): ArchiveObservation {
+  const cache = host.cache!;
+  const failures: string[] = [];
+  let entryCompilations = 0;
+  let buildRequests = 0;
+  return {
+    host: {
+      ...host,
+      cache: {
+        ...cache,
+        async getDirectory(name) {
+          const path = join(directory, "cache", name);
+          await mkdir(path, { recursive: true });
+          return path;
+        },
+      },
+      async run(request) {
+        if (request.args.includes("-o")) buildRequests++;
+        if (
+          request.args.includes("-c") &&
+          request.args.some((arg) => arg.endsWith(entryName))
+        ) {
+          entryCompilations++;
+        }
+        const result = await host.run(request);
+        if (result.exitStatus !== 0) failures.push(result.stderr);
+        return result;
+      },
+    },
+    failures,
+    get entryCompilations() {
+      return entryCompilations;
+    },
+    get buildRequests() {
+      return buildRequests;
+    },
+  };
 }
 
 /** Give the native driver a signed hex pair and the host BigInt oracle. */
