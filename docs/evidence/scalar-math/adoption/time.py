@@ -28,6 +28,8 @@ import tempfile
 import time
 import traceback
 
+# A bytecode cache next to the runner would make the checkout dirty.
+sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 RUNNER = ROOT / "docs/evidence/uri-encode-c-baseline/measure.py"

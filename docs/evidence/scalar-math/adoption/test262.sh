@@ -3,19 +3,24 @@
 # gate, which compares each with the checked-in manifest. A shard total equal
 # to the size of the subset puts one entry in each shard.
 set -euo pipefail
-subset=tests/test262/subset.yaml
-mapfile -t paths < <(sed -n 's/^  - path: //p' "$subset")
-total=${#paths[@]}
+list=$(node --input-type=module -e '
+import { readFileSync } from "node:fs";
+import { parseReviewedSubset } from "./tools/test262.ts";
+const text = readFileSync("tests/test262/subset.yaml", "utf8");
+const { tests } = parseReviewedSubset(text);
+const unit = /^test\/built-ins\/Math\/(?:clz32|imul|round|sign)\//u;
+tests.forEach(({ path }, index) => {
+  if (unit.test(path)) console.log(`${index + 1}/${tests.length} ${path}`);
+});')
 passed=0
-for index in "${!paths[@]}"; do
-    path=${paths[index]}
-    [[ $path =~ ^test/built-ins/Math/(clz32|imul|round|sign)/ ]] || continue
-    output=$(node tools/test262.ts --shard "$((index + 1))/$total")
-    [[ $output == *"tests=1/$total pass=1 "* ]] || {
+while read -r shard path; do
+    output=$(node tools/test262.ts --shard "$shard")
+    [[ $output == *"tests=1/${shard#*/} pass=1 "* ]] || {
         printf '%s\n%s\n' "$path" "$output" >&2
         exit 1
     }
+    echo "pass $path"
     passed=$((passed + 1))
-done
-echo "passed $passed of the $total reviewed entries"
+done <<< "$list"
+echo "passed $passed entries"
 ((passed == 31))

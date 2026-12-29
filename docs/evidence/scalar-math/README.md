@@ -78,7 +78,7 @@ The largest ratio in the checked Zig and GCC builds is lower.
 What the lowering gained
 ------------------------
 
-[*compile.ts*](../../../tests/scalar-entry/compile.ts) emits a merged form next
+*tests/scalar-entry/compile.ts* emits a merged form next
 to the one that the [earlier trials](../scalar-entry/README.md) used. The
 earlier form's output is unchanged. A merged entry is a plain `static` function
 with `always_inline` adapters and no `volatile` temporary, so it needs
@@ -89,8 +89,10 @@ value becomes a C cast. A wrong bound would be undefined behavior in C, so the
 bounds come from literals, provider types, and operators only. Source type
 annotations never supply one.
 
-[*select.ts*](../../../tests/scalar-entry/math/select.ts) routes
-*runtime\_math.c* to the bodies. Only tests and this record use it.
+At `40aaf9ff`, *tests/scalar-entry/math/select.ts* routes *runtime\_math.c* to
+the bodies for tests and this record. The [adoption](./adoption/README.md)
+replaces that selection and moves the compiler to
+[*scalar-entry.ts*](../../../packages/cli/tools/scalar-entry.ts).
 
 
 Replay
