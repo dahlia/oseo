@@ -20,6 +20,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 import { regexpRuntime } from "./ffi-probes/regexp/runtime.ts";
 import {
@@ -91,6 +92,10 @@ test(
           nativeBuildConfiguration,
         );
       const prepared = await prepare();
+      const limits =
+        process.env.OSEO_FFI_REGEXP_SLOW_CONTROL === "1"
+          ? "all-limits"
+          : "limits";
       const run = (source: string, forceCollection = false) =>
         runNativeUnits(
           {
@@ -108,7 +113,7 @@ test(
                 args: [],
                 environment: { variables: { OSEO_GC_EVERY_SAFEPOINT: "1" } },
               }
-            : { args: ["limits"] },
+            : { args: [limits] },
           runtime,
         );
 

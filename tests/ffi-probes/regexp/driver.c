@@ -138,7 +138,7 @@ static char *repeat(const char *part, size_t n) {
     return s;
 }
 
-static void limits(void) {
+static void limits(bool slow_control) {
     /* One instruction per class, despite five UTF-16 units per atom. */
     char *source = repeat("[a-c]", 209716);
     compare(source, "", false, false);
@@ -149,6 +149,29 @@ static void limits(void) {
     source[1048576 - 4] = 0;
     compare(source, "", false, false);
     free(source);
+
+    /* The final atom fails before the quantifier can allocate a repeat. */
+    source = repeat("a", 1048575 + 6);
+    memcpy(source + 1048575, "a{1,2}", 7);
+    compare(source, "", true, false);
+    free(source);
+
+    /* C moves all earlier labels for each fork. Run the quadratic
+     * control separately. Always check the native diagnostic here. */
+    source = repeat("(?:|a)", 349525);
+    if (slow_control) compare(source, "", true, false);
+    else run(source, "", false, 0, true, false);
+    free(source);
+
+    if (slow_control) {
+        /* Only normalize the first literal if both fork and jump fit. */
+        source = repeat("[a-c]", 1048576);
+        for (size_t n = 1048574; n >= 1048573; --n) {
+            memcpy(source + n * 5, "(?:|a)", 7);
+            compare(source, "", true, false);
+        }
+        free(source);
+    }
 
     source = repeat("(?=)", 262144 - 1);
     compare(source, "", true, false);
@@ -221,8 +244,9 @@ int main(int argc, char **argv) {
     sweep("(?:(?:|a)(?:|a)(?:|a)(?:|a)a){2,3}(?:|a)", "aa");
     sweep("aaa(?:(?:|a)(?:|a)(?:|a)(?:|a)(?:|a)a){2,3}", "aaaaa");
     if (argc == 2) {
-        assert(!strcmp(argv[1], "limits"));
-        limits();
+        bool slow = !strcmp(argv[1], "all-limits");
+        assert(slow || !strcmp(argv[1], "limits"));
+        limits(slow);
         puts("limits ok");
     }
     puts("regexp ok");
