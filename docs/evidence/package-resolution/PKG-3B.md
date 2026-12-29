@@ -151,9 +151,10 @@ Its manifest is the nearest one either way, so the lookups made before the
 package is known are already right. When the two views do conflict, both orders
 fail: a *.js* file without a package `type`, which is a module by path and
 CommonJS by name, and an alias that only the project's manifest defines. They
-also fail when a linked package requests a file that belongs to another linked
-package inside it. PKG-3A's commit `1c9999b16` made that build fail when the
-inner package comes first.
+also fail when the project requests a linked package by its own name and a file
+of the same package through a second linked package that contains it. PKG-3A's
+commit `1c9999b16` made that build fail when the request for the inner package
+comes first.
 
 ### Differences from Node.js
 
@@ -162,7 +163,8 @@ Node.js stops differing. Four entries are not in the ADR's own examples:
 
  -  Node.js calls every missing path that ends in a slash a directory, because
     it tests the last character of the path instead of the path. Oseo reports a
-    missing file.
+    missing file. On Windows such a path ends in a backslash, for which Node.js
+    does not look, so the test expects a missing file from both there.
  -  For the legacy `main` value `lib/` beside *lib.js*, Node.js finds the file
     and then opens *lib/.js*, which fails. Oseo continues to the package's
     index.

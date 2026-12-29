@@ -40,9 +40,9 @@ import {
 import { treeUrl } from "./fixtures/package-resolution/generators.ts";
 import {
   hostFailure,
-  hostOutcome,
   openResolver,
   resolveSpecifier,
+  type HostResolution,
 } from "./fixtures/package-resolution/host-resolver.ts";
 import { diamond } from "./fixtures/package-resolution/installation.ts";
 import {
@@ -51,6 +51,7 @@ import {
   withNodeOracle,
   type NodeOracle,
   type ResolutionFailure,
+  type ResolutionOutcome,
 } from "./fixtures/package-resolution/node-oracle.ts";
 import {
   layOut,
@@ -791,6 +792,13 @@ test("Node.js and Deno report one tree identically", async () => {
   );
 });
 
+/** The file that a lookup admits. A refused format is an unexpected finding. */
+function admittedOutcome(result: HostResolution): ResolutionOutcome {
+  return result.canonicalId != null && result.diagnostics.length === 0
+    ? { file: result.canonicalId }
+    : hostFailure(result.diagnostics[0]);
+}
+
 /** A request on which ADR 0033 deliberately differs from Node.js. */
 interface Divergence {
   /** The URL that Node.js selects, relative to the root, or its failure. */
@@ -826,9 +834,12 @@ const divergences = {
     oseo: "node_modules/dep/index.js",
     specifier: "dep/index.js?copy#part",
   },
-  // Node.js tests the last character of such a path instead of the path.
+  // Node.js tests the last character of such a path instead of the path. It
+  // looks for "/", which a path does not end in on Windows.
   "a missing directory": {
-    node: { failure: "directory" },
+    node: {
+      failure: process.platform === "win32" ? "missing-file" : "directory",
+    },
     oseo: { failure: "missing-file" },
     specifier: "dep/absent/",
   },
@@ -926,7 +937,7 @@ test("the documented differences from Node.js are still there", async () => {
             divergence.node,
             name,
           );
-          const outcome = await hostOutcome(
+          const outcome = admittedOutcome(
             await resolveSpecifier(resolution, importer, specifier),
           );
           assert.deepEqual(
@@ -993,7 +1004,7 @@ test("primitive exports end an external array", async () => {
           { file: treeUrl(root, node) },
           name,
         );
-        const outcome = await hostOutcome(
+        const outcome = admittedOutcome(
           await resolveSpecifier(resolution, importer, "#x"),
         );
         assert.deepEqual(
