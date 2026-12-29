@@ -62,8 +62,24 @@ static int read_result(Ring *ring) {
     }
 }
 
+/* A cancelled, already running request can report EINTR. Once the read
+ * CQE ends kernel access, the worker can check for cancellation before
+ * retrying an interrupted read. */
+static int ring_result(int result, size_t *count, int *error) {
+    if (result == -EINVAL || result == -EOPNOTSUPP || result == -EINTR ||
+        result == -ENOSYS || result == -EPERM) return -result;
+    if (result < 0) *error = -result;
+    else {
+        *count = (size_t)result;
+        *error = 0;
+    }
+    return 0;
+}
+
 /* Return the reason to use pread, or zero and a terminal outcome. */
 static int platform_read(Read *job, size_t *count, int *error) {
+    if (probe.mode == RING_RETRY || probe.mode == RING_STOP)
+        return ring_result(-EINTR, count, error);
     Ring ring = {0};
     struct io_uring_params *p = &ring.params;
     ring.fd = (int)syscall(SYS_io_uring_setup, 2u, p);
@@ -99,13 +115,7 @@ static int platform_read(Read *job, size_t *count, int *error) {
         expose(job, &ring);
         int result = read_result(&ring);
         retire(job);
-        if (result == -EINVAL || result == -EOPNOTSUPP ||
-            result == -ENOSYS || result == -EPERM) fallback = -result;
-        else if (result < 0) *error = -result;
-        else {
-            *count = (size_t)result;
-            *error = 0;
-        }
+        fallback = ring_result(result, count, error);
     }
     munmap(ring.entries, entries);
 unmap:

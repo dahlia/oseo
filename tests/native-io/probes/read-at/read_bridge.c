@@ -259,10 +259,11 @@ static void *produce(void *request) {
     Read *job = request;
     enum ReadMode mode = probe.mode;
     if (mode == WORKER || mode == WIN || mode == TEARDOWN ||
-        mode == WAKE_FAILURE) pause_read(job);
+        mode == WAKE_FAILURE || mode == RING_STOP) pause_read(job);
     size_t count = 0;
     int error = 0;
-    if (mode == AUTO || hold_platform() || mode == UNAVAILABLE) {
+    if (mode == AUTO || hold_platform() || mode == UNAVAILABLE ||
+        mode == RING_RETRY || mode == RING_STOP) {
         probe.fallback = mode == UNAVAILABLE ? ENOSYS :
             platform_read(job, &count, &error);
         if (probe.fallback) {

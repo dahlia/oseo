@@ -444,6 +444,9 @@ even when delivery cannot allocate the result.
     by the read's user data. Only the read completion ends kernel access to
     the buffer. The worker waits with `poll()`. Setup, mapping or submission
     failure and an unsupported read select `pread()` on the same worker.
+    A read [interrupted during cancellation][ring cancellation]
+    can report `EINTR`. The worker checks for cancellation before retrying.
+    The driver injects that result with and without an abort request.
     Neither path adds a library.
  -  The macOS bridge uses `DISPATCH_IO_RANDOM` on a new file description
     whose initial position is zero. It copies the regions of each callback,
@@ -457,6 +460,8 @@ even when delivery cannot allocate the result.
     the file handle, `OVERLAPPED` record and destination through the packet
     for the read, even after a cancel request. Neither trace selects or
     tests a backend.
+
+[ring cancellation]: https://man7.org/linux/man-pages/man7/io_uring_cancelation.7.html
 
 ### Evidence and replay
 
@@ -498,7 +503,7 @@ mise exec -- zig cc -target aarch64-macos -std=c11 -Wall -Wextra \
 ~~~~
 
 There was no previous asynchronous file reader. The new bridge, including
-its header and both platform headers, adds 499 handwritten C lines.
+its header and both platform headers, adds 511 handwritten C lines.
 The generated adapter and the test driver are separate. TypeScript owns
 validation, the abort checks and the mapping to promise results.
 

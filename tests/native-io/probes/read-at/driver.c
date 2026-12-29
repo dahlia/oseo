@@ -241,7 +241,8 @@ static void check(const char *path, enum ReadMode mode, double offset,
     }
     if (mode == WORKER || mode == WIN || mode == LOSE_OK ||
         mode == LOSE_ERROR || mode == TEARDOWN || mode == ACTIVE_CANCEL ||
-        mode == ACTIVE_TEARDOWN || mode == WAKE_FAILURE) assert(read_wait());
+        mode == ACTIVE_TEARDOWN || mode == WAKE_FAILURE || mode == RING_STOP)
+        assert(read_wait());
     if (mode == WORKER) {
         live[EXTRA] = ok(start());
         assert(oseo_promise_state(live[EXTRA]) == OSEO_PROMISE_REJECTED);
@@ -269,7 +270,7 @@ static void check(const char *path, enum ReadMode mode, double offset,
         return;
     }
     if (mode == WIN || mode == LOSE_OK || mode == LOSE_ERROR ||
-        mode == ACTIVE_CANCEL || mode == POSTED_ABORT) {
+        mode == ACTIVE_CANCEL || mode == POSTED_ABORT || mode == RING_STOP) {
         fire(live[REASON]);
         fire(oseo_null());
         assert(probe.cancels == 1);
@@ -318,8 +319,12 @@ static void check(const char *path, enum ReadMode mode, double offset,
     if (mode == AUTO || mode == UNAVAILABLE) report_backend();
     if (mode == UNAVAILABLE) assert(probe.fallback == ENOSYS &&
         !strcmp(probe.backend, "pread"));
-    int success = mode == AUTO || mode == WORKER || mode == UNAVAILABLE ||
-        mode == LOSE_OK || mode == POSTED_ABORT || mode == WAKE_FAILURE;
+    if (mode == RING_RETRY || mode == RING_STOP)
+        assert(probe.fallback == EINTR && probe.backend &&
+            !strcmp(probe.backend, "pread"));
+    int success = mode == RING_RETRY || mode == AUTO || mode == WORKER ||
+        mode == UNAVAILABLE || mode == LOSE_OK || mode == POSTED_ABORT ||
+        mode == WAKE_FAILURE;
     if (mode == ACTIVE_CANCEL) {
         if (!probe.fallback) assert(probe.native_cancels == 1);
         success = oseo_promise_state(live[PROMISE]) == OSEO_PROMISE_FULFILLED;
@@ -339,7 +344,7 @@ static void check(const char *path, enum ReadMode mode, double offset,
         } else {
             assert(buffer->byte_length == 3 && !memcmp(buffer->data, "bcd", 3));
         }
-    } else if (mode == WIN || mode == ACTIVE_CANCEL ||
+    } else if (mode == WIN || mode == RING_STOP || mode == ACTIVE_CANCEL ||
         mode == PRE_ABORT || mode == RECHECK) {
         assert(live[VALUE] == live[REASON]);
     } else if (fail || mode == NO_JOB || mode == NO_BUFFER) {
@@ -370,6 +375,10 @@ int main(int argc, char **argv) {
     assert(!read_fits(INT64_MAX - 65534, 65536));
     for (int mode = AUTO; mode <= WAKE_FAILURE; mode++)
         check(path, mode, 1, 3, FIXED);
+#if defined(__linux__)
+    check(path, RING_RETRY, 1, 3, FIXED);
+    check(path, RING_STOP, 1, 3, FIXED);
+#endif
     check(path, LOSE_OK, 1, 3, FAIL_LAUNCH);
     check(path, LOSE_ERROR, 1, 3, FAIL_LAUNCH);
     rejected(1, 1, 1, path);
