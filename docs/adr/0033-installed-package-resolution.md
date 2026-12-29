@@ -55,7 +55,8 @@ omits. Keep the differences in this record as part of the test oracle.
     followed by a subpath. Validate the name and subpath before probing.
     Search ancestor directories from the real importer's directory for
     the nearest *node\_modules/<name>*, skipping redundant
-    *node\_modules/node\_modules/* probes. Select the nearest existing
+    *node\_modules/node\_modules/* probes that Node.js can make.
+    Select the nearest existing
     package directory. A missing export, bad manifest, unreadable input,
     or missing target in that package fails there. A higher copy cannot
     satisfy the request. npm, pnpm, and Yarn's node-modules linker fit
@@ -69,7 +70,8 @@ omits. Keep the differences in this record as part of the test oracle.
     supply a dependency's missing scope. A malformed manifest is a
     package convention finding. An unreadable manifest is a resolution
     finding with the I/O failure.
- -  Self-reference takes precedence over the walk when the scope's
+ -  Self-reference follows the [Node.js package reader][node-package-reader].
+    It takes precedence over the walk when the scope's
     `name` matches and `exports` is present and non-null. A blocked or
     missing self export fails there. A same-name scope without non-null
     `exports` uses ordinary bare lookup.
@@ -87,6 +89,7 @@ Both forms use the same compiled module instance.
 
 [node-esm]: https://github.com/nodejs/node/blob/v24.22.3/doc/api/esm.md#resolution-algorithm-specification
 [node-resolver]: https://github.com/nodejs/node/blob/v24.22.3/lib/internal/modules/esm/resolve.js
+[node-package-reader]: https://github.com/nodejs/node/blob/v24.22.3/lib/internal/modules/package_json_reader.js
 
 ### Package maps and conditions
 
@@ -102,32 +105,40 @@ conditions under [*PLAN-CLI.md*](../../PLAN-CLI.md). Reject `types` as
 an executable condition there and in the resolver's option validation.
 
  -  Accept the root export shorthand and subpath maps. Reject a mixed
-    subpath and condition object and numeric condition keys. Match
+    subpath and condition object and array-index condition keys. Match
     exact keys before single-wildcard patterns. Compare pattern prefixes
     before the wildcard by length, then the full key by length. A winning
     key controls the request even when it blocks it.
  -  In a target array, examine entries in order. Continue past unmatched
-    entries, invalid package targets, and `null` as in the pinned Node.js
-    algorithm. Return the first concrete target. If the array is
+    entries, invalid package targets, and `null` as in the pinned
+    [Node.js implementation][node-resolver]. Return the first concrete
+    target. If the array is
     exhausted, return the last invalid-target error or `null` that it
     recorded. A later `null` clears an earlier invalid-target error.
-    Return no match if every entry was unmatched. An empty array blocks
+    Return no match if every entry was unmatched. An unmatched entry
+    leaves any pending error or block in place. An empty array blocks
     the request. A selected file's absence, format, or compile error
     never causes a retry in a map or array.
  -  A local map target must start with `./`. Reject `.`, `..`,
     *node\_modules*, and encoded variants as path segments after that
     prefix, including in wildcard substitution. Reject encoded path
-    separators. Check lexical containment and real-path containment.
-    Oseo rejects targets escaping through symlinks even where Node.js
-    permits them. The initial symlink to an installed package directory
-    is followed before this check.
+    separators. Follow the installed-directory symlink first. Check
+    target containment by path segment against that real package root,
+    both before and after following target symlinks. Reject real
+    targets under a nested *node\_modules/* as well as targets outside
+    the root, even where Node.js permits them. An external `imports`
+    target starts its bare lookup at the declaring scope. A peer request
+    from package source starts at the real importer's directory. Both
+    check containment against the newly selected package root. A
+    workspace root outside *node\_modules/* uses the same rules.
  -  With non-null `exports`, an unexported or blocked subpath fails.
     Absent or top-level null `exports` permits the legacy root fallback.
     Try string `main` exactly, then its *.js*, *.json*, and *.node*
     variants, then the three index variants under `main`, then those
     under the package root. Skip missing probe files. A deep request
     names an exact file. Keep these paths inside the selected package in
-    both their lexical and real forms. Ignore the top-level `module`,
+    both their lexical and real forms, outside nested *node\_modules/*.
+    Ignore the top-level `module`,
     `browser`, and `source` fields. These probes select files even
     when their formats are outside the profile.
 
@@ -148,23 +159,30 @@ selection and explicit local module and JSON behavior.
     installed *.js* file as CommonJS. Omit syntax detection.
  -  Distinguish a CommonJS entry reached across a package boundary, a
     CommonJS dependency reached from within its own package, and a
-    `require`-only package map. The last case applies when normal target
-    selection returns no match and
-    repeating selection for that key with `import` removed and `require`
-    added selects a concrete target through a `require` branch. Use this
-    check only for classification. A blocked key, invalid target, or
-    missing selected file keeps its own finding. None of these CommonJS
-    cases reaches the frontend.
+    `require`-only package map. Consider the last finding only when an
+    exact or pattern key matched and its normal target selection returned
+    no match. Reevaluate that key with `import` removed and `require`
+    added, keeping all other conditions and map order. Report
+    `require`-only if this selects a syntactically valid local target or
+    external bare target through a `require` condition. The hypothetical
+    selection does no further package lookup or file probes. A hypothetical
+    block, error, or no match leaves the original finding. A block,
+    invalid target, or missing file during normal resolution keeps its
+    original finding. The hypothetical target's existence and format
+    are unknown and it never reaches the frontend.
  -  *.json* keeps the `with { type: "json" }` attribute, default-only
     export, and module-kind checks of ADR 0009 for static requests.
     Literal `import()` retains its existing options and JSON limits.
  -  *.ts* and *.mts* use the existing executable TypeScript profile as
-    ESM, with exact specifiers and no *.js* to *.ts* substitution. The
+    ESM, with exact specifiers and no *.js* to *.ts* substitution. Node.js
+    [refuses type stripping under *node\_modules/*][node-typescript]. The
     later TypeScript unit tests and measures installed source. Report
     a rejected executable construct with package provenance. *.cts* is
     a CommonJS format finding. Declaration files, native addons (*.node*),
     and unknown extensions receive distinct findings before parsing.
     Package FFI declarations require a later, explicit admission policy.
+
+[node-typescript]: https://github.com/nodejs/node/blob/v24.22.3/doc/api/typescript.md#type-stripping-in-dependencies
 
 ### Identity and host boundary
 
@@ -178,12 +196,16 @@ instance is the real directory selected by package lookup. Within that
 root, relative files carry its instance unless a nested dependency
 boundary intervenes. A file reached by a direct path can be attributed
 from its real installed directory. Keep ownership unassigned where it
-cannot be determined, and let a later lookup record the known instance
-without creating another module. Name, version, and hash are observations
-about an instance. Preserve the original
-specifier and the selected URL before real-path normalization for
-diagnostics. Custom and in-memory loaders continue to supply canonical
-URLs without a host filesystem lookup.
+cannot be determined. A later lookup can assign an instance to a
+previously observed file, such as a workspace file first reached through
+a direct path. Revalidate its format, scope, outgoing resolution and
+applicable admission checks before accepting the graph. Reject conflicting
+observations in either discovery order. Previously parsed source or a
+cached edge cannot establish compatibility. Keep one module identity.
+Name, version, and hash are observations about an instance. Preserve the
+original specifier and the selected URL before real-path normalization
+for diagnostics. Custom and in-memory loaders continue to supply
+canonical URLs without a host filesystem lookup.
 
 Make `ModuleResolver.resolve()` return a promise. Discovery awaits
 resolution in source order without changing evaluation order, and applies

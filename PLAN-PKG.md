@@ -162,8 +162,8 @@ required: a package without it resolves through `import` and `default` like
 any other. Bun's `bun` condition is the closest precedent and resolves
 TypeScript directly; Parcel's `source` is a top-level field, not a condition;
 no widely honored `source` export condition was found on 2026-11-02. A
-project may activate `bun` or any other condition explicitly, and the
-selected code is diagnosed like any other.
+project may activate additional executable conditions such as `bun`.
+The resolver rejects `types` as an executable condition.
 
 Shipping the condition is not enough. The tarball must contain the source and
 every file it imports, and the source must resolve under the rules above. A
@@ -313,8 +313,9 @@ Verification
  -  The Node.js and Deno compiler hosts produce the same resolution trace
     from the same tree.
  -  Property tests under [*PLAN-PT.md*](./PLAN-PT.md) generate `exports`
-    maps and specifiers and compare the core against the Node.js 24
-    resolver on the host for every construct this contract admits.
+    maps and specifiers and compare the core with Node.js 24.22.3 where
+    conditions and resolution rules are equivalent. Test the documented
+    divergences separately.
  -  Each supported scenario executes natively on Linux AMD64 and macOS
     AArch64 with identical observations under specialization enabled and
     disabled, and keeps compile-link evidence on AArch64 Linux.

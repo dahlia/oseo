@@ -25,10 +25,11 @@ of the approval.
 | Name and version | Exact observed strings from the instance's root manifest. Both must be present for package bindings.                                                                                       |
 | Content snapshot | Versioned digest of the files and directories owned by that installed instance. Include the root manifest, JavaScript wrappers, nested manifests, declarations, and bundled native inputs. |
 
-For version 1, enumerate the instance root by relative path and prune
-every nested *node\_modules/* directory or dependency symlink, including
-package-manager metadata under it. Those dependencies have their own
-identities when reached. Reject a symlink inside the included tree,
+For version 1, enumerate the instance's real root by relative path.
+Prune each entry named *node\_modules* that is a directory or symlink,
+including the package-manager metadata below it. Dependencies selected
+from those locations have their own identities. Reject every remaining
+symlink inside the included tree,
 unreadable files, special files, and paths that cannot be represented
 losslessly. Follow the symlink that selected the package directory
 before enumeration. Regular hard-linked files contribute the bytes at
@@ -46,16 +47,23 @@ and its raw 32-byte SHA-256 digest. Encode lengths as unsigned 64-bit
 big-endian integers. Hash the stream with SHA-256. Record the manifest
 and declaration digests
 individually as well for diagnostics. Directory entries and file contents
-determine this snapshot. Inodes, modification times, install tool,
-lockfile, and finder order are outside the comparison.
+determine this snapshot. Inodes, modification times, the install tool,
+and finder order are outside the comparison. A lockfile in the included
+tree contributes its bytes like any regular file. The compiler does not
+interpret it.
 
-Record the package-relative declaration path and binding name, target,
-provider, link kind, link symbol and symbol version, and verified native
-inputs in the approval. The SDK rule in *PLAN-FFI.md* remains separate.
-An SDK update within the approved range can reuse approval if provider,
-link symbol, and symbol version still match and the native input
-verification passes. A changed bundled input still changes package
-content. F7-02 owns the approval file encoding and renewal diagnostics.
+For approval of a binding, record its owner's locked identity, the
+package-relative declaration path and binding name, target, provider,
+link kind, link symbol and symbol version, and verified native inputs.
+For an installed wrapper, record its own locked identity paired with
+the exact approved downstream binding tuple. Each intervening installed
+wrapper needs that grant even if its manifest declares no binding.
+
+The external SDK rule in *PLAN-FFI.md* permits approval reuse within
+the approved version range when the provider, link symbol and symbol
+version still match and the new SDK passes native input verification.
+Package-owned inputs still require exact content. F7-02 owns the
+approval file encoding and renewal diagnostics.
 
 Use the observed identity from the resolved graph. Hash the same raw
 manifest, declaration, and executable source bytes that the build
@@ -74,17 +82,26 @@ an edited wrapper, declaration, or bundled file that the reviewed build
 did not previously visit. A content digest records the observed install
 and does not attest to its registry origin.
 
+Apply the same rule to a linked workspace whose real path is outside
+*node\_modules/*. Any edit to an included source, test, documentation
+file, or generated output requires fresh approval, even at the same
+version and path. Reverting to the approved tree restores the match.
+Keep the persisted approval outside every package tree that it hashes
+and put build outputs outside the approved trees. For the root project's
+own bindings, use the root-project preview.
+
 ### Cases the approval must distinguish
 
-| Case                                                                       | Result                                                                                                                                                                                           |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Two installed versions with the same name                                  | The roots and versions differ. Approving one grants no access to the other.                                                                                                                      |
-| Two copies with equal name, version, and bytes                             | The real roots differ, including for separate pnpm peer instances with hard-linked files. Approval is per root.                                                                                  |
-| Two pnpm symlinks to the same package root                                 | They select one instance and can use the same approval. The trace retains both requests. Retargeting one link to a different root requires approval there.                                       |
-| Hoisting, deduplication, or relocation                                     | If lookup selects a different real root, obtain approval for that root. An alias change that still selects the same root and bytes preserves identity.                                           |
-| Reinstall at the same path                                                 | Identical observed bytes and tree preserve identity. A patch to JavaScript, an altered declaration, a repacked bundled header, or a byte-order mark changes the digest even at the same version. |
-| Changed nested dependency                                                  | It does not change the containing instance's snapshot. Recheck the selected dependency and any wrapper on the value path under F7-03.                                                            |
-| Package entry now chooses a different declaration, or native inputs change | Require an exact approved declaration and binding, target, provider, link kind, and verified inputs for the new selection. A stale approval cannot authorize it.                                 |
+| Case                                                                       | Result                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two installed versions with the same name                                  | The roots and versions differ. Approving one grants no access to the other.                                                                                                                                     |
+| Two copies with equal name, version, and bytes                             | The real roots differ, including for separate pnpm peer instances with hard-linked files. Approval is per root.                                                                                                 |
+| Two pnpm symlinks to the same package root                                 | They select one instance and can use the same approval. The trace retains both requests. Retargeting one link to a different root requires approval there.                                                      |
+| Hoisting, deduplication, or relocation                                     | If lookup selects a different real root, obtain approval for that root. An alias change that still selects the same root and bytes preserves identity.                                                          |
+| Reinstall at the same path                                                 | Identical observed bytes and tree preserve identity. A patch to JavaScript, an altered declaration, a repacked bundled header, or a byte-order mark changes the digest even at the same version.                |
+| Changed nested dependency                                                  | The containing instance's snapshot stays the same. Recheck approvals for selected binding owners and wrappers on the value path under F7-03.                                                                    |
+| Edited linked workspace                                                    | The real root still matches. An edited included file changes its snapshot and fails the old approval before native tools run. A change confined to excluded dependencies is checked on the resolved value path. |
+| Package entry now chooses a different declaration, or native inputs change | Require an exact approved declaration and binding, target, provider, link kind, and verified inputs for the new selection. A stale approval cannot authorize it.                                                |
 
 ### Alternatives
 
@@ -144,9 +161,13 @@ to that list. A wrong suffix or missing file yields a diagnostic
 identifying the manifest and listed path.
 
 An ordinary value request must first select a file through the admitted
-resolver, subject to package export visibility. Match the selected
-file to the list of its resolved owner before passing it to the FFI
-frontend as a registered virtual module. Use a virtual identity scoped
+resolver. Within the owner, an exact relative request can reach a
+private listed declaration. From another owner or the root project,
+the request must reach it through the package's `exports`. Direct
+file requests across the boundary fail declaration admission. Confirm
+the selected file belongs to the instance that listed it, outside its
+pruned dependency subtrees. Pass it to the FFI frontend as a registered
+virtual module. Use a virtual identity scoped
 to that instance and the declared relative path. A type-only import, a
 synthetic identity, a guessed suffix, or a declaration listed by
 another instance cannot register a binding. Missing or ambiguous
@@ -157,12 +178,21 @@ Listing a file grants no native access by itself.
 
 F7-01 discovers and validates declarations from the resolved instance.
 F7-02 compares the approval tuple before invoking native tools. F7-03
-checks every value path, including aliases and re-exports after an
-earlier approved visit. Require approval for an installed wrapper on
-the path and reject a path through a literal `import()`, including
+checks declaration visibility and approvals on every value path,
+including aliases and re-exports after an earlier approved visit.
+Require each installed wrapper's grant for the downstream binding and
+reject a path through a literal `import()`, including
 when the call only reaches the wrapper. Explicit type-only imports
 remain erased and require no approval. F7-04 verifies the published
 package in fresh npm and pnpm consumers with and without approval.
+
+Exercise both a pnpm peer link and a workspace link outside
+*node\_modules/*. Verify that a local declaration path into a pruned
+dependency or another root fails even when the requester reaches the
+file through an alias. For the linked workspace, approve the instance,
+edit an included file, and require renewed approval before invoking
+native tools. Verify that an approved wrapper of one binding grants no
+approval to another downstream binding.
 
 ### Alternatives
 

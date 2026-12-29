@@ -66,6 +66,12 @@ Keep private runtime and FFI guards in the call path. Compare generated
 adapters and archive keys using the existing
 [FFI identity probe](../ffi-rollout/F6-01.md#evidence-and-replay).
 
+PKG-2C owns the CLI diagnostic changes in
+[*PLAN-CLI.md*](../../../PLAN-CLI.md#delivery-order). Render
+every graph diagnostic and its provenance notes in the change that
+lands the observation model. Keep diagnostic order stable and test
+multiple failures through the CLI.
+
 
 Step 3: Installed ESM and first corpus checkpoint
 -------------------------------------------------
@@ -80,8 +86,12 @@ PKG-3A implements bare and scoped lookup, package scope, both maps,
 self-reference, local absolute file URLs, selection validation, the
 legacy fallback, and the format findings. Split package target evaluation
 from the file probes. Exercise nested conditions with no match, numeric
-keys, subpath map shape errors, pattern trailers and tie-breaking, nulls,
-invalid array entries, and a selected missing file. Distinguish absence
+keys, subpath map shape errors, and pattern trailers and tie-breaking.
+Exercise arrays where an invalid entry is followed by null or no match,
+null is followed by invalid or valid, and the selected file is missing.
+Exercise the `require`-only finding with a hypothetical missing file,
+an invalid hypothetical target, and an explicit `import` block.
+Distinguish absence
 from a blocked package and prove that a failing nearest copy cannot fall
 through to a higher copy. Cover external `imports` targets originating
 at the manifest, lookups crossing a *node\_modules/* boundary, and
@@ -91,22 +101,36 @@ Probe formats with nested `type`, scope without `type`, an ambiguous
 executable TypeScript and declaration-only files. Preserve the
 current explicit built-ins and classify other `node:` requests.
 
+PKG-3A coordinates the extra-condition CLI option with the CLI owner
+for PKG-2C. Land it with the package target selection rules under
+[*PLAN-CLI.md*](../../../PLAN-CLI.md#delivery-order). Keep the command
+parsing and integration coverage with the CLI owner. Verify explicit
+conditions, manifest order, and rejection of `types`.
+
 PKG-3B builds npm-style hoisted and nested installs and a pnpm-style
 symlink tree in private temporary directories. Include two versions of
 one name, equal-version copies with different peer placements, aliases
 to one real root, and a dependency visible only from pnpm's real
-location. Run the same source tests on Node.js and Deno using an
-identical tree and compare success and failure traces. Exercise bare
-literal `import()` from both a module and a Script, keeping its
-discovery-only behavior. Include an early representative failure from
-the audited cases, with the full negative corpus left to step 4.
+location. Exercise a linked workspace outside *node\_modules/* as
+both a direct file and a bare package in both discovery orders.
+Require consistent scope, format, and outgoing lookups, or a failed
+graph. Cover a manifestless workspace, a matching self-reference
+shadowed by a nested installed copy, a blocked self-reference, and
+fallback when `exports` is absent or null. Keep the pnpm peer lookup
+passing while local symlinks out of the selected root or into its
+nested *node\_modules/* fail. Run the same source tests on Node.js and Deno
+using an identical tree and compare success and failure traces. Exercise bare
+literal `import()` from both a module and a Script, keeping its discovery-only
+behavior. Include an early representative failure from the audited cases, with
+the full negative corpus left to step 4.
 
 For the host property suite, generate admission-valid maps and request
 sites as structure, then print manifests and files. Compare selected
 paths or failure classes with a subprocess using the pinned Node.js
 24.22.3 resolver and written test conditions. Keep Node.js intrinsic
 conditions out of the equivalent generator domain. Test the intentional
-differences separately. Use one reserved seed block, stable seed slots
+differences separately, including a package found only by probing
+*node\_modules/node\_modules/*. Use one reserved seed block, stable seed slots
 for the generated domains, bounded fixture sizes, and the repository's
 replay metadata. The same generator and Node.js oracle run from both
 compiler hosts. This subprocess is test infrastructure only.
