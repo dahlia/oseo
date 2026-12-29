@@ -44,6 +44,7 @@ export type PackageFfiRefusalReason =
   | "invalid-content-digest"
   | "unreadable-manifest"
   | "invalid-manifest"
+  | "duplicate-manifest-key"
   | "manifest-changed"
   | "missing-name"
   | "invalid-name"
@@ -440,6 +441,42 @@ function own(object: JsonObject, key: string): Json | undefined {
   return Object.hasOwn(object, key) ? object[key] : undefined;
 }
 
+/**
+ * Whether valid JSON text gives one object the same key twice, in any
+ * spelling of the key. `JSON.parse()` keeps the last value, so a reader of
+ * the file and the compiler could see different manifests.
+ */
+function hasDuplicateKey(text: string): boolean {
+  // One set of keys for each open object, and nothing for an open array.
+  const scopes: (Set<string> | undefined)[] = [];
+  let expectsKey = false;
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index];
+    if (character === '"') {
+      const start = index;
+      for (index++; text[index] !== '"'; index++) {
+        if (text[index] === "\\") index++;
+      }
+      if (!expectsKey) continue;
+      expectsKey = false;
+      const keys = scopes.at(-1)!;
+      const key: Json = JSON.parse(text.slice(start, index + 1));
+      if (!isText(key) || keys.has(key)) return true;
+      keys.add(key);
+    } else if (character === "{") {
+      scopes.push(new Set());
+      expectsKey = true;
+    } else if (character === "[") {
+      scopes.push(undefined);
+    } else if (character === "}" || character === "]") {
+      scopes.pop();
+    } else if (character === ",") {
+      expectsKey = scopes.at(-1) != null;
+    }
+  }
+  return false;
+}
+
 const declarationSuffix = ".ffi.d.ts";
 
 function declarationPathProblem(path: string): PackageFfiRefusal | undefined {
@@ -492,11 +529,11 @@ export function readPackageFfiManifest(
   bytes: Uint8Array,
 ): PackageFfiManifest | PackageFfiRefusal {
   let manifest: Json;
+  let text = "";
   try {
     // Decode as the resolver does, so both see the same fields.
-    manifest = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-    );
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    manifest = JSON.parse(text);
   } catch {
     manifest = null;
   }
@@ -504,6 +541,12 @@ export function readPackageFfiManifest(
     return refuse(
       "invalid-manifest",
       "The package manifest is not a UTF-8 JSON object.",
+    );
+  }
+  if (hasDuplicateKey(text)) {
+    return refuse(
+      "duplicate-manifest-key",
+      "An object in the package manifest has the same key twice.",
     );
   }
   const name = own(manifest, "name");
@@ -769,6 +812,49 @@ interface FileBytes {
   readonly status: BigIntStats;
 }
 
+/** Check and read a file through its open descriptor. */
+async function readOpenFile(
+  file: PackageTreeFile,
+  entry: ListedEntry,
+): Promise<FileBytes | PackageFfiRefusal> {
+  const shown = quote(entry.path);
+  const before = await file.stat();
+  if (!before.isFile()) {
+    return refuse(
+      "special-file",
+      `The package entry ${shown} is no longer a regular file.`,
+    );
+  }
+  // The descriptor must be the file that the listing saw, unchanged.
+  const listed = entry.status;
+  if (
+    before.dev !== listed.dev ||
+    before.ino !== listed.ino ||
+    before.size !== listed.size ||
+    before.mtimeNs !== listed.mtimeNs ||
+    before.ctimeNs !== listed.ctimeNs
+  ) {
+    return refuse(
+      "file-changed",
+      `The package file ${shown} changed after it was listed.`,
+    );
+  }
+  const bytes = await file.readFile();
+  const status = await file.stat();
+  if (
+    before.size !== BigInt(bytes.byteLength) ||
+    before.size !== status.size ||
+    before.mtimeNs !== status.mtimeNs ||
+    before.ctimeNs !== status.ctimeNs
+  ) {
+    return refuse(
+      "file-changed",
+      `The package file ${shown} changed while it was being read.`,
+    );
+  }
+  return { kind: "bytes", bytes, status };
+}
+
 /** Read one listed file once, through one descriptor. */
 async function readListedFile(
   access: PackageTreeAccess,
@@ -790,50 +876,25 @@ async function readListedFile(
       ? refuse("file-changed", `The package file ${shown} disappeared.`)
       : refuse("unreadable-entry", `The package file ${shown} is unreadable.`);
   }
+  let result: FileBytes | PackageFfiRefusal;
   try {
-    const before = await file.stat();
-    if (!before.isFile()) {
-      return refuse(
-        "special-file",
-        `The package entry ${shown} is no longer a regular file.`,
-      );
-    }
-    // The descriptor must be the file that the listing saw, unchanged.
-    const listed = entry.status;
-    if (
-      before.dev !== listed.dev ||
-      before.ino !== listed.ino ||
-      before.size !== listed.size ||
-      before.mtimeNs !== listed.mtimeNs ||
-      before.ctimeNs !== listed.ctimeNs
-    ) {
-      return refuse(
-        "file-changed",
-        `The package file ${shown} changed after it was listed.`,
-      );
-    }
-    const bytes = await file.readFile();
-    const status = await file.stat();
-    if (
-      before.size !== BigInt(bytes.byteLength) ||
-      before.size !== status.size ||
-      before.mtimeNs !== status.mtimeNs ||
-      before.ctimeNs !== status.ctimeNs
-    ) {
-      return refuse(
-        "file-changed",
-        `The package file ${shown} changed while it was being read.`,
-      );
-    }
-    return { kind: "bytes", bytes, status };
+    result = await readOpenFile(file, entry);
   } catch {
-    return refuse(
+    result = refuse(
       "unreadable-entry",
       `The package file ${shown} is unreadable.`,
     );
-  } finally {
-    await file.close();
   }
+  try {
+    await file.close();
+  } catch {
+    // A failed close can report a read error that arrived late.
+    return refuse(
+      "unreadable-entry",
+      `The package file ${shown} could not be closed.`,
+    );
+  }
+  return result;
 }
 
 /**

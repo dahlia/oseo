@@ -199,9 +199,27 @@ const mutations: readonly Mutation[] = [
     test: "not a UTF-8 JSON object",
   },
   {
+    check: "Object with the same key twice",
+    find: "if (hasDuplicateKey(text))",
+    replace: never,
+    test: "a manifest with a duplicate key",
+  },
+  {
+    check: "Same key in another spelling",
+    find: "const key: Json = JSON.parse(text.slice(start, index + 1));",
+    replace: "const key: Json = text.slice(start, index + 1);",
+    test: "a manifest with a duplicate key",
+  },
+  {
+    check: "Inherited manifest field",
+    find: "return Object.hasOwn(object, key) ? object[key] : undefined;",
+    replace: "return object[key];",
+    test: "an inherited field",
+  },
+  {
     check: "Manifest decoded as strict UTF-8",
-    find: 'new TextDecoder("utf-8", { fatal: true }).decode(bytes)',
-    replace: 'new TextDecoder("utf-8").decode(bytes)',
+    find: 'text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);',
+    replace: 'text = new TextDecoder("utf-8").decode(bytes);',
     test: "not a UTF-8 JSON object",
   },
   {
@@ -320,20 +338,26 @@ const mutations: readonly Mutation[] = [
     check: "File replaced or edited after listing",
     find:
       "before.dev !== listed.dev ||\n" +
-      "      before.ino !== listed.ino ||\n" +
-      "      before.size !== listed.size ||\n" +
-      "      before.mtimeNs !== listed.mtimeNs ||\n" +
-      "      before.ctimeNs !== listed.ctimeNs",
+      "    before.ino !== listed.ino ||\n" +
+      "    before.size !== listed.size ||\n" +
+      "    before.mtimeNs !== listed.mtimeNs ||\n" +
+      "    before.ctimeNs !== listed.ctimeNs",
     replace: "false",
     test: "a file replaced or edited after listing",
+  },
+  {
+    check: "File whose close fails",
+    find: "await file.close();\n  } catch {",
+    replace: "await file.close().catch(() => {});\n  } catch {",
+    test: "a file that cannot be closed",
   },
   {
     check: "File that changes while it is read",
     find:
       "before.size !== BigInt(bytes.byteLength) ||\n" +
-      "      before.size !== status.size ||\n" +
-      "      before.mtimeNs !== status.mtimeNs ||\n" +
-      "      before.ctimeNs !== status.ctimeNs",
+      "    before.size !== status.size ||\n" +
+      "    before.mtimeNs !== status.mtimeNs ||\n" +
+      "    before.ctimeNs !== status.ctimeNs",
     replace: "false",
     test: "a file that changes while it is read",
   },

@@ -806,6 +806,55 @@ test("a manifest that is not a UTF-8 JSON object is refused", () => {
   }
 });
 
+function list(name: string): string {
+  return `{"ffi":["./${name}.ffi.d.ts"]}`;
+}
+
+test("a manifest with a duplicate key is refused", () => {
+  const start = '{"name":"counter","version":"1.0.0",';
+  for (const text of [
+    `${start}"oseo":${list("a")},"oseo":${list("b")}}`,
+    // The same key in another spelling.
+    `${start}"oseo":${list("a")},"\\u006fseo":${list("b")}}`,
+    `${start}"oseo":{"ffi":["./a.ffi.d.ts"],"ffi":[]}}`,
+    `${start}"name":"other"}`,
+    `${start}"exports":{".":{"default":"./a.js","default":"./b.js"}}}`,
+    `${start}"list":[{"a":1,"b":[],"a":2}]}`,
+    `${start}"":1,"":2}`,
+  ]) {
+    assert.doesNotThrow(() => JSON.parse(text), text);
+    refused(readPackageFfiManifest(encode(text)), "duplicate-manifest-key");
+  }
+  // Equal keys in different objects, and key text inside a value, are fine.
+  for (const text of [
+    `${start}"a":{"x":1,"y":{"x":2}},"b":{"x":3},"c":[{"x":4},{"x":5}]}`,
+    `${start}"description":"\\"name\\":\\"x\\",{\\"name\\":1}\\\\","x":"name"}`,
+    `${start}"a":["name","version",["oseo"]],"b":{},"c":[]}`,
+    ` {\n "name" : "counter" ,\n "version" : "1.0.0" ,\n "x" : [ ] }\n`,
+  ]) {
+    assert.doesNotThrow(() => JSON.parse(text), text);
+    assert.equal(readPackageFfiManifest(encode(text)).kind, "manifest", text);
+  }
+});
+
+test("an inherited field is not a manifest field", () => {
+  const prototype: { oseo?: Field; name?: Field } = Object.prototype;
+  prototype.oseo = { ffi: ["./inherited.ffi.d.ts"] };
+  prototype.name = "inherited";
+  try {
+    const result = read({});
+    assert.equal(result.kind, "manifest");
+    assert.deepEqual(result.declarations, []);
+    refused(
+      readPackageFfiManifest(encode('{"version":"1.0.0"}')),
+      "missing-name",
+    );
+  } finally {
+    delete prototype.oseo;
+    delete prototype.name;
+  }
+});
+
 test("a valid manifest lists its declarations in order", () => {
   assert.deepEqual(read({}), {
     kind: "manifest",
@@ -1218,6 +1267,27 @@ test("a file replaced after it was read is refused", async () => {
       };
     },
   }));
+});
+
+test("a file that cannot be closed is refused", async () => {
+  await raced(
+    "unreadable-entry",
+    (root) => ({
+      ...hostPackageTreeAccess,
+      async open(path) {
+        const opened = await hostPackageTreeAccess.open(path);
+        if (path !== file(root)) return opened;
+        return {
+          ...opened,
+          async close() {
+            await opened.close();
+            throw new Error("EIO");
+          },
+        };
+      },
+    }),
+    /could not be closed/u,
+  );
 });
 
 test("a file that changes while it is read is refused", async () => {
