@@ -314,7 +314,7 @@ test(
         profile: "scalar-entry",
         numRuns: 3,
         seed: 0x6000ae01,
-        sizeLimit: "128 operand pairs",
+        sizeLimit: "1 to 128 operand pairs",
         timeLimitMilliseconds: 240000,
       },
     );

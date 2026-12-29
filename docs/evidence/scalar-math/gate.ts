@@ -43,11 +43,14 @@ const site = selected.runtime
   .getRuntimeInput()
   .assets.find((asset) => asset.name === "runtime_math.c");
 assert.ok(site);
-// The first line of the header is a stamp that covers absolute paths.
-const header = selected.header.slice(selected.header.indexOf("\n") + 1);
+// The first line of the header is a stamp that covers absolute paths, and
+// the adapter's name holds the runtime ABI. Neither is part of the design.
+const header = selected.header
+  .slice(selected.header.indexOf("\n") + 1)
+  .replaceAll(/oseo_ffi_m5_\d+_/gu, "oseo_ffi_");
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
-console.log("scalar.h", Buffer.byteLength(header), digest(header));
+console.log("scalar.h", digest(header));
 console.log(
   "runtime_math.c",
   digest(await selected.host.readTextFile(site.url)),
@@ -166,8 +169,14 @@ const module: typeof import("../../../tests/scalar-entry/math/select.ts") =
 const target = compiler.targetForExecutionHost(original.executionHost!)!;
 const cache = original.cache!;
 const published: string[] = [];
-const isolated = {
+let consumed = false;
+const isolated: typeof original = {
   ...original,
+  run(request) {
+    // Only a link names the published archive among its inputs.
+    consumed ||= request.args.some((arg) => arg === published[0]);
+    return original.run(request);
+  },
   cache: {
     acquireFileLock: cache.acquireFileLock,
     hasFile: cache.hasFile,
@@ -220,10 +229,14 @@ const cold = await link("enabled");
 assert.equal(cold.exitStatus, 0, cold.stderr);
 assert.equal(published.length, 1);
 assert.ok(published[0]!.includes(prepared.archiveKey));
+consumed = false;
 assert.deepEqual(await link("enabled"), cold);
 assert.equal(published.length, 1);
+assert.ok(consumed, "A warm link has to use the published archive.");
+consumed = false;
 assert.deepEqual(await link("disabled"), cold);
 assert.equal(published.length, 1);
+assert.ok(!consumed);
 for (const name of ["unary.ts", "product.ts", "word.ffi.d.ts"]) {
   const path = join(entries, "math", name);
   // eslint-disable-next-line no-await-in-loop -- Change one input at a time.

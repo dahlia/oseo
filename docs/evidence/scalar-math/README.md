@@ -13,7 +13,7 @@ limits, and the full gates are open, and the C helpers remain the default.
 
 The [screen](./SCREEN.md) and the [protocol](./PROTOCOL.md) were committed at
 `a511ab52`, before the candidate was written. The candidate is `b42b4029`. It
-was built and measured once. Nothing in its generated C changed afterwards.
+was judged on its first run, and nothing in its generated C changed afterwards.
 
 
 Decision
@@ -97,18 +97,18 @@ Replay
 ------
 
 Replay from the revision that holds this record, because it has the tightened
-harness. *gate.ts* prints two SHA-256 digests. The first is over the generated
-*scalar.h* without its first line, a stamp that covers absolute paths, and the
-second is over the routed *runtime\_math.c*. The measured C had these:
+harness. *gate.ts* prints the SHA-256 digests of the generated *scalar.h* and
+the routed *runtime\_math.c*. The first leaves out the header's stamp line,
+which covers absolute paths, and the runtime ABI number in the adapter's name.
+The C measured first, on `m5-170`, and the C at this revision both have these
+digests:
 
 ~~~~ text
-8bb717b837faa1b8e94efeffbf13bf1f28ba16cd07de39a99c7e82ba1be1ffc2
+887f288716d1a0828f3e2255b53c25280392d50a78a48e3233fbb9e43cd83e8b
 a0d82e02517b023f5c7db570c11beafa3e93221c9d9980aa3e7ff72ef7b0ee8f
 ~~~~
 
-The measured header has 4,445 bytes without the stamp. Its adapter's name holds
-the runtime ABI number, which was `m5-170`, so a later ABI changes the first
-digest and nothing else in the header.
+The header has 4,445 bytes without its stamp line.
 
 ~~~~ sh
 (
