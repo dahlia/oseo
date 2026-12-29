@@ -88,7 +88,7 @@ export function glibcNames(bytes: Uint8Array): ReadonlySet<string> {
   return names;
 }
 
-/** Read the C names that the libSystem stubs export on AArch64. */
+/** Read the C and class names that the libSystem stubs export on AArch64. */
 export function darwinNames(stubs: string): ReadonlySet<string> {
   const names = new Set<string>();
   let relevant = false;
@@ -96,9 +96,14 @@ export function darwinNames(stubs: string): ReadonlySet<string> {
     /^\s+(?:- )?([a-z-]+):\s+\[([^\]]*)\]/gmu,
   )) {
     if (key === "targets") relevant = /\barm64/u.test(list);
-    if (!relevant || !key?.endsWith("symbols")) continue;
+    const classes = key === "objc-classes";
+    if (!relevant || !(classes || key?.endsWith("symbols"))) continue;
     for (const item of list.split(",")) {
       const name = item.trim().replace(/^'|'$/gu, "");
+      if (classes) {
+        names.add(`OBJC_CLASS_$_${name}`).add(`OBJC_METACLASS_$_${name}`);
+        continue;
+      }
       // Linker directives start with `$`. A suffix such as `$NOCANCEL`
       // selects a variant of the same C function.
       if (name.startsWith("_")) names.add(name.slice(1).split("$")[0]!);
@@ -161,7 +166,7 @@ async function muslNames(zig: string): Promise<ReadonlySet<string>> {
 function render(names: Iterable<string>): string {
   const lines = [""];
   for (const name of [...names].toSorted()) {
-    if (!/^[A-Za-z0-9_]+$/u.test(name))
+    if (!/^[A-Za-z0-9_$]+$/u.test(name))
       throw new Error(`Unexpected system symbol name: ${name}.`);
     const line = lines.at(-1)!;
     if (line !== "" && line.length + 1 + name.length <= 80)

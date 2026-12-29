@@ -353,6 +353,13 @@ int variant(void) { return 1; }
     reason: /definition of open\$NOCANCEL, .*system libraries/u,
     only: "macos-aarch64",
   },
+  {
+    sources: {
+      "a.c": `int queue __asm__("_OBJC_CLASS_$_OS_dispatch_queue") = 1;\n`,
+    },
+    reason: /definition of OBJC_CLASS_\$_OS_dispatch_queue, .*system lib/u,
+    only: "macos-aarch64",
+  },
 ];
 
 test("refuses collisions in each object format", { skip }, async () => {
@@ -553,7 +560,16 @@ test("the Darwin list covers AArch64 C names", () => {
     weak-symbols:    [ _weakly ]
     objc-classes:    [ NSThing ]
 `);
-  assert.deepEqual([...names], ["open", "shared", "weakly"]);
+  assert.deepEqual(
+    [...names],
+    [
+      "open",
+      "shared",
+      "weakly",
+      "OBJC_CLASS_$_NSThing",
+      "OBJC_METACLASS_$_NSThing",
+    ],
+  );
 });
 
 const inventory = (name: string) =>
@@ -1030,29 +1046,40 @@ void free(void *value) { (void)value; }
         const result = await concrete.run(request);
         assert.equal(result.exitStatus, 0, result.stderr);
       }
-      const unlisted: SdkSymbols = new Map([
-        [
-          "malloc",
+      const definition = {
+        binding: "strong" as const,
+        hidden: false,
+        archive: "provider.a",
+        member: "shadow.o",
+      };
+      const inspect = (name: string, versions: readonly string[]) => {
+        const sdk: SdkSymbols = new Map([
           [
-            {
-              name: "malloc",
-              binding: "strong",
-              version: undefined,
-              hidden: false,
-              versionedOnly: false,
-              archive: "provider.a",
-              member: "shadow.o",
-            },
+            name,
+            versions.map((version, index) => ({
+              ...definition,
+              name,
+              version,
+              versionedOnly: index > 0,
+            })),
           ],
-        ],
-      ]);
-      await assert.rejects(
-        checkLinkedSymbols(target, plan.executablePath, unlisted, [], {
+        ]);
+        return checkLinkedSymbols(target, plan.executablePath, sdk, [], {
           names: new Set(),
           uncalled: new Set(),
-        }),
+        });
+      };
+      await assert.rejects(
+        inspect("malloc", ["V1"]),
         /malloc from provider\.a\(shadow\.o\) replaces a symbol/u,
       );
+      // The linker drops versions, so two of them have no single provider.
+      const only = await inspect("main", ["V2"]);
+      assert.deepEqual(
+        only.map(({ symbol }) => symbol),
+        ["main"],
+      );
+      assert.deepEqual(await inspect("main", ["V2", "V1"]), []);
     });
   },
 );

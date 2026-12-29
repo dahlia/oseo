@@ -754,9 +754,11 @@ function otherOwner(target: TargetName, name: string): string | undefined {
   if (linkerNames.has(name)) return "the linker or C startup files";
   if (sanitizerName.test(name)) return "a sanitizer runtime";
   // Darwin exports variants of a function under suffixed names, such as
-  // open$NOCANCEL. The table holds the name before the suffix.
+  // open$NOCANCEL. The table holds the name before the suffix, except for
+  // Objective-C classes.
   const base = target === "macos-aarch64" ? name.replace(/\$.*$/u, "") : name;
-  if (systemNames(target).has(base)) return `the ${target} system libraries`;
+  if ([name, base].some((n) => systemNames(target).has(n)))
+    return `the ${target} system libraries`;
   if (compilerRuntimeNames.has(name)) return "the compiler runtime";
   return undefined;
 }
@@ -767,7 +769,7 @@ export interface SdkSymbol extends NativeObjectSymbol {
   readonly member: string;
 }
 
-/** Every definition that a plain reference could select from the SDK. */
+/** Every definition in the SDK, by its name without a version. */
 export type SdkSymbols = ReadonlyMap<string, readonly SdkSymbol[]>;
 
 const where = ({ archive, member }: SdkSymbol) => `${archive}(${member})`;
@@ -814,7 +816,7 @@ export function checkSdkArchives(
           );
         }
         const definition = { ...symbol, archive, member: object.name };
-        if (!symbol.versionedOnly) append(symbols, symbol.name, definition);
+        append(symbols, symbol.name, definition);
         // A default version defines both the plain name and that version.
         if (!symbol.versionedOnly)
           append(definitionsOf, symbol.name, definition);
@@ -992,7 +994,7 @@ export async function checkRuntimeArchive(
     }
   }
   for (const name of references) {
-    const found = sdk.get(name) ?? [];
+    const found = (sdk.get(name) ?? []).filter((d) => !d.versionedOnly);
     if (found.length > 1)
       problems.push(
         `The runtime needs ${name}, which is defined more than once: ` +
@@ -1116,7 +1118,8 @@ export async function checkLinkedSymbols(
         `${symbol} from ${definitions.map(where).join(", ")} replaces a ` +
           "symbol that a shared system library uses.",
       );
-    // Merged weak or common definitions have no single provider.
+    // Merged weak or common definitions have no single provider. Zig's linker
+    // drops ELF versions, so several versions cannot be told apart either.
     if (definition == null || others.length > 0) continue;
     // Linking turns hidden symbols into local ones, which a static function
     // elsewhere may share. Only a reference proves where they came from.
