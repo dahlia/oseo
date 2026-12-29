@@ -1,0 +1,46 @@
+"""Observe one executable of the math program and check it for gaps.
+
+    python3 measure.py EXECUTABLE ordinary|forced RUN
+
+It writes EXECUTABLE-GC-RUN.rows and EXECUTABLE-GC-RUN.out.
+"""
+import os
+import re
+import subprocess
+import sys
+
+path, gc, run = sys.argv[1:]
+dispatcher = "oseo_internal_math_builtin_dispatch"
+provider = "oseo_internal_number_to_uint32"
+# Four conversion or iterator callbacks and check(), which no dispatch calls.
+callbacks = [f"generated_c_oseo_function_{i}" for i in range(5)]
+# Any function that can hold a numeric body, with GCC's clone suffixes.
+body = re.compile(
+    r"(math_(unary_value|round|sign|clz32|imul)|oseo_scalar_\w+)(\.|$)")
+
+symbols = {}
+for line in subprocess.check_output(["nm", path], text=True).splitlines():
+    fields = line.split()
+    if len(fields) == 3 and fields[1] in "tT":
+        symbols[fields[2]] = fields[0]
+names = [dispatcher, provider, *callbacks]
+names += sorted(name for name in symbols if body.match(name))
+output = f"{path}-{gc}-{run}"
+with open(output + ".watch", "w") as file:
+    file.writelines(f"{symbols[name]} {name}\n" for name in names)
+environment = {**os.environ, "OBSERVE": output + ".watch"}
+if gc == "forced":
+    environment["OSEO_GC_EVERY_SAFEPOINT"] = "1"
+else:
+    assert gc == "ordinary"
+with open(output + ".out", "w") as out, open(output + ".rows", "w") as rows:
+    subprocess.run([path], env=environment, stdout=out, stderr=rows,
+                   check=True)
+with open(output + ".rows") as file:
+    lines = [line.split() for line in file]
+# 37 siblings, 17 primitive calls, and 81 of the 108 limit cases. The other
+# 27 cases stop at the call-depth limit before the dispatcher.
+assert sum(name == "peak" for _, name, *_ in lines) == 135
+assert sum(name in callbacks for _, name, *_ in lines) == 54
+with open(output + ".out") as file:
+    assert len(file.readlines()) == 108
