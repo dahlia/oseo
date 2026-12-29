@@ -404,7 +404,7 @@ export function createModuleTraceRecorder(
    * What lookups and packages have established about each canonical manifest.
    */
   const canonicalFacts = new Map<string, ManifestFacts>();
-  /** The module that each selected URL led to. */
+  /** The canonical file or module that each URL led to. */
   const destinations = new Map<string, string>();
   const packages = new Map<string, ModulePackageObservation>();
   const requests: RequestState[] = [];
@@ -414,6 +414,13 @@ export function createModuleTraceRecorder(
     readonly root: ModuleRootObservation | undefined;
   }[] = [];
   const visits = new Map<string, VisitState>();
+
+  /** Whether a URL led somewhere else earlier in this build. */
+  const redirected = (url: string, canonicalUrl: string): boolean => {
+    const earlier = destinations.get(url);
+    if (earlier == null) destinations.set(url, canonicalUrl);
+    return earlier != null && earlier !== canonicalUrl;
+  };
 
   /**
    * Add facts about one manifest file, which every symlinked path to it and
@@ -435,13 +442,17 @@ export function createModuleTraceRecorder(
   const observeManifest = (
     manifest: ModuleManifestObservation,
   ): string | undefined => {
-    const earlier = manifests.get(manifest.observedUrl);
+    const { canonicalUrl, observedUrl } = manifest;
+    const earlier = manifests.get(observedUrl);
     const merged = { ...manifest, ...earlier };
-    manifests.set(manifest.observedUrl, merged);
+    manifests.set(observedUrl, merged);
+    if (canonicalUrl != null && redirected(observedUrl, canonicalUrl)) {
+      return "canonicalUrl";
+    }
     const field =
       earlier == null
         ? undefined
-        : contradiction(earlier, manifest, ["canonicalUrl", ...manifestFacts]);
+        : contradiction(earlier, manifest, manifestFacts);
     return (
       field ??
       (merged.canonicalUrl == null
@@ -509,13 +520,12 @@ export function createModuleTraceRecorder(
       const field = observePackage(observation.package);
       if (field != null) conflicts.push(`package ${field}`);
     }
-    if (destination != null && observation.selectedUrl != null) {
-      const settled = destinations.get(observation.selectedUrl);
-      if (settled == null) {
-        destinations.set(observation.selectedUrl, destination);
-      } else if (settled !== destination) {
-        conflicts.push("canonicalId");
-      }
+    if (
+      destination != null &&
+      observation.selectedUrl != null &&
+      redirected(observation.selectedUrl, destination)
+    ) {
+      conflicts.push("canonicalId");
     }
     const earlier = canonicalId == null ? undefined : facts.get(canonicalId);
     if (earlier != null) {
@@ -530,8 +540,11 @@ export function createModuleTraceRecorder(
       if (field != null) conflicts.push("sourceDigest");
     }
     // A package's facts belong together, so a contradiction about it keeps
-    // the earlier ones as a whole.
-    let modulePackage = earlier?.package;
+    // the earlier ones as a whole. A module with none keeps only the instance
+    // it was found in.
+    const rootUrl = observation.package?.rootUrl;
+    let modulePackage =
+      earlier?.package ?? (rootUrl == null ? undefined : { rootUrl });
     if (!conflicts.some((field) => field.startsWith("package "))) {
       // Two partial observations of a module can identify an instance that
       // neither one names alone.

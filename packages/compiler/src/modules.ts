@@ -446,6 +446,20 @@ interface PendingFinding {
   readonly finding: PackageFindingClassification;
 }
 
+/** Whether a source is JSON where the host reported otherwise, or not. */
+function contradictsFormat(
+  loaded: ModuleLoadResult | undefined,
+  format: ModuleFileObservation["format"],
+): boolean {
+  const source = loaded?.source;
+  return (
+    source != null &&
+    format != null &&
+    format !== "unknown" &&
+    (source.kind === "json") !== (format === "json")
+  );
+}
+
 /** A failed load leaves only the identity to tell the two kinds apart. */
 function visitKind(
   canonicalId: string,
@@ -544,6 +558,19 @@ async function discoverModules(
       return completed;
     });
 
+  /** Add facts about a module, and compare its format with its source. */
+  const observeModule = (
+    canonicalId: string | undefined,
+    observation: ModuleFileObservation | undefined,
+    loaded: ModuleLoadResult | undefined,
+  ): string | undefined => {
+    const conflict = recorder.observe(canonicalId, observation);
+    if (conflict != null || canonicalId == null) return conflict;
+    return contradictsFormat(loaded, recorder.facts(canonicalId)?.format)
+      ? "format"
+      : undefined;
+  };
+
   /** Resolve a referrer's sites in source order, reporting failures. */
   const resolveSites = async (
     referrer: ModuleRequestReferrer,
@@ -578,9 +605,10 @@ async function discoverModules(
       const result = await resolver.resolve(referrer.id, site.specifier);
       const { canonicalId, observation } = result;
       const failed = canonicalId == null || result.diagnostics.length > 0;
-      const conflict = recorder.observe(
+      const conflict = observeModule(
         failed ? undefined : canonicalId,
         observation,
+        canonicalId == null ? undefined : loadedSources.get(canonicalId),
       );
       recorder.settle(
         request,
@@ -649,7 +677,7 @@ async function discoverModules(
     let loaded = loadedSources.get(canonicalId);
     if (loaded == null) {
       loaded = await loader.load(canonicalId, referrer);
-      const conflict = recorder.observe(canonicalId, loaded.observation);
+      const conflict = observeModule(canonicalId, loaded.observation, loaded);
       recorder.visit(
         canonicalId,
         visitKind(canonicalId, loaded),
