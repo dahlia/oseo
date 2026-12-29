@@ -319,6 +319,16 @@ test("keeps exact files and synthetic module identities", async () => {
   }
 });
 
+test("gives both module loaders the same default runtime ABI", async () => {
+  const { loader } = createFileModuleResolution(fixture(new Map()));
+  const loaded = await loader.load("node:process");
+  assert.ok(loaded.builtin?.sourceHash);
+  assert.deepEqual(
+    loaded,
+    await createFileModuleLoader(createNodeHost()).load("node:process"),
+  );
+});
+
 test("enables extra executable conditions except types", () => {
   const index = fixture(new Map());
   assert.throws(

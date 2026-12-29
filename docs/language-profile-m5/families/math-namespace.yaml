@@ -20,6 +20,8 @@ evidence:
     references:
       - tests/native/fixtures/math-namespace.ts
       - tests/property/m5-math-namespace.property.test.ts
+      - tests/property/scalar-entry.property.test.ts
+      - tests/runtime-scalar-entry.test.ts
   fixed:
     status: covered
     references:
@@ -35,6 +37,7 @@ evidence:
     status: covered
     references:
       - tests/property/m5-math-namespace.property.test.ts
+      - tests/property/scalar-entry.property.test.ts
   guard-fallback:
     status: covered
     references:
@@ -47,6 +50,7 @@ evidence:
       - tests/native.ts
       - tests/native/fixtures/math-namespace.ts
       - tests/property/m5-math-namespace.property.test.ts
+      - tests/runtime-scalar-entry.test.ts
   standards:
     status: covered
     references:
@@ -55,6 +59,7 @@ evidence:
   structural:
     status: covered
     references:
+      - packages/cli/tests/generate-math-scalar.test.ts
       - packages/parser-babel/tests/basics.test.ts
       - packages/runtime-c/tests/builtin-code-registry.test.ts
       - packages/runtime-c/tests/intrinsic-graph.test.ts

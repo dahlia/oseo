@@ -344,7 +344,10 @@ Ownership follows the plan's target layout:
     the realm's `Math.random` draw, whose xorshift128+ state *runtime\_core.c*
     seeds from the realm's initialization ordinal. It owns no numeric
     conversion of its own: `ToNumber`, `ToUint32`, and Number::exponentiate
-    stay with *runtime\_primitive.c*;
+    stay with *runtime\_primitive.c*. The results of `Math.round()`,
+    `Math.sign()`, `Math.clz32()`, and `Math.imul()` come from
+    `runtime_math_scalar.generated.h`, produced from the runtime's TypeScript
+    bodies;
  -  *runtime\_uri.c*: the four URI handling functions of 19.2.6, the Encode and
     Decode operations they share, the unescaped and preserved ASCII sets that
     separate the two pairs, the UTF-8 transformation both directions run, and

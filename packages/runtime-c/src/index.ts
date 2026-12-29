@@ -19,7 +19,7 @@
 import type { RuntimeInput, RuntimeInputProvider } from "@oseo/compiler";
 
 const runtimeInput: RuntimeInput = {
-  abiVersion: "m5-171",
+  abiVersion: "m5-172",
   assets: [
     {
       kind: "header",
@@ -255,6 +255,14 @@ const runtimeInput: RuntimeInput = {
       kind: "source",
       name: "runtime_regexp_symbol.c",
       url: new URL("../native/runtime_regexp_symbol.c", import.meta.url),
+    },
+    {
+      kind: "header",
+      name: "runtime_math_scalar.generated.h",
+      url: new URL(
+        "../native/runtime_math_scalar.generated.h",
+        import.meta.url,
+      ),
     },
     {
       kind: "source",

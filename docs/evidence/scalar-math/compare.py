@@ -1,9 +1,10 @@
 """Apply the resource limits of PROTOCOL.md to one build.
 
-    python3 compare.py DIRECTORY
+    python3 compare.py DIRECTORY [math|mixed]
 
-DIRECTORY holds three runs of c-math and ts-math in each collection mode.
-The exit status is 1 if any criterion fails. `rows.tsv` gets every figure.
+DIRECTORY holds three runs of both selections of the program in each
+collection mode. The exit status is 1 if any criterion fails. PROGRAM.tsv
+gets every figure.
 """
 import os
 import re
@@ -13,11 +14,19 @@ if not __debug__:
     sys.exit("Run without PYTHONOPTIMIZE, which drops the checks.")
 
 directory = sys.argv[1]
+program = sys.argv[2] if len(sys.argv) > 2 else "math"
 provider = "oseo_internal_number_to_uint32"
-# Dispatches that reach each body the compiler keeps as a function.
-bodies = {"math_unary_value": 75, "math_imul": 18, "oseo_scalar_product": 18}
+# Dispatches, callbacks, provider entries, output lines, and the dispatches
+# that reach a unary body and a product, if it is a separate function.
+dispatches, callbacks, providers, printed, unary, products = {
+    "math": (135, 54, 52, 108, 75, 18),
+    "mixed": (94, 10, 92, 1, 42, 42),
+}[program]
+callback = ("generated_c_", "oseo_dispatch_function")
+bodies = {"math_unary_value": unary, "math_imul": products,
+          "oseo_scalar_product": products}
 failures = 0
-table = open(os.path.join(directory, "rows.tsv"), "w")
+table = open(os.path.join(directory, f"{program}.tsv"), "w")
 print("gc dispatch point C candidate", file=table)
 
 
@@ -26,18 +35,18 @@ def load(selection, gc):
     runs = []
     for run in "123":
         rows = {}
-        name = f"{selection}-math-{gc}-{run}"
+        name = f"{selection}-{program}-{gc}-{run}"
         with open(os.path.join(directory, name + ".rows")) as file:
             for line in file:
                 dispatch, point, figure, extra = line.split()
                 points = rows.setdefault(int(dispatch), [])
                 nest = 0 if point == "peak" else int(extra)
                 points.append((point, int(figure), nest))
-        assert set(rows) == set(range(1, 136)), name
+        assert set(rows) == set(range(1, dispatches + 1)), name
         points = [p for row in rows.values() for p, _, _ in row]
-        assert sum(p.startswith("generated_c_") for p in points) == 54, name
-        assert points.count("peak") == 135, name
-        assert points.count(provider) == 52, name
+        assert sum(p.startswith(callback) for p in points) == callbacks
+        assert points.count("peak") == dispatches, name
+        assert points.count(provider) == providers, name
         # A body counts as merged only if the executable has no symbol for it.
         with open(os.path.join(directory, name + ".watch")) as file:
             watched = {line.split()[1] for line in file}
@@ -59,11 +68,11 @@ def load(selection, gc):
 
 
 def summary(points):
-    callbacks = [f for p, f, _ in points if p.startswith("generated_c_")]
+    entered = [f for p, f, _ in points if p.startswith(callback)]
     body = [n for p, _, n in points if re.match("math_|oseo_scalar_", p)]
     bound = [n for p, _, n in points if p == provider]
     peak, = [f for p, f, _ in points if p == "peak"]
-    return callbacks, peak, max(body, default=1), bound
+    return entered, peak, max(body, default=1), bound
 
 
 def check(gc, dispatch, criterion, control, candidate):
@@ -90,10 +99,10 @@ for gc in ("ordinary", "forced"):
     for run in "123":
         texts = []
         for selection in ("c", "ts"):
-            name = f"{selection}-math-{gc}-{run}.out"
+            name = f"{selection}-{program}-{gc}-{run}.out"
             with open(os.path.join(directory, name)) as file:
                 texts.append(file.read())
-            assert len(texts[-1].splitlines()) == 108, name
+            assert len(texts[-1].splitlines()) == printed, name
         if texts[0] != texts[1]:
             failures += 1
             print("FAIL", gc, run, "slot-ceiling or depth-ceiling")
