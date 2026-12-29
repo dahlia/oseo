@@ -147,8 +147,11 @@ void oseo_internal_ffi_record_reclaim(OseoPrivateRecord *record) {
     OseoContext *context = record->owner;
     if (context == NULL) return;
     if (record->view != NULL) record->view->record = NULL;
-    context->ffi_record = record->outer;
-    /* The site may have rooted its result above the record by now. */
+    /* A site may reclaim its records in any order, and may have rooted its
+     * result above this one by now. */
+    OseoPrivateRecord **lent = &context->ffi_record;
+    while (*lent != NULL && *lent != record) lent = &(*lent)->outer;
+    if (*lent != NULL) *lent = record->outer;
     OseoRootFrame **link = &context->roots;
     while (*link != NULL && *link != &record->frame) link = &(*link)->previous;
     if (*link != NULL) *link = record->frame.previous;

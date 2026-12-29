@@ -481,6 +481,20 @@ static void agents(void) {
     oseo_internal_ffi_record_reclaim(&record);
     assert(ctx->roots == &frames[0] && frames[0].previous == &site.frame);
     oseo_roots_pop(ctx, &frames[0]);
+    /* Or lent another record, which stays usable without this one. */
+    assert(oseo_internal_ffi_record_lend(ctx, &record,
+        &oseo_ffi_record_fields, site.slots, 3u, NULL, &unused, &refused));
+    assert(oseo_internal_ffi_record_lend(ctx, &later,
+        &oseo_ffi_record_fields, site.slots, 3u, NULL, &token, &refused));
+    oseo_internal_ffi_record_reclaim(&record);
+    assert(ctx->ffi_record == &later && later.outer == NULL);
+    assert(ctx->roots == &later.frame && later.frame.previous == &site.frame);
+    for (int i = 0; i < 3; ++i) oseo_roots_push(ctx, &frames[i]);
+    checked(oseo_private_record_adopt(ctx, &view, token, granted, 1u));
+    checked(oseo_private_record_key(ctx, &view, token, zero));
+    for (int i = 2; i >= 0; --i) oseo_roots_pop(ctx, &frames[i]);
+    oseo_internal_ffi_record_reclaim(&later);
+    assert(ctx->ffi_record == NULL && ctx->roots == &site.frame);
     oseo_private_record_release(&view);
     oseo_internal_ffi_record_reclaim(&record);
     oseo_context_destroy(&other);
