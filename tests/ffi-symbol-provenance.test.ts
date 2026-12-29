@@ -291,6 +291,17 @@ int abs(int value) { return value; }
     only: "elf",
   },
   {
+    sources: {
+      "a.c": versionedSource,
+      "b.c": `int copy_old(void);
+__asm__(".symver copy_old,api@@V1");
+int copy_old(void) { return 3; }
+`,
+    },
+    reason: /api@V1 is defined more than once/u,
+    only: "elf",
+  },
+  {
     sources: { "a.c": "int __udivti3(void) { return 1; }\n" },
     reason: /__udivti3, which belongs to/u,
   },
@@ -561,6 +572,9 @@ int sdk_answer(void) { return sdk_helper() + 1; }
 __attribute__((weak)) int sdk_weak(void) { return 1; }
 `,
   "helper.c": `int sdk_helper(void);
+__attribute__((used)) static double ldexp(double value, int exponent) {
+  return value + exponent;
+}
 int sdk_helper(void) { return 40; }
 `,
   "unused.c": `int sdk_unused(void);

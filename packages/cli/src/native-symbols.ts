@@ -815,9 +815,11 @@ export function checkSdkArchives(
         }
         const definition = { ...symbol, archive, member: object.name };
         if (!symbol.versionedOnly) append(symbols, symbol.name, definition);
-        // A plain name and its default version are one definition.
-        const versioned = symbol.versionedOnly ? `@${symbol.version}` : "";
-        append(definitionsOf, symbol.name + versioned, definition);
+        // A default version defines both the plain name and that version.
+        if (!symbol.versionedOnly)
+          append(definitionsOf, symbol.name, definition);
+        if (symbol.version != null)
+          append(definitionsOf, `${symbol.name}@${symbol.version}`, definition);
       }
     }
   }
@@ -1047,29 +1049,31 @@ function systemProvider(
   symbol: string,
   library: string,
 ): NativeSymbolProvider | undefined {
-  const addresses = image.defined.get(symbol);
-  if (addresses != null) {
-    // Zig keeps a local alias for each definition from compiler-rt.
-    const copies = image.defined.get(`compiler_rt.${symbol}`) ?? [];
-    if (copies.some((address) => addresses.includes(address)))
-      return compilerRuntimeReplacements.has(symbol)
-        ? { symbol, kind: "toolchain", library: "compiler_rt" }
-        : undefined;
-    // A static profile leaves no import. The archive checks already ruled
-    // out the runtime and the SDK, so libc is the only other definition.
-    return target.abi === "musl" && systemNames(target.name).has(symbol)
-      ? { symbol, kind: "system", library }
+  // An import settles the provider, even if some member has a static function
+  // of the same name.
+  if (image.imports.has(symbol)) {
+    const actual = image.imports.get(symbol);
+    if (actual === library) return { symbol, kind: "system", library };
+    // ASan's shared runtime intercepts libc calls without a symbol version.
+    const sanitizer = image.libraries.find((name) =>
+      name.startsWith("libasan.so."),
+    );
+    return actual == null && sanitizer != null
+      ? { symbol, kind: "toolchain", library: sanitizer }
       : undefined;
   }
-  if (!image.imports.has(symbol)) return undefined;
-  const actual = image.imports.get(symbol);
-  if (actual === library) return { symbol, kind: "system", library };
-  // ASan's shared runtime intercepts libc calls without a symbol version.
-  const sanitizer = image.libraries.find((name) =>
-    name.startsWith("libasan.so."),
-  );
-  return actual == null && sanitizer != null
-    ? { symbol, kind: "toolchain", library: sanitizer }
+  const addresses = image.defined.get(symbol);
+  if (addresses == null) return undefined;
+  // Zig keeps a local alias for each definition from compiler-rt.
+  const copies = image.defined.get(`compiler_rt.${symbol}`) ?? [];
+  if (copies.some((address) => addresses.includes(address)))
+    return compilerRuntimeReplacements.has(symbol)
+      ? { symbol, kind: "toolchain", library: "compiler_rt" }
+      : undefined;
+  // A static profile leaves no import. The archive checks already ruled
+  // out the runtime and the SDK, so libc is the only other definition.
+  return target.abi === "musl" && systemNames(target.name).has(symbol)
+    ? { symbol, kind: "system", library }
     : undefined;
 }
 
