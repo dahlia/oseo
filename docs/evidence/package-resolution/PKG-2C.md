@@ -53,7 +53,9 @@ Decisions
     Node.js's spelling, which writes `~` as `%7E`, while FFI registration and
     the earlier resolver wrote `~`. Unreserved characters are now always
     decoded. A literal percent sign stays `%25`, so *a~b.js* and *a%7Eb.js*
-    remain two modules.
+    remain two modules. `fileModuleUrl()` turns a real path into that spelling
+    for the index, the entry, and FFI registration, and gives no URL when none
+    names the exact path.
  -  Only hosts whose `readTextFile()` reads the local filesystem use the index.
     `readsLocalFiles()` recognizes a copy of a host too, until the copy replaces
     that function. Other hosts supply their own text, so they keep
@@ -62,7 +64,8 @@ Decisions
     nothing on disk to resolve. The CLI recognizes these by URL before it asks
     the index. Loaders still check which modules import them.
  -  A written path such as *link/../main.js* opens the file that the operating
-    system opens. Its identity is that file's real path.
+    system opens. Its identity is that file's real path. A path that opens
+    nothing, such as *absent/../main.js* or *main.js/*, is refused as before.
  -  A late package assignment repeats the affected lookups. When a module or
     Script turns out to be in a package that was unknown when its requests
     resolved, discovery resolves them again. A different target, selected URL,

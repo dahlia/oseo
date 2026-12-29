@@ -43,7 +43,7 @@ import {
   renameClaimedCacheLockDirectory,
 } from "./cache-files.ts";
 
-import { canonicalizeFileModuleUrl } from "./module-url.ts";
+import { canonicalizeFileModuleUrl, fileModuleUrl } from "./module-url.ts";
 
 import type { PackageIndex } from "./package-index.ts";
 import {
@@ -57,7 +57,7 @@ import {
   validateProcessStreams,
 } from "./spawn-protocol.ts";
 
-export { canonicalizeFileModuleUrl };
+export { canonicalizeFileModuleUrl, fileModuleUrl };
 export { createPackageIndex } from "./package-index.ts";
 export type { PackageIndex, PackageIndexFailure } from "./package-index.ts";
 export { fileModuleResolutionFindings } from "./package-resolution.ts";

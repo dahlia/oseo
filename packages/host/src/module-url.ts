@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { fileURLToPath, pathToFileURL } from "node:url";
+
 function isUnreservedPathByte(value: number): boolean {
   return (
     (value >= 0x41 && value <= 0x5a) ||
@@ -38,4 +40,22 @@ export function canonicalizeFileModuleUrl(url: URL): string {
       : part.toUpperCase();
   });
   return canonical.href;
+}
+
+/**
+ * Spell an absolute path as module identities are spelled. The result names
+ * that exact path, so two paths never share a URL. A path that no URL can name
+ * has no result.
+ */
+export function fileModuleUrl(path: string): string | undefined {
+  const url = canonicalizeFileModuleUrl(pathToFileURL(path));
+  if (fileURLToPath(url) === path) return url;
+
+  // A trailing sentinel keeps the URL parser from trimming a control byte
+  // before it percent-encodes the path.
+  const preserved = canonicalizeFileModuleUrl(pathToFileURL(path + "x")).slice(
+    0,
+    -1,
+  );
+  return fileURLToPath(preserved) === path ? preserved : undefined;
 }

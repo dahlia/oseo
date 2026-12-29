@@ -28,8 +28,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
-import { chdir, cwd } from "node:process";
+import { dirname, join, relative, sep } from "node:path";
+import { chdir, cwd, platform } from "node:process";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
@@ -250,6 +250,8 @@ test("an entry path that opens nothing is refused", async () => {
       `${root}/absent/../main.mjs`,
       `${root}/main.mjs/../main.mjs`,
       `${root}/main.mjs/`,
+      // A colon does not make this name a URL.
+      `absent:${"/..".repeat(cwd().split(sep).length)}${root}/main.mjs`,
     ]) {
       for (const each of hosts) {
         const { exitStatus, stderr, traces } = await build(written, {
@@ -262,6 +264,26 @@ test("an entry path that opens nothing is refused", async () => {
     }
   });
 });
+
+test(
+  "an entry name keeps a character that a URL trims",
+  { skip: platform === "win32" ? "Windows has no such file name" : false },
+  async () => {
+    await tree(
+      { "main.mjs": "throw 1;\n", "main.mjs\u0001": "export {};\n" },
+      async (root) => {
+        for (const each of hosts) {
+          const { traces } = await build(join(root, "main.mjs\u0001"), {
+            host: each,
+          });
+          const [entry] = traces[0]?.roots ?? [];
+          assert.equal(entry?.canonicalId, `${fileId(root, "main.mjs")}%01`);
+          assert.equal(entry?.sourceDigest, digest("export {};\n"));
+        }
+      },
+    );
+  },
+);
 
 test("supplied text belongs to the path it was given for", async () => {
   await tree({ "lib/value.js": "export const value = 1;\n" }, async (root) => {

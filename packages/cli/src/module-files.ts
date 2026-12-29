@@ -27,7 +27,7 @@ import {
   type ModuleRootObservation,
 } from "@oseo/compiler";
 import {
-  canonicalizeFileModuleUrl,
+  fileModuleUrl,
   createFileModuleLoader,
   createFileModuleResolution,
   createPackageIndex,
@@ -37,7 +37,7 @@ import {
   readsLocalFiles,
 } from "@oseo/host";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 /** The module that an entry or Script path names. */
 export interface EntryIdentity {
@@ -119,7 +119,8 @@ async function locateEntry(
   path: string,
 ): Promise<EntryLocation> {
   const url = await writtenUrl(host, path);
-  if (host.describeFile == null || URL.canParse(path)) {
+  // Only a file URL is read as one. "a:b" is an ordinary file name.
+  if (host.describeFile == null || sourceReadLocation(path) instanceof URL) {
     return { opens: true, url };
   }
   const [written, normalized] = await Promise.all([
@@ -127,13 +128,10 @@ async function locateEntry(
     host.describeFile(fileURLToPath(url)),
   ]);
   if (written == null) return { opens: false, url };
-  return {
-    opens: true,
-    url:
-      written.realPath === normalized?.realPath
-        ? url
-        : canonicalizeFileModuleUrl(pathToFileURL(written.realPath)),
-  };
+  if (written.realPath === normalized?.realPath) return { opens: true, url };
+  const opened = fileModuleUrl(written.realPath);
+  if (opened == null) throw new Error("No file URL names the entry.");
+  return { opens: true, url: opened };
 }
 
 /**
@@ -154,9 +152,7 @@ async function filelessUrl(host: CompilerHost, url: string): Promise<string> {
     // eslint-disable-next-line no-await-in-loop -- Stop at the nearest one.
     const existing = await host.describeFile?.(directory);
     if (existing != null) {
-      return canonicalizeFileModuleUrl(
-        pathToFileURL(join(existing.realPath, ...missing)),
-      );
+      return fileModuleUrl(join(existing.realPath, ...missing)) ?? url;
     }
   }
   return url;

@@ -25,7 +25,7 @@ import {
   relative,
   resolve,
 } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { emitFfiAdapter } from "@oseo/backend-c";
 import {
   admitsFfiBinding,
@@ -54,6 +54,7 @@ import {
 } from "@oseo/compiler";
 import {
   canonicalizeFileModuleUrl,
+  fileModuleUrl,
   hashModuleSource,
   resolveFileModule,
 } from "@oseo/host";
@@ -139,7 +140,9 @@ async function rootFile(root: string, path: string): Promise<string> {
     if (!(await absent(join(dir, "package.json"))))
       throw new Error(`Nested package outside the root project: ${path}`);
   }
-  return canonicalizeFileModuleUrl(pathToFileURL(full));
+  const url = fileModuleUrl(full);
+  if (url == null) throw new Error(`No file URL names the path: ${path}`);
+  return url;
 }
 
 function sdkInput(
