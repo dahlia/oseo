@@ -18,7 +18,9 @@ The first stage of the [work plan](#work-plan),
 [Type 2 migration](#migrate-type-2-with-the-current-interfaces), is closed.
 It adopted nothing. Nineteen units are deferred, two moved to Type 3, and
 every C implementation in its scope stays. The
-[FFI stage](#complete-the-expanded-ffi-plan) is next. Both FFI previews
+[FFI stage](#complete-the-expanded-ffi-plan) is in progress. Its
+[status record](./docs/evidence/ffi-rollout/STATUS.md) lists the finished
+units and the maintainer decisions that the rest wait for. Both FFI previews
 remain pending, because no built-in has qualified through a generated
 adapter.
 
