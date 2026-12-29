@@ -53,6 +53,7 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-hook.test.ts": 120,
     // Provisional, as for the hook test, pending CI.
     "tests/runtime-ffi-record.test.ts": 120,
+    "tests/runtime-ffi-reentrant-probe.test.ts": 150,
     // Provisional: two fixture builds and one property build, pending CI.
     "tests/runtime-ffi-lease.test.ts": 90,
     "tests/property/ffi-lease.property.test.ts": 45,
@@ -225,6 +226,7 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-hook.test.ts": 120,
     // Provisional, as for the hook test, pending CI.
     "tests/runtime-ffi-record.test.ts": 120,
+    "tests/runtime-ffi-reentrant-probe.test.ts": 150,
     // Provisional: two fixture builds and one property build, pending CI.
     "tests/runtime-ffi-lease.test.ts": 90,
     "tests/property/ffi-lease.property.test.ts": 45,

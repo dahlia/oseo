@@ -362,6 +362,7 @@ deno test -A tests/runtime-ffi-completion.test.ts \
 """,
   "deno test -A tests/runtime-ffi-hook.test.ts",
   "deno test -A tests/runtime-ffi-record.test.ts",
+  "deno test -A tests/runtime-ffi-reentrant-probe.test.ts",
 ]
 
 [tasks."test:native"]
