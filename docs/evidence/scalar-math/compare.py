@@ -14,6 +14,8 @@ if not __debug__:
 
 directory = sys.argv[1]
 provider = "oseo_internal_number_to_uint32"
+# Dispatches that reach each body the compiler keeps as a function.
+bodies = {"math_unary_value": 75, "math_imul": 18, "oseo_scalar_product": 18}
 failures = 0
 table = open(os.path.join(directory, "rows.tsv"), "w")
 print("gc dispatch point C candidate", file=table)
@@ -36,6 +38,12 @@ def load(selection, gc):
         assert sum(p.startswith("generated_c_") for p in points) == 54, name
         assert points.count("peak") == 135, name
         assert points.count(provider) == 52, name
+        # A body counts as merged only if the executable has no symbol for it.
+        with open(os.path.join(directory, name + ".watch")) as file:
+            watched = {line.split()[1] for line in file}
+        for body in watched:
+            if re.match("math_|oseo_scalar_", body):
+                assert points.count(body) == bodies[body], (name, body)
         runs.append(rows)
     merged = {}
     for dispatch, points in runs[0].items():

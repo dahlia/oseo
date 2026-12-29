@@ -45,12 +45,11 @@ const site = selected.runtime
 assert.ok(site);
 // The first line of the header is a stamp that covers absolute paths, and
 // the adapter's name holds the runtime ABI. Neither is part of the design.
-const header = selected.header
-  .slice(selected.header.indexOf("\n") + 1)
-  .replaceAll(/oseo_ffi_m5_\d+_/gu, "oseo_ffi_");
+const unstamped = selected.header.slice(selected.header.indexOf("\n") + 1);
+const header = unstamped.replaceAll(/oseo_ffi_m5_\d+_/gu, "oseo_ffi_");
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
-console.log("scalar.h", digest(header));
+console.log("scalar.h", Buffer.byteLength(unstamped), digest(header));
 console.log(
   "runtime_math.c",
   digest(await selected.host.readTextFile(site.url)),
@@ -146,6 +145,15 @@ for (const [name, text] of Object.entries(programs)) {
     assert.equal(ts.text, c.text, name);
     assert.ok(ts.bytes * 100 <= c.bytes * 101, `${name} size`);
     const lines = c.text.trimEnd().split("\n");
+    if (name === "failures") {
+      assert.deepEqual(
+        lines.map((line) => line.split(" ").slice(0, 4).join(" ")),
+        ["round 1", "sign 1", "clz32 1", "imul 1", "imul 2"].flatMap((hook) => [
+          `${hook} 1 OSEO2001`,
+          `${hook} 2 not`,
+        ]),
+      );
+    }
     console.log(
       name,
       forced ? "forced" : "ordinary",

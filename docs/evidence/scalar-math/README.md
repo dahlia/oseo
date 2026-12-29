@@ -132,16 +132,18 @@ The header has 4,445 bytes without its stamp line.
 
 Review tightened the harness after the run. *compare.py* now pairs the
 provider's entries in order instead of taking their maximum, and *measure.py*
-also watches `math_call()`. The recorded rows pass the stricter comparison, and
-none of the six executables has a separate `math_call()`, so the run was not
-repeated. The three runs of each executable gave the same displacements and call
-depths.
+also watches `math_call()`. *compare.py* also counts the observations of every
+body that the compiler kept as a separate function. The rows of both runs pass
+the stricter comparison, and none of the six executables has a separate
+`math_call()`, so the run was not repeated. The three runs of each executable
+gave the same displacements and call depths.
 
-After a merge that moved the runtime ABI to `m5-171`, both selections were built
-and measured again at `a771c3c5` with the final harness. Every compared figure
-is the same as in the first run, and *gate.ts* passes in the three builds. This
-checks the merged runtime. It is not a second attempt, because the candidate's C
-differs only in the ABI number.
+After a merge that moved the runtime ABI to `m5-171`, both selections were
+built and measured again at `a771c3c5`. Every compared figure is the same as in
+the first run. This checks the merged runtime. It is not a second attempt,
+because the candidate's C differs only in the ABI number. *gate.ts* was
+tightened after that, and it passes in the three builds at the revision that
+holds this record.
 
 The first drafts of *failures.c* set the wrong attempt number, because
 `oseo_context_fail_allocation_at()` restarts the count. Their output was
