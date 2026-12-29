@@ -90,7 +90,10 @@ export interface ModuleRequestSite {
     readonly id: string;
     readonly kind: "module" | "script";
   };
-  /** The specifier as written. */
+  /**
+   * The decoded specifier of the request, before any package or import map.
+   * The byte range locates its spelling in the source.
+   */
   readonly specifier: string;
 }
 

@@ -18,18 +18,26 @@ Decisions
     lists only resolved ones. Linking and FFI checks keep the records they
     used before.
  -  A module's first load creates its visit. Later requests point to that
-    visit, so a module that fails once has one diagnostic however many
+    visit, so a module that fails once has one diagnostic, however many
     requests reach it. A request whose target it may not use has its own
     `refused` outcome.
  -  Package and scope references point to trace records. A nested *package.json*
     therefore stays separate from the manifest at the package root.
  -  The coordinator and PKG-2B agreed that a host may set
     `packageProvenance.classification` on a diagnostic. PKG-2B owns the
-    host's reason strings. Without one, discovery uses `unresolved` or
-    `unloadable`. An ordinary failure outside any package gets no provenance.
+    host's reason strings. When the host provides no classification, discovery
+    uses `unresolved` or `unloadable`. An ordinary failure outside any package
+    gets no provenance.
  -  Two different facts about the same module, package, or manifest fail the
     build with `OSEO3001`, in either order. A later lookup can still assign a
     package to a file first reached by its path.
+ -  Paths that lead to one canonical manifest keep separate records and must
+    agree on its contents. Provenance is completed when discovery ends, so a
+    module that failed first can still name a package found later.
+ -  A request's `specifier` is the decoded string, before any package or import
+    map. ADR 0033 asks for the specifier as written. Its byte range locates the
+    source spelling, and the Script interface carries no source text to copy
+    an escape sequence from.
  -  `ModuleGraphOptions.root` and `ScriptRequestReferrer.root` are additions to
     the agreed interface. They take the written path and the observation from
     `resolveEntry()`, which no other parameter could carry into the trace.

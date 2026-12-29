@@ -280,6 +280,19 @@ function withProvenance(
   };
 }
 
+/**
+ * The package a request reached. The module's own facts complete it, except
+ * for the requested name, which belongs to whichever request supplied them.
+ */
+function targetPackage(
+  requested: ModulePackageObservation | undefined,
+  established: ModulePackageObservation | undefined,
+): ModulePackageObservation | undefined {
+  if (established == null) return requested;
+  const { requestedName: _, ...instance } = established;
+  return mergePackage(requested, instance);
+}
+
 /** The origin of each module, recovered from a discovered graph. */
 function graphOrigins(graph: ModuleGraph): ReadonlyMap<string, ModuleOrigin> {
   const origins = new Map<string, ModuleOrigin>();
@@ -354,7 +367,7 @@ function withDiscoveryContext(
       withProvenance(diagnostic, compilerFindings.link, origins, {
         importerPackage: importer?.observation?.package,
         origin: request == null ? undefined : recordOrigin(request),
-        package: mergePackage(
+        package: targetPackage(
           request?.observation?.package,
           target?.observation?.package,
         ),
@@ -424,6 +437,20 @@ function supplies(loaded: ModuleLoadResult): boolean {
   );
 }
 
+/** What a finding is about, as known when it was reported. */
+interface FindingContext extends ModuleFailureSubject {
+  readonly notes?: readonly string[] | undefined;
+  readonly observation?: ModuleFileObservation | undefined;
+  readonly origin?: ModuleOrigin | undefined;
+}
+
+/** A finding whose package provenance is not complete yet. */
+interface PendingFinding {
+  readonly context: FindingContext;
+  readonly diagnostic: Diagnostic;
+  readonly finding: PackageFindingClassification;
+}
+
 /** A failed load leaves only the identity to tell the two kinds apart. */
 function visitKind(
   canonicalId: string,
@@ -457,7 +484,7 @@ async function discoverModules(
   entryRoot?: ModuleRootObservation,
 ): Promise<DiscoveryResult> {
   const recorder = createModuleTraceRecorder(resolver.activeConditions);
-  const diagnostics: Diagnostic[] = [];
+  const findings: PendingFinding[] = [];
   const modules: ModuleGraphNode[] = [];
   const discovered = new Set<string>();
   const loadedSources = new Map<string, ModuleLoadResult>();
@@ -474,42 +501,48 @@ async function discoverModules(
       : scripts.find((script) => script.canonicalId === referrer.id)?.root
           ?.observation?.package;
 
-  /** Report one finding with its notes, provenance, and trace record. */
+  /**
+   * Report one finding. Its provenance waits until discovery ends, because
+   * a later request can establish the package of a module that has already
+   * failed.
+   */
   const report = (
     diagnostic: Diagnostic,
     finding: PackageFindingClassification,
-    context: ModuleFailureSubject & {
-      readonly notes?: readonly string[] | undefined;
-      readonly observation?: ModuleFileObservation | undefined;
-      readonly origin?: ModuleOrigin | undefined;
-    },
+    context: FindingContext,
   ): void => {
-    const { canonicalId, notes, observation, origin, request } = context;
-    const completed = withNotes(
-      withProvenance(diagnostic, finding, origins, {
-        importerPackage:
-          origin == null ? undefined : referrerPackage(origin.referrer),
-        origin,
-        package: mergePackage(
-          observation?.package,
-          canonicalId == null
-            ? undefined
-            : recorder.facts(canonicalId)?.package,
-        ),
-        selection: observation?.selection,
-      }),
-      notes,
-    );
-    diagnostics.push(completed);
-    recorder.fail(completed, {
-      ...includePropertiesWhen(() =>
-        canonicalId == null ? undefined : { canonicalId },
-      ),
-      ...includePropertiesWhen(() =>
-        request == null ? undefined : { request },
-      ),
-    });
+    findings.push({ context, diagnostic, finding });
   };
+
+  /** Complete the findings, in the order they were reported. */
+  const completeFindings = (): readonly Diagnostic[] =>
+    findings.map(({ context, diagnostic, finding }) => {
+      const { canonicalId, notes, observation, origin, request } = context;
+      const completed = withNotes(
+        withProvenance(diagnostic, finding, origins, {
+          importerPackage:
+            origin == null ? undefined : referrerPackage(origin.referrer),
+          origin,
+          package: targetPackage(
+            observation?.package,
+            canonicalId == null
+              ? undefined
+              : recorder.facts(canonicalId)?.package,
+          ),
+          selection: observation?.selection,
+        }),
+        notes,
+      );
+      recorder.fail(completed, {
+        ...includePropertiesWhen(() =>
+          canonicalId == null ? undefined : { canonicalId },
+        ),
+        ...includePropertiesWhen(() =>
+          request == null ? undefined : { request },
+        ),
+      });
+      return completed;
+    });
 
   /** Resolve a referrer's sites in source order, reporting failures. */
   const resolveSites = async (
@@ -1017,6 +1050,7 @@ async function discoverModules(
       ),
     });
   }
+  const diagnostics = completeFindings();
   return {
     diagnostics,
     modules: discoveredModules,

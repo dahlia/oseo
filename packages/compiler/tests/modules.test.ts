@@ -34,6 +34,7 @@ import {
 import type {
   Diagnostic,
   ModuleFileObservation,
+  ModuleManifestObservation,
   ModuleGraph,
   ModuleLoadResult,
   ModuleResolutionResult,
@@ -2176,6 +2177,25 @@ test("rejects contradictory observations in either order", async () => {
         manifests: [{ ...widgetObservation.manifests[0], digest: "sha256:ff" }],
       },
     ],
+    [
+      "manifest version",
+      {
+        manifests: [{ ...widgetObservation.manifests[0], version: "2.0.0" }],
+      },
+    ],
+    [
+      // Another symlinked path to the same canonical manifest.
+      "manifest digest",
+      {
+        manifests: [
+          {
+            ...widgetObservation.manifests[0],
+            digest: "sha256:ff",
+            observedUrl: "file:///app/node_modules/alias/package.json",
+          },
+        ],
+      },
+    ],
   ];
   const modules = { [traceEntry]: [{ value: "first" }, { value: "second" }] };
   for (const [field, observation] of conflicts) {
@@ -2240,4 +2260,89 @@ test("rejects contradictory observations in either order", async () => {
   });
   assert.deepEqual(assigned.diagnostics, []);
   assert.equal(assigned.trace.visits.at(-1)?.package, 0);
+});
+
+test("compares every manifest fact that a build establishes", async () => {
+  const manifest = widgetObservation.manifests[0];
+  const { digest: _, ...undigested } = manifest;
+  const changed = { ...manifest, digest: "sha256:ff" };
+  const alias = "file:///app/node_modules/alias/package.json";
+  const plain = { canonicalId: widgetId, diagnostics: [] };
+  const buildManifests = (
+    ...observations: readonly (readonly ModuleManifestObservation[])[]
+  ) =>
+    buildTrace({
+      modules: {
+        [traceEntry]: observations.map((_manifests, index) => ({
+          value: `m${index}`,
+        })),
+      },
+      resolutions: Object.fromEntries(
+        observations.map((manifests, index) => [
+          `m${index}`,
+          { ...plain, observation: { manifests } },
+        ]),
+      ),
+    });
+  const message =
+    "The host reported a contradictory manifest digest in one build.";
+
+  // An incomplete first lookup does not hide a later disagreement.
+  const late = await buildManifests([undigested], [manifest], [changed]);
+  assert.deepEqual(
+    late.diagnostics.map((failure) => failure.message),
+    [message],
+  );
+  assert.deepEqual(late.trace.manifests, [{ ...manifest, index: 0 }]);
+
+  // Two lookups in one observation are compared with each other.
+  for (const observedUrl of [manifest.observedUrl, alias]) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const single = await buildManifests([
+      manifest,
+      { ...changed, observedUrl },
+    ]);
+    assert.deepEqual(
+      single.diagnostics.map((failure) => failure.message),
+      [message],
+    );
+  }
+
+  // Aliases that agree keep their own records.
+  const agreeing = await buildManifests([
+    manifest,
+    { ...manifest, observedUrl: alias },
+  ]);
+  assert.deepEqual(agreeing.diagnostics, []);
+  assert.deepEqual(
+    agreeing.trace.manifests.map(({ observedUrl }) => observedUrl),
+    [manifest.observedUrl, alias],
+  );
+});
+
+test("adds a package learned after its module failed", async () => {
+  const workspace = "file:///app/workspace.js";
+  const { format: _, ...observation } = widgetObservation;
+  const result = await buildTrace({
+    modules: {
+      "file:///app/consumer.js": [{ value: "alias" }],
+      [traceEntry]: [{ value: "./workspace.js" }, { value: "./consumer.js" }],
+    },
+    rejected: [workspace],
+    resolutions: {
+      alias: { canonicalId: workspace, diagnostics: [], observation },
+    },
+  });
+  assert.equal(result.graph, undefined);
+  assert.equal(result.diagnostics.length, 1);
+  const provenance = result.diagnostics[0]?.packageProvenance;
+  // The path that failed did not request the package by name.
+  const { requestedName: _name, ...instance } = widgetObservation.package;
+  assert.deepEqual(provenance?.package, instance);
+  assert.deepEqual(provenance?.selection, []);
+  assert.deepEqual(
+    provenance?.importerChain?.map((site) => site.specifier),
+    ["./workspace.js"],
+  );
+  assert.equal(result.trace.failures[0]?.diagnostic, result.diagnostics[0]);
 });
