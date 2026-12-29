@@ -305,16 +305,16 @@ test(
       fc.asyncProperty(
         fc.array(fc.tuple(mathOperand, mathOperand), {
           minLength: 1,
-          maxLength: 64,
+          maxLength: 128,
         }),
         compareMathScalar,
       ),
       {
         domain: "Math.round, sign, clz32, and imul operand pairs",
         profile: "scalar-entry",
-        numRuns: 6,
+        numRuns: 3,
         seed: 0x6000ae01,
-        sizeLimit: "64 operand pairs",
+        sizeLimit: "128 operand pairs",
         timeLimitMilliseconds: 240000,
       },
     );
