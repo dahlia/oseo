@@ -396,6 +396,7 @@ deno test -A tests/runtime-ffi-read-at-probe.test.ts \
 """,
   "deno test -A tests/user-ffi-root.test.ts",
   "deno test -A tests/package-resolution-trace.test.ts",
+  "deno test -A tests/package-resolution.test.ts",
 ]
 
 [tasks."test:native"]
