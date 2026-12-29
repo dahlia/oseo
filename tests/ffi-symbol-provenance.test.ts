@@ -366,17 +366,17 @@ static void sneak(void) { if (__asan_init) __asan_init(); }
     reason: /runs asan\.module_ctor outside any binding/u,
     only: "elf",
   },
-  {
+  ...["", ",interposing"].map((type) => ({
     sources: {
       "a.c": `extern int real(int);
 static int fake(int value) { return value; }
-__attribute__((used, section("__DATA,__interpose,interposing")))
+__attribute__((used, section("__DATA,__interpose${type}")))
 static int (*const pair[])(int) = {fake, real};
 `,
     },
     reason: /runs \S+ outside any binding/u,
-    only: "mach-o",
-  },
+    only: "mach-o" as const,
+  })),
   {
     sources: {
       "a.c": `extern int real(int);
@@ -502,8 +502,24 @@ int api(void) { return 1; }
           const renamed = Uint8Array.from(bytes);
           renamed.set(new TextEncoder().encode(name.padEnd(16)), last - 60);
           assert.ok(checked(target, renamed).has("other"), name);
+          renamed.set([0x42, 0x43, 0xc0, 0xde], last);
+          assert.throws(
+            () => checked(target, renamed),
+            /is not a native object for/u,
+          );
         }
       }
+      // A BSD member keeps its long name in front of the object.
+      const label = new TextEncoder().encode("__.SYMDEF".padEnd(12, "\0"));
+      const object = bytes.subarray(at);
+      const size = String(label.length + object.length).padEnd(10);
+      const disguised = Buffer.concat([
+        Buffer.from("!<arch>\n" + "#1/12".padEnd(48) + size + "`\n"),
+        label,
+        object,
+        Buffer.alloc(object.length % 2),
+      ]);
+      assert.ok(checked(target, disguised).has("api"));
       // Damage may go unnoticed, but it never escapes as another error.
       for (let i = 8; i < bytes.length; i += 37) {
         const damaged = Uint8Array.from(bytes);

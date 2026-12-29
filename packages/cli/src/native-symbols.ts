@@ -163,6 +163,11 @@ const isElf = (bytes: Uint8Array) =>
 const isMach = (bytes: Uint8Array) =>
   latin1.decode(bytes.subarray(0, 4)) === "\xcf\xfa\xed\xfe";
 
+/** ELF, Mach-O, universal Mach-O, bitcode, and wrapped bitcode. */
+const codeMagic = new Set([
+  0x464c457f, 0xfeedfacf, 0xbebafeca, 0xbfbafeca, 0xdec04342, 0x0b17c0de,
+]);
+
 /** Split GNU and BSD static archives, leaving out their symbol indexes. */
 function archiveEntries(
   bytes: Uint8Array,
@@ -172,6 +177,7 @@ function archiveEntries(
   if (latin1.decode(bytes.subarray(0, 8)) !== "!<arch>\n")
     throw new NativeSymbolError(`${label} is not a static archive.`);
   const entries: ArchiveEntry[] = [];
+  const indexes = new Set<string>();
   let longNames: Uint8Array | undefined;
   for (let offset = 8; offset < bytes.length;) {
     const header = latin1.decode(reader.slice(offset, 60));
@@ -179,15 +185,21 @@ function archiveEntries(
     if (!header.endsWith("`\n") || !/^\d+$/u.test(field))
       throw new RangeError();
     const size = Number(field);
-    const first = offset === 8;
     let contents = reader.slice(offset + 60, size);
     offset += 60 + size + (size % 2);
     let name = header.slice(0, 16).trimEnd();
-    // An object with one of these names would escape inspection, although the
-    // archive's own index can still lead the linker to it.
-    const metadata = !isElf(contents) && !isMach(contents);
-    if (metadata && (name === "/" || name === "/SYM64/")) continue;
-    if (metadata && name === "//") {
+    // An index or a name table comes once, before every object. Elsewhere, or
+    // with code in it, a member of that name could escape inspection although
+    // the archive's own index leads the linker to it.
+    const metadata = () => {
+      const unique = entries.length === 0 && !indexes.has(name);
+      indexes.add(name);
+      const code =
+        contents.length >= 4 && codeMagic.has(new Reader(contents).u32(0));
+      return unique && !code;
+    };
+    if ((name === "/" || name === "/SYM64/") && metadata()) continue;
+    if (name === "//" && metadata()) {
       longNames = contents;
       continue;
     }
@@ -206,15 +218,7 @@ function archiveEntries(
     } else {
       name = name.replace(/\/$/u, "");
     }
-    // Only the first member can be a BSD index. Another member with that name
-    // is an ordinary one, and so is an object in the first position.
-    if (
-      first &&
-      /^__\.SYMDEF(?:_64)?(?: SORTED)?$/u.test(name) &&
-      !isElf(contents) &&
-      !isMach(contents)
-    )
-      continue;
+    if (/^__\.SYMDEF(?:_64)?(?: SORTED)?$/u.test(name) && metadata()) continue;
     entries.push({ name, bytes: contents });
   }
   return entries;
@@ -515,10 +519,14 @@ function readMachObject(
     )
       return undefined;
     // Module initializers and terminators, interposing pairs, thread-local
-    // initializers, and compact initializer offsets.
+    // initializers, and compact initializer offsets. Apple's macro puts its
+    // interposing pairs in a regular section that dyld knows by name.
     if (
-      ![0x9, 0xa, 0xd, 0x15, 0x16].includes(section.type) ||
-      section.size === 0n
+      section.size === 0n ||
+      !(
+        [0x9, 0xa, 0xd, 0x15, 0x16].includes(section.type) ||
+        section.name === "__interpose"
+      )
     )
       continue;
     const names = Array.from(
