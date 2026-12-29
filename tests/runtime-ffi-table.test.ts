@@ -62,6 +62,7 @@ async function withTables(
   const directory = await mkdtemp(join(tmpdir(), "oseo-static-table-"));
   try {
     const entry = "table-entry.ts";
+    const other = "other-table-entry.ts";
     const inputs = "fixture_table.h";
     const owner = "fixture_table.c";
     const url = (name: string) => pathToFileURL(join(directory, name));
@@ -82,6 +83,13 @@ export function read(
 `,
       ),
       writeFile(
+        url(other),
+        `
+import { tableRead } from "oseo:private/table";
+export function readOther() { return tableRead("other", 0, 0); }
+`,
+      ),
+      writeFile(
         url(inputs),
         `
 #include "runtime_private_table.h"
@@ -90,9 +98,13 @@ typedef struct {
     int16_t delta;
     uint8_t flags;
 } table;
+typedef struct {
+    uint32_t value;
+} OseoPrivateTableElement_0;
 OSEO_PRIVATE_TABLE_DECLARE(key, table);
+OSEO_PRIVATE_TABLE_DECLARE(fixture_other, OseoPrivateTableElement_0);
 OSEO_PRIVATE_TABLE_DECLARE(fixture_signed, int64_t);
-OSEO_PRIVATE_TABLE_DECLARE(fixture_unsigned, uint64_t);
+OSEO_PRIVATE_TABLE_DECLARE(count, uint64_t);
 OSEO_PRIVATE_TABLE_DECLARE(fixture_empty, uint32_t);
 `,
       ),
@@ -107,13 +119,15 @@ static const table key[] = {
     {10u, 0, 0u},
     {UINT32_MAX, INT16_MAX, 1u},
 };
+static const OseoPrivateTableElement_0 fixture_other[] = {{3u}};
 static const int64_t fixture_signed[] = {INT64_MIN};
-static const uint64_t fixture_unsigned[] = {UINT64_MAX};
+static const uint64_t count[] = {UINT64_MAX};
 OSEO_PRIVATE_TABLE_DEFINE(key, table)
+OSEO_PRIVATE_TABLE_DEFINE(fixture_other, OseoPrivateTableElement_0)
 OSEO_PRIVATE_TABLE_DEFINE(fixture_signed, int64_t)
-OSEO_PRIVATE_TABLE_DEFINE(fixture_unsigned, uint64_t)
-OSEO_PRIVATE_TABLE_DECLARE(fixture_empty, uint32_t) {
-    *count = 0u;
+OSEO_PRIVATE_TABLE_DEFINE(count, uint64_t)
+const uint32_t *oseo_private_table_data_fixture_empty(size_t *length) {
+    *length = 0u;
     return NULL;
 }
 `,
@@ -121,6 +135,7 @@ OSEO_PRIVATE_TABLE_DECLARE(fixture_empty, uint32_t) {
     ]);
     const original = cRuntimeProvider.getRuntimeInput();
     const trustedEntries = [url(entry).href];
+    const otherEntries = [url(other).href];
     const nativeInputs = [inputs, owner];
     await body({
       ...original,
@@ -137,10 +152,17 @@ OSEO_PRIVATE_TABLE_DECLARE(fixture_empty, uint32_t) {
           exportName: "read",
           symbol: "oseo_private_entry_ffi_table_read",
         },
+        {
+          kind: "private-ffi-entry",
+          url: url(other),
+          name: "other_table_entry.c",
+          exportName: "readOther",
+          symbol: "oseo_private_entry_ffi_other_table_read",
+        },
       ],
       privateIntrinsicModule: {
         canonicalId: tableModule,
-        trustedImporters: trustedEntries,
+        trustedImporters: [...trustedEntries, ...otherEntries],
       },
       ffiCapabilities: [
         {
@@ -174,7 +196,7 @@ OSEO_PRIVATE_TABLE_DECLARE(fixture_empty, uint32_t) {
           capability: {
             kind: "table",
             table: {
-              name: "fixture_unsigned",
+              name: "count",
               element: { kind: "scalar", scalar: { bits: 64, signed: false } },
             },
           },
@@ -188,6 +210,28 @@ OSEO_PRIVATE_TABLE_DECLARE(fixture_empty, uint32_t) {
             table: {
               name: "fixture_empty",
               element: { kind: "scalar", scalar: { bits: 32, signed: false } },
+            },
+          },
+        },
+        {
+          id: "other",
+          trustedEntries: otherEntries,
+          nativeInputs,
+          capability: {
+            kind: "table",
+            table: {
+              name: "fixture_other",
+              element: {
+                kind: "record",
+                record: {
+                  name: "OseoPrivateTableElement_0",
+                  size: 4,
+                  alignment: 4,
+                  fields: [
+                    { name: "value", bits: 32, signed: false, offset: 0 },
+                  ],
+                },
+              },
             },
           },
         },
@@ -212,6 +256,9 @@ const driver = `
 } while (0)
 
 extern OseoResult oseo_private_entry_ffi_table_read(
+    OseoContext *, OseoValue, size_t, const OseoValue *
+);
+extern OseoResult oseo_private_entry_ffi_other_table_read(
     OseoContext *, OseoValue, size_t, const OseoValue *
 );
 
@@ -266,6 +313,11 @@ static void rows(void) {
     OseoResult empty = read(&context, "empty", 0, oseo_number(0), 0);
     REQUIRE(empty.status == OSEO_STATUS_NORMAL);
     REQUIRE(empty.value == oseo_number(0));
+    OseoResult other = oseo_private_entry_ffi_other_table_read(
+        &context, oseo_undefined(), 0u, NULL
+    );
+    REQUIRE(other.status == OSEO_STATUS_NORMAL);
+    REQUIRE(other.value == oseo_number(3));
     oseo_context_destroy(&context);
 }
 
@@ -288,7 +340,7 @@ int main(void) {
     reject("rows", oseo_undefined(), 0);
     reject("rows", oseo_number(0), 3);
     reject("unsigned", oseo_number(0), 1);
-    reject("ungranted", oseo_number(0), 0);
+    reject("other", oseo_number(0), 0);
     return 0;
 }
 `;

@@ -76,7 +76,29 @@ function tableAssertions({ name, element }: FfiTableLayout): string {
   ].join("\n");
 }
 
-function scalarRead(layout: FfiScalarLayout, expression: string): string {
+/** Reader-local names share a prefix that leaves its C types visible. */
+function readerNames(prefix: string) {
+  return {
+    context: prefix + "context",
+    table: prefix + "id",
+    index: prefix + "index",
+    field: prefix + "field",
+    lengthOnly: prefix + "length_only",
+    count: prefix + "count",
+    data: prefix + "data",
+    position: prefix + "position",
+    column: prefix + "column",
+    value: prefix + "value",
+  };
+}
+
+type ReaderNames = ReturnType<typeof readerNames>;
+
+function scalarRead(
+  layout: FfiScalarLayout,
+  expression: string,
+  { context, value }: ReaderNames,
+): string {
   if (layout.bits < 64) {
     return (
       `return (OseoResult){OSEO_STATUS_NORMAL,\n` +
@@ -84,42 +106,61 @@ function scalarRead(layout: FfiScalarLayout, expression: string): string {
     );
   }
   const args = layout.signed
-    ? `value < 0 ? 0u - (uint64_t)value : (uint64_t)value, value < 0`
-    : "value, false";
-  return `return oseo_private_table_bigint(context,\n    ${args});`;
+    ? `${value} < 0 ? 0u - (uint64_t)${value} : (uint64_t)${value}, ` +
+      `${value} < 0`
+    : `${value}, false`;
+  return `return oseo_private_table_bigint(${context},\n    ${args});`;
 }
 
-function tableFields({ element }: FfiTableLayout): readonly string[] {
+function tableFields(
+  { element }: FfiTableLayout,
+  names: ReaderNames,
+): readonly string[] {
+  const item = `${names.data}[${names.position}]`;
   const fields =
     element.kind === "scalar"
-      ? [{ scalar: element.scalar, expression: "data[position]" }]
+      ? [{ scalar: element.scalar, expression: item }]
       : element.record.fields.map((field) => ({
           scalar: field,
-          expression: `data[position].${field.name}`,
+          expression: `${item}.${field.name}`,
         }));
   return fields.map(({ scalar, expression }, index) => {
     const load =
-      scalar.bits === 64 ? `${cType(scalar)} value = ${expression};\n` : "";
-    return `case ${index}: {\n${load}${scalarRead(scalar, expression)}\n}`;
+      scalar.bits === 64
+        ? `${cType(scalar)} ${names.value} = ${expression};\n`
+        : "";
+    const read = scalarRead(scalar, expression, names);
+    return `case ${index}: {\n${load}${read}\n}`;
   });
 }
 
-function tableReader(id: string, table: FfiTableLayout, type: string): string {
-  const { name } = table;
-  const fields = tableFields(table);
-  return `    if (oseo_private_table_key(table, "${id}")) {
-        size_t count;
-        const ${type} *data = oseo_private_table_data_${name}(&count);
-        if (length_only) return oseo_private_table_count(context, count);
-        size_t position, column;
-        if (!oseo_private_table_index(index, count, &position) ||
-            !oseo_private_table_index(field, ${fields.length}, &column)) {
-            return oseo_private_table_invalid(context);
+function tableReader(
+  id: string,
+  table: FfiTableLayout,
+  names: ReaderNames,
+): string {
+  const { name, element } = table;
+  const type =
+    element.kind === "scalar" ? cType(element.scalar) : element.record.name;
+  const fields = tableFields(table, names);
+  const { context, index, field, lengthOnly, count, data, position, column } =
+    names;
+  const provider = `oseo_private_table_data_${name}`;
+  return `    if (oseo_private_table_key(${names.table}, "${id}")) {
+        size_t ${count};
+        const ${type} *${data} = ${provider}(&${count});
+        if (${lengthOnly}) {
+            return oseo_private_table_count(${context}, ${count});
         }
-        switch (column) {
+        size_t ${position}, ${column};
+        if (!oseo_private_table_index(${index}, ${count}, &${position}) ||
+            !oseo_private_table_index(${field}, ${fields.length}, &${column})) {
+            return oseo_private_table_invalid(${context});
+        }
+        switch (${column}) {
 ${fields
-  .map((field) =>
-    field
+  .map((code) =>
+    code
       .split("\n")
       .map((line) => `        ${line}`)
       .join("\n"),
@@ -140,13 +181,14 @@ export function emitFfiTables(
   const headers = new Set<string>();
   const checks: string[] = [];
   const readers: string[] = [];
-  const recordNames = new Set(
-    grants.flatMap(({ capability }) =>
-      capability.kind === "table" && capability.table.element.kind === "record"
-        ? [capability.table.element.record.name]
-        : [],
-    ),
+  const recordNames = grants.flatMap(({ capability }) =>
+    capability.kind === "table" && capability.table.element.kind === "record"
+      ? [capability.table.element.record.name]
+      : [],
   );
+  let prefix = "table_";
+  while (recordNames.some((type) => type.startsWith(prefix))) prefix += "_";
+  const names = readerNames(prefix);
   for (const { id, capability, nativeInputs } of grants) {
     if (capability.kind !== "table") continue;
     const header = nativeInputs?.[0];
@@ -159,16 +201,7 @@ export function emitFfiTables(
     }
     headers.add(header);
     checks.push(tableAssertions(capability.table));
-    const { element } = capability.table;
-    let type: string;
-    if (element.kind === "scalar") {
-      type = cType(element.scalar);
-    } else {
-      type = `OseoPrivateTableElement_${readers.length}`;
-      while (recordNames.has(type)) type += "_";
-      checks.push(`typedef ${element.record.name} ${type};`);
-    }
-    readers.push(tableReader(id, capability.table, type));
+    readers.push(tableReader(id, capability.table, names));
   }
   return `#include "runtime_private_table.h"
 ${[...headers].map((name) => `#include "${name}"`).join("\n")}
@@ -176,11 +209,11 @@ ${[...headers].map((name) => `#include "${name}"`).join("\n")}
 ${checks.join("\n")}
 
 static OseoResult oseo_private_table_access(
-    OseoContext *context, OseoValue table, OseoValue index, OseoValue field,
-    bool length_only
+    OseoContext *${names.context}, OseoValue ${names.table},
+    OseoValue ${names.index}, OseoValue ${names.field}, bool ${names.lengthOnly}
 ) {
 ${readers.join("\n")}
-    return oseo_private_table_invalid(context);
+    return oseo_private_table_invalid(${names.context});
 }
 
 #define oseo_private_table_length(context, table) \\

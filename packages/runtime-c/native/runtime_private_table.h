@@ -32,18 +32,21 @@
 
 /* Declare the view in a header that carries types but no array storage. */
 #define OSEO_PRIVATE_TABLE_DECLARE(name, type) \
-    const type *oseo_private_table_data_##name(size_t *count)
+    const type *oseo_private_table_data_##name( \
+        size_t *oseo_table_count_##name \
+    )
 
 /*
  * The owner publishes a typed pointer and its actual element count.
  * Taking the address of the array retains its array type in _Generic.
  * This rejects a pointer, mutable elements, or a different element type.
+ * The count parameter derives from the array name so it cannot shadow it.
  */
 #define OSEO_PRIVATE_TABLE_DEFINE(name, type) \
     _Static_assert(_Generic(&(name), const type (*)[sizeof(name) / \
         sizeof((name)[0])]: 1, default: 0), #name ": const array type"); \
     OSEO_PRIVATE_TABLE_DECLARE(name, type) { \
-        *count = sizeof(name) / sizeof((name)[0]); \
+        *oseo_table_count_##name = sizeof(name) / sizeof((name)[0]); \
         return name; \
     }
 
