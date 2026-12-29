@@ -65,8 +65,9 @@ Required contract
     state that a producer may still use.
  -  The operation keeps its promise and the values its mapping needs alive
     while it is in flight, under forced collection as well.
- -  After the native call has succeeded, an allocation failure cannot leave
-    the promise pending or drop a reaction.
+ -  After the native call has succeeded, a failure to allocate its result
+    cannot leave the promise pending or drop a reaction. A failure inside
+    the mapping ends the run with a host diagnostic.
  -  A context can be destroyed with operations in flight. The queue stays
     valid until every producer has let go of it.
  -  A promise that no operation owns allocates and behaves as it does today.
@@ -103,9 +104,11 @@ every promise would change the allocation profile of all promise code, as the
 work graph notes. The candidate marks the promise when the operation is
 prepared. From then on `then()` allocates the reaction's job together with the
 reaction, and settlement only links those jobs into the microtask queue. A
-promise without the mark takes the existing path after one comparison.
+reaction whose job cannot be reserved is not attached and does not mark the
+promise as handled. A promise without the mark takes the existing path after
+one comparison.
 
-*One completion for each task, alternating with due timers.* Delivering every
+*One completion per task, alternating with due timers.* Delivering every
 ready completion in one task would let microtasks of one operation observe
 another operation's settlement before a checkpoint, and would starve timers
 under a steady stream. Always preferring timers starves completions the same
@@ -198,9 +201,9 @@ All runs are on Linux AMD64. macOS has not run any of this.
  -  1,200 generated schedules at the large size match an independent model of
     the contract.
 
-These are inferences, not observations: that the alternation rule is fair
-enough for real backends, and that one mutex is cheap enough at real
-completion rates. No backend exists to measure either.
+Two assumptions are untested: that the alternation rule is fair enough for
+real backends, and that one mutex is cheap enough at real completion rates.
+No backend exists to measure either.
 
 
 Decision
@@ -209,8 +212,8 @@ Decision
 Nothing is decided. If the maintainer accepts this record, the contract is:
 
  -  `oseo_internal_ffi_operation_prepare()` reserves a record, a token, the
-    token's table slot, and the roots, of which the first is a pending promise
-    without reactions and the second the fallback rejection. It marks the
+    token's table slot, and the roots. The first two roots are a pending
+    promise without reactions and the fallback rejection. It marks the
     promise as owned. `oseo_internal_ffi_operation_abandon()` undoes it before
     publication. `oseo_internal_ffi_operation_publish()` cannot fail and
     allocates nothing.
@@ -225,6 +228,8 @@ Nothing is decided. If the maintainer accepts this record, the contract is:
     bounds, copies the bytes into a fresh `ArrayBuffer`, releases the storage
     and the bridge's request, and then settles the promise through the class
     mapping. While an operation owns a promise, nothing else can settle it.
+    After its checkpoints the task releases the handle resources that
+    F4-07's collector queued.
  -  `oseo_internal_ffi_operation_request_cancel()` is accepted once for a
     published operation that has not been delivered.
  -  Destroying the context asks every unasked operation to stop, closes the
@@ -254,9 +259,10 @@ and `OseoPromise` one byte.
     candidate refuses the start with a diagnostic.
  -  The runtime's internal await of a promise does not deliver completions.
     Only the final loop of `oseo_event_loop_run()` does.
- -  The task boundary of a delivery is where F4-07's
-    `oseo_internal_ffi_handles_drain()` belongs once that unit is on the
-    integration branch. The candidate does not call it yet.
+ -  The end of a delivery task calls F4-07's
+    `oseo_internal_ffi_handles_drain()`. It is the fourth point at which the
+    resource of an abandoned handle is released, after handle creation,
+    `close()`, and teardown. A timer task still does not drain.
  -  The operation record is where the context snapshot that
     [ADR 0022](./0022-async-context-boundary.md) reserves would be stored, as
     one more root. The candidate does not store one.
@@ -278,6 +284,12 @@ Failure modes and replacement triggers
     post.
  -  A target whose clock adapter has no wakeup cannot start an operation at
     all.
+ -  A wakeup that fails although the adapter has the facility leaves an
+    accepted completion queued while the owner waits without a deadline. The
+    post cannot report it, and the candidate does not detect it. The platform
+    adapter fails that way only when a write to its own descriptor fails. A
+    bounded wait while operations are in flight would remove the case at the
+    price of idle wakeups.
  -  macOS AArch64 execution, exclusive-host timing, and the full gates are
     open. A failure there reopens the affected part.
  -  Accepting a production backend's completion property into a gate still
