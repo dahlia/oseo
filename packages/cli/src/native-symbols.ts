@@ -315,22 +315,31 @@ function elfName(raw: string) {
 }
 
 /**
- * AddressSanitizer registers each instrumented object from its own
- * constructor. Only objects that cannot link without its runtime can use this
- * exemption, so a weak reference does not count.
+ * Drop what AddressSanitizer adds to each instrumented object: a constructor
+ * that registers it, and Clang's hidden common flag, which all objects share.
+ * Only objects that cannot link without its runtime can use this exemption,
+ * so a weak reference does not count.
  */
-function dropSanitizerInitializers(
+function dropSanitizerParts(
   target: TargetDescription,
-  initializers: readonly string[],
+  object: NativeObject,
   needsRuntime: boolean,
-): readonly string[] {
-  if (!needsRuntime || !target.sanitizers.includes("address"))
-    return initializers;
-  return initializers.filter(
-    (name) =>
-      !/^(?:_sub_[DI]_00099_\d+|asan\.module_[cd]tor)$/u.test(name) &&
-      name !== "l_register_call_dtors.1",
-  );
+): NativeObject {
+  if (!needsRuntime || !target.sanitizers.includes("address")) return object;
+  return {
+    ...object,
+    symbols: object.symbols.filter(
+      (symbol) =>
+        symbol.name !== "___asan_globals_registered" ||
+        symbol.binding !== "common" ||
+        !symbol.hidden,
+    ),
+    initializers: object.initializers.filter(
+      (name) =>
+        !/^(?:_sub_[DI]_00099_\d+|asan\.module_[cd]tor)$/u.test(name) &&
+        name !== "l_register_call_dtors.1",
+    ),
+  };
 }
 
 function readElfObject(
@@ -413,20 +422,13 @@ function readElfObject(
         versionedOnly,
       };
     });
-  return {
-    symbols,
-    initializers: [
-      ...dropSanitizerInitializers(
-        target,
-        initializers,
-        all.some(
-          (s) => s.raw === "__asan_init" && s.section === 0 && s.bind === 1,
-        ),
-      ),
-      ...resolvers,
-    ],
-    linkerDirectives,
-  };
+  const object = dropSanitizerParts(
+    target,
+    { symbols, initializers, linkerDirectives },
+    all.some((s) => s.raw === "__asan_init" && s.section === 0 && s.bind === 1),
+  );
+  // The exemption for sanitizer constructors does not cover resolvers.
+  return { ...object, initializers: [...object.initializers, ...resolvers] };
 }
 
 interface MachSection {
@@ -571,24 +573,19 @@ function readMachObject(
         versionedOnly: false,
       };
     });
-  return {
-    symbols,
-    initializers: [
-      ...dropSanitizerInitializers(
-        target,
-        initializers,
-        file.symbols.some(
-          (s) =>
-            s.raw === "___asan_init" &&
-            (s.type & 0xef) === 1 &&
-            // N_WEAK_REF
-            (s.description & 0x40) === 0,
-        ),
-      ),
-      ...resolvers,
-    ],
-    linkerDirectives: file.linkerDirectives,
-  };
+  const object = dropSanitizerParts(
+    target,
+    { symbols, initializers, linkerDirectives: file.linkerDirectives },
+    file.symbols.some(
+      (s) =>
+        s.raw === "___asan_init" &&
+        (s.type & 0xef) === 1 &&
+        // N_WEAK_REF
+        (s.description & 0x40) === 0,
+    ),
+  );
+  // The exemption for sanitizer constructors does not cover resolvers.
+  return { ...object, initializers: [...object.initializers, ...resolvers] };
 }
 
 /** Read every member of an archive built for the selected target. */
@@ -780,7 +777,7 @@ const linkerNames = new Set(
 );
 
 const sanitizerName =
-  /^__(?:a|hwa|l|m|t|ub)san_|^__(?:sanitizer|interceptor|interception)_/u;
+  /^___?(?:a|hwa|l|m|t|ub)san_|^__(?:sanitizer|interceptor|interception)_/u;
 
 /**
  * Say who else defines a name. The binding of the archive's definition does
@@ -1143,9 +1140,19 @@ function systemProvider(
   }
   const addresses = image.defined.get(symbol);
   if (addresses == null) return undefined;
+  const sharesAddress = (alias: string) =>
+    image.defined.get(alias)?.some((address) => addresses.includes(address));
+  // Clang links ASan statically on Linux, and the runtime then defines the
+  // libc calls that it intercepts. No checked archive can define these names.
+  if (
+    image.defined.has("__asan_init") &&
+    [`__interceptor_trampoline_${symbol}`, `__interceptor_${symbol}`].some(
+      sharesAddress,
+    )
+  )
+    return { symbol, kind: "toolchain", library: "libclang_rt.asan" };
   // Zig keeps a local alias for each definition from compiler-rt.
-  const copies = image.defined.get(`compiler_rt.${symbol}`) ?? [];
-  if (copies.some((address) => addresses.includes(address)))
+  if (sharesAddress(`compiler_rt.${symbol}`))
     return compilerRuntimeReplacements.has(symbol)
       ? { symbol, kind: "toolchain", library: "compiler_rt" }
       : undefined;

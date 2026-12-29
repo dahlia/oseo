@@ -429,6 +429,120 @@ test("refuses collisions in each object format", { skip }, async () => {
   });
 });
 
+test("Clang's sanitizer flag is not a definition", { skip }, async () => {
+  if (hostCcLane) return;
+  await scratch(async (directory) => {
+    // Clang adds this common flag to every object that ASan instruments.
+    const flag = `__attribute__((common, visibility("hidden")))
+long ___asan_globals_registered;
+`;
+    const needsRuntime = `void __asan_init(void);
+int api(void) { __asan_init(); return 1; }
+`;
+    for (const described of targets) {
+      const read = async (source: string, address: boolean) =>
+        checkSdkArchives(
+          { ...described, sanitizers: address ? ["address"] : [] },
+          [
+            {
+              name: "provider.a",
+              // eslint-disable-next-line no-await-in-loop -- As below.
+              bytes: await archive(directory, described, { "a.c": source }),
+            },
+          ],
+        );
+      const reason = /___asan_globals_registered, .*a sanitizer runtime/u;
+      // eslint-disable-next-line no-await-in-loop -- One target at a time.
+      const symbols = await read(flag + needsRuntime, true);
+      assert.deepEqual([...symbols.keys()], ["api"]);
+      for (const [source, address] of [
+        [flag, true],
+        [flag + needsRuntime, false],
+        [`long ___asan_globals_registered = 1;\n${needsRuntime}`, true],
+      ] as const)
+        // eslint-disable-next-line no-await-in-loop -- One archive at a time.
+        await assert.rejects(read(source, address), reason);
+    }
+  });
+});
+
+/** The names that libclang_rt.asan defines for one intercepted call. */
+const interceptingSource = (init: string) => `#include <stddef.h>
+void ${init}(void);
+void ${init}(void) {}
+int __interceptor_trampoline_memcmp(const void *, const void *, size_t);
+int __interceptor_trampoline_memcmp(const void *a, const void *b, size_t n) {
+  return a == b || n == 0 ? 0 : 1;
+}
+__attribute__((weak, alias("__interceptor_trampoline_memcmp")))
+int memcmp(const void *, const void *, size_t);
+int oseo_ffi(const void *);
+int oseo_ffi(const void *a) { return memcmp(a, a, 1); }
+int main(void) { ${init}(); return oseo_ffi("a"); }
+`;
+
+test(
+  "names Clang's static sanitizer runtime as a provider",
+  {
+    skip:
+      nativeTarget == null ||
+      nativeTarget.operatingSystem !== "linux" ||
+      hostCcLane
+        ? "requires a supported native host"
+        : false,
+  },
+  async () => {
+    await scratch(async (directory) => {
+      const target = nativeTarget!;
+      const inspect = async (init: string) => {
+        const build = await mkdtemp(join(directory, "build-"));
+        await writeFile(join(build, "driver.c"), interceptingSource(init));
+        await writeFile(join(build, "one.c"), "int one = 1;\n");
+        const plan = nativeToolchain.createBuildPlan({
+          buildConfiguration: nativeBuildConfiguration,
+          generatedSourcePath: join(build, "driver.c"),
+          runtimeDirectory: build,
+          runtimeSourcePaths: [join(build, "one.c")],
+          target,
+          workingDirectory: build,
+        });
+        for (const request of plan.requests) {
+          // eslint-disable-next-line no-await-in-loop -- Build in plan order.
+          const result = await concrete.run(request);
+          assert.equal(result.exitStatus, 0, result.stderr);
+        }
+        return await checkLinkedSymbols(
+          target,
+          plan.executablePath,
+          new Map(),
+          [
+            {
+              symbol: "memcmp",
+              adapter: "oseo_ffi",
+              adapterIndex: 0,
+              unreachable: false,
+              release: false,
+              provider: { kind: "system", library: "libc.so.6" },
+            },
+          ],
+          {
+            names: new Set(),
+            uncalled: new Set(),
+            bundledSources: new Map(),
+          },
+        );
+      };
+      assert.deepEqual(await inspect("__asan_init"), [
+        { symbol: "memcmp", kind: "toolchain", library: "libclang_rt.asan" },
+      ]);
+      await assert.rejects(
+        inspect("another_init"),
+        /memcmp did not come from its recorded provider/u,
+      );
+    });
+  },
+);
+
 test("a static musl link reserves hidden libc names", { skip }, async () => {
   if (hostCcLane) return;
   await scratch(async (directory) => {
@@ -782,9 +896,12 @@ function expectedProviders(target: TargetDescription, member: RegExp) {
     });
     const memcmp = byName.get("memcmp");
     if (hostCcLane && target.operatingSystem === "linux") {
-      // ASan's shared runtime intercepts the call.
+      // GCC's shared and Clang's static ASan runtime intercept the call.
       assert.ok(memcmp?.kind === "system" || memcmp?.kind === "toolchain");
-      assert.match(memcmp.library, /^lib(?:asan\.so\.\d+|c\.so\.6)$/u);
+      assert.match(
+        memcmp.library,
+        /^lib(?:asan\.so\.\d+|clang_rt\.asan|c\.so\.6)$/u,
+      );
     } else {
       // Zig's checked builds take memcmp from compiler-rt on every target.
       const replaced =
