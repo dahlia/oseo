@@ -18,7 +18,7 @@
 
 import { type BigIntStats, constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** An expected failure observing a path in the package index. */
@@ -109,6 +109,17 @@ async function decodeRealPath(path: string): Promise<string> {
   );
 }
 
+/** Accept a file URL only if it names the exact observed real path. */
+function canonicalFileUrl(path: string): string | undefined {
+  const url = pathToFileURL(path);
+  if (fileURLToPath(url) === path) return url.href;
+
+  // A trailing sentinel keeps the URL parser from trimming a control byte
+  // before it percent-encodes the path.
+  const preserved = pathToFileURL(path + "x").href.slice(0, -1);
+  return fileURLToPath(preserved) === path ? preserved : undefined;
+}
+
 async function readObservedFile(path: ObservedPath): Promise<PackageRead> {
   try {
     const file = await open(
@@ -171,12 +182,20 @@ export function createPackageIndexWithPathAccess(
   const pendingPaths = new Map<string, Promise<PathObservation>>();
   const paths = new Map<string, PathObservation>();
   const reads = new Map<string, Promise<PackageRead>>();
-  const inferredDirectories = new Set<string>();
+  const realDirectories = new Set<string>();
+  const lexicalDirectories = new Set<string>();
   // Publish path observations in order so a concurrent alias cannot leave
   // the same spelling pinned to two different real paths.
   let probeQueue = Promise.resolve();
 
-  function recordAncestors(path: string): PackageIndexFailure | undefined {
+  function requiresDirectory(path: string): boolean {
+    return realDirectories.has(path) || lexicalDirectories.has(path);
+  }
+
+  function ancestorDirectories(
+    path: string,
+    mode: "real" | "lexical",
+  ): readonly string[] | undefined {
     const ancestors: string[] = [];
     let child = path;
     let parent = dirname(child);
@@ -185,27 +204,49 @@ export function createPackageIndexWithPathAccess(
       if (
         prior?.kind === "file" ||
         prior?.kind === "missing" ||
-        (prior?.kind === "directory" && prior.path !== parent)
+        (mode === "real" &&
+          prior?.kind === "directory" &&
+          prior.path !== parent)
       ) {
-        return ioError(
-          "An ancestor of the real path changed during the build.",
-        );
+        return undefined;
       }
       ancestors.push(parent);
       child = parent;
       parent = dirname(child);
     }
-    for (const ancestor of ancestors) inferredDirectories.add(ancestor);
-    return undefined;
+    return ancestors;
+  }
+
+  function recordPath(path: string, observed: ObservedPath): PathObservation {
+    const canonicalPath = observed.path;
+    const lexicalPath = resolve(path);
+    if (realDirectories.has(lexicalPath) && lexicalPath !== canonicalPath) {
+      return ioError("A directory in an observed real path was redirected.");
+    }
+    if (
+      observed.kind === "file" &&
+      (requiresDirectory(lexicalPath) || requiresDirectory(canonicalPath))
+    ) {
+      return ioError("The file path was already observed as a directory.");
+    }
+    const real = ancestorDirectories(canonicalPath, "real");
+    const lexical =
+      lexicalPath === canonicalPath
+        ? real
+        : ancestorDirectories(lexicalPath, "lexical");
+    if (real == null || lexical == null) {
+      return ioError("An ancestor directory changed during the build.");
+    }
+    for (const ancestor of real) realDirectories.add(ancestor);
+    for (const ancestor of lexical) lexicalDirectories.add(ancestor);
+    paths.set(canonicalPath, observed);
+    return observed;
   }
 
   async function inspect(path: string): Promise<PathObservation> {
     let canonicalPath: string | undefined;
     try {
       canonicalPath = await access.realpath(path);
-      if (inferredDirectories.has(path) && canonicalPath !== path) {
-        return ioError("A directory in an observed real path was redirected.");
-      }
       const prior = paths.get(canonicalPath);
       if (prior != null) {
         if (prior.kind === "missing") {
@@ -218,7 +259,7 @@ export function createPackageIndexWithPathAccess(
             "The canonical path was observed at another real path.",
           );
         }
-        return prior;
+        return "path" in prior ? recordPath(path, prior) : prior;
       }
       const status = await access.stat(canonicalPath);
       const kind = status.isFile()
@@ -226,27 +267,32 @@ export function createPackageIndexWithPathAccess(
         : status.isDirectory()
           ? "directory"
           : undefined;
-      if (kind === "file" && inferredDirectories.has(canonicalPath)) {
-        return ioError("The real path was already observed as a directory.");
+      if (kind == null) {
+        const failure = ioError("The path is neither a file nor a directory.");
+        paths.set(canonicalPath, failure);
+        return failure;
       }
-      if (kind != null) {
-        const conflict = recordAncestors(canonicalPath);
-        if (conflict != null) return conflict;
+      const canonicalUrl = canonicalFileUrl(canonicalPath);
+      if (canonicalUrl == null) {
+        const failure = ioError(
+          "The real path cannot be represented as a file URL.",
+        );
+        paths.set(canonicalPath, failure);
+        return failure;
       }
-      const result: PathObservation =
-        kind == null
-          ? ioError("The path is neither a file nor a directory.")
-          : {
-              kind,
-              canonicalUrl: pathToFileURL(canonicalPath).href,
-              path: canonicalPath,
-              status,
-            };
-      paths.set(canonicalPath, result);
-      return result;
+      return recordPath(path, {
+        kind,
+        canonicalUrl,
+        path: canonicalPath,
+        status,
+      });
     } catch (cause) {
       const failure = pathFailure(cause instanceof Error ? cause : new Error());
-      if (canonicalPath == null) return failure;
+      if (canonicalPath == null) {
+        return failure.kind === "missing" && requiresDirectory(resolve(path))
+          ? ioError("An observed ancestor directory disappeared.")
+          : failure;
+      }
 
       const result =
         failure.kind === "missing"

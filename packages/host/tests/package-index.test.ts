@@ -336,3 +336,85 @@ test(
       );
     }),
 );
+
+test(
+  "preserves trailing control bytes in canonical file URLs",
+  { skip: platform === "win32" },
+  () =>
+    temporaryTree(async (file) => {
+      const prefix = file("control.mjs");
+      const alias = file("alias.mjs");
+      await writeFile(prefix, "export const alternate = true;");
+      await writeFile(
+        fileURLToPath(prefix) + "\u0001",
+        "export const real = true;",
+      );
+      await symlink("control.mjs\u0001", alias, "file");
+      const resolution = createFileModuleResolution(createPackageIndex());
+      const expected = prefix.href + "%01";
+      const selected = await resolution.resolveEntry(alias.href);
+      assert.equal(selected.canonicalId, expected);
+      const loaded = await resolution.loader.load(expected);
+      assert.equal(loaded.source?.source, "export const real = true;");
+    }),
+);
+
+test("an observed ancestor directory cannot turn into a miss", () =>
+  temporaryTree(async (file) => {
+    const manifest = file("sub/package.json");
+    await mkdir(manifest, { recursive: true });
+    await writeFile(file("package.json"), '{"name":"parent"}');
+    const entry = file("sub/entry.mjs");
+    const child = file("sub/package.json/child.mjs");
+    await writeFile(entry, "export {};");
+    await writeFile(child, "export {};");
+    const index = createPackageIndex();
+    assert.equal((await index.probe(child.href)).kind, "file");
+    await rm(manifest, { recursive: true });
+
+    const result = await createFileModuleResolution(index).resolveEntry(
+      entry.href,
+    );
+    assert.equal(result.canonicalId, undefined);
+    assert.deepEqual(result.observation?.manifests, [
+      { observedUrl: manifest.href, outcome: "unreadable" },
+    ]);
+  }));
+
+test("checks lexical ancestor conflicts even for a cached real target", () =>
+  temporaryTree(async (file) => {
+    const directory = file("prefix");
+    const alias = file("prefix/alias.mjs");
+    const target = file("target.mjs");
+    const directoryAlias = file("directory-alias");
+    await writeFile(target, "export {};");
+    await writeFile(directory, "");
+
+    const fileFirst = createPackageIndex();
+    assert.equal((await fileFirst.probe(target.href)).kind, "file");
+    assert.equal((await fileFirst.probe(directory.href)).kind, "file");
+    await rm(directory);
+    await mkdir(directory);
+    await symlink("../target.mjs", alias, "file");
+    assert.equal((await fileFirst.probe(alias.href)).kind, "io-error");
+    const doubleSlash = alias.href.replace("/prefix/", "/prefix//");
+    assert.equal((await fileFirst.probe(doubleSlash)).kind, "io-error");
+
+    const childFirst = createPackageIndex();
+    assert.equal((await childFirst.probe(alias.href)).kind, "file");
+    await symlink("prefix", directoryAlias, "dir");
+    const directoryLinks = createPackageIndex();
+    assert.equal(
+      (await directoryLinks.probe(directoryAlias.href)).kind,
+      "directory",
+    );
+    const linkedChild = file("directory-alias/alias.mjs");
+    assert.deepEqual(await directoryLinks.probe(linkedChild.href), {
+      kind: "file",
+      canonicalUrl: target.href,
+    });
+
+    await rm(directory, { recursive: true });
+    await writeFile(directory, "");
+    assert.equal((await childFirst.probe(directory.href)).kind, "io-error");
+  }));
