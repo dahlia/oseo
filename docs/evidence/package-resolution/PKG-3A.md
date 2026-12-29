@@ -86,7 +86,9 @@ reported a missing module for a peer with no index. Both stop the array.
 
 The walk skips *node\_modules/node\_modules/* and bounds scope at installed
 roots, including linked workspaces. Oseo validates names and subpaths before
-lookup, including empty name components, escapes and separators. Local map
+lookup, including empty name components, escapes and separators.
+A name with a trailing space selects a distinct directory. An unpaired
+surrogate in a name fails before the directory walk. Local map
 targets reject dot segments, *node\_modules* segments and encoded equivalents.
 The host also checks the combined path after wildcard replacement.
 Empty segments in local targets and wildcard captures remain valid. A map
@@ -162,3 +164,7 @@ changed. It retains `unsupported-profile-feature`, with the capability
 `static-specifier-import-build` and the detail ending in
 `Package not found: foo.`. Neither this failure nor a missing bare
 static import supplies negative phase evidence.
+
+Using the broader PKG-2C text match also counted a comment and accessors
+named `import`. Across those 1,283 cases all 816 graphs and 466 of 467
+other results matched. The same `foo` request accounts for the difference.

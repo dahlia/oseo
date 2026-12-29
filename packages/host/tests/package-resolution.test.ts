@@ -366,6 +366,54 @@ function installed(
     filesPolicy.resolver.resolve(from, specifier(value));
 }
 
+test("a package name keeps its trailing space", async () => {
+  const plain = {
+    [pkg + "index.js"]: "",
+    [pkg + "package.json"]: '{"type":"module"}',
+  };
+  const missing = await installed(plain)("pkg ");
+  assert.equal(
+    missing.diagnostics[0]?.packageProvenance?.classification.reason,
+    "missing-package",
+  );
+  const spaced = app + "node_modules/pkg%20/";
+  const resolve = installed({
+    ...plain,
+    [spaced + "package.json"]: '{"type":"module"}',
+    [spaced + "index.js"]: "",
+  });
+  assert.equal((await resolve("pkg")).canonicalId, pkg + "index.js");
+  assert.equal((await resolve("pkg ")).canonicalId, spaced + "index.js");
+  const malformed = await resolve("pkg\ud800");
+  assert.equal(
+    malformed.diagnostics[0]?.packageProvenance?.classification.reason,
+    "invalid-specifier",
+  );
+});
+
+test("a missing double-slash target keeps the first choice", async () => {
+  const resolve = installed({
+    [pkg + "package.json"]: JSON.stringify({
+      exports: {
+        ".": ["./a//missing.mjs", "./ok.mjs"],
+        "./*": ["./*", "./ok.mjs"],
+      },
+    }),
+    [pkg + "ok.mjs"]: "",
+  });
+  for (const name of ["pkg", "pkg/a//missing.mjs"]) {
+    // eslint-disable-next-line no-await-in-loop -- Exercise both keys.
+    const result = await resolve(name);
+    assert.equal(result.canonicalId, undefined);
+    assert.equal(
+      result.diagnostics[0]?.packageProvenance?.classification.reason,
+      "missing-file",
+    );
+    assert.equal(result.observation?.selectedUrl, pkg + "a//missing.mjs");
+    assert.deepEqual(result.observation?.selection?.[0]?.path, [0]);
+  }
+});
+
 test("scoped exports follow manifest order", async () => {
   const root = app + "node_modules/@org/tool/";
   const resolve = installed(

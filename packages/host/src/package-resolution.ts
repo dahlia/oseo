@@ -520,9 +520,12 @@ export function createIndexedFileModuleResolution(
         });
         return { ...result, package: { requestedName } };
       }
+      // URL parsing trims trailing spaces and control characters. Preserve
+      // the validated name, including the slash in a scoped request.
+      const path = "./node_modules/" + encodeURI(requestedName);
       for (const directory of ancestors(origin)) {
         if (directory.pathname.endsWith("/node_modules/")) continue;
-        const url = new URL("./node_modules/" + requestedName, directory);
+        const url = new URL(path, directory);
         // eslint-disable-next-line no-await-in-loop -- Nearest directory wins.
         const probe = await index.probe(url.href);
         if (probe.kind === "io-error")
