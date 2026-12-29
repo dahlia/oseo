@@ -379,7 +379,20 @@ export function createIndexedFileModuleResolution(
       };
     }
 
-    const canonical = new URL(result.canonicalUrl);
+    const canonical = parseLocalFileUrl(result.canonicalUrl);
+    if (canonical == null) {
+      return {
+        diagnostics: [
+          diagnostic(
+            sourceId,
+            specifier,
+            "The module's real path does not have an admitted file URL.",
+            fileModuleResolutionFindings.invalidFileUrl,
+          ),
+        ],
+        observation: { selectedUrl },
+      };
+    }
     const format = formatForPath(canonical);
     const scope = await findScope(canonical);
     const observation = {

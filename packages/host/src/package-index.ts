@@ -58,16 +58,15 @@ interface ObservedPath {
 
 type PathObservation = ObservedPath | PackageIndexFailure;
 
-/** Parse a local file URL without consulting the filesystem. */
-export function parseLocalFileUrl(value: string): URL | undefined {
+function localFileUrl(value: string): URL | undefined {
   const url = URL.parse(value);
-  if (
-    url?.protocol !== "file:" ||
-    url.hostname !== "" ||
-    /%2f|%5c|%00/iu.test(url.pathname)
-  ) {
-    return undefined;
-  }
+  return url?.protocol === "file:" && url.hostname === "" ? url : undefined;
+}
+
+/** Parse an admitted module URL without consulting the filesystem. */
+export function parseLocalFileUrl(value: string): URL | undefined {
+  const url = localFileUrl(value);
+  if (url == null || /%2f|%5c|%00/iu.test(url.pathname)) return undefined;
   try {
     decodeURIComponent(url.pathname);
     return url;
@@ -140,43 +139,58 @@ async function readObservedFile(path: ObservedPath): Promise<PackageRead> {
   }
 }
 
+interface PackagePathAccess {
+  readonly realpath: (path: string) => Promise<string>;
+  readonly stat: (path: string) => Promise<BigIntStats>;
+}
+
 /**
  * Observe a filesystem tree on demand on either supported compiler host.
  * One index pins each spelling's real path and each real file's first read.
  */
 export function createPackageIndex(): PackageIndex {
-  const paths = new Map<string, Promise<PathObservation>>();
-  const realPaths = new Map<string, PathObservation>();
-  const reads = new Map<string, Promise<PackageRead>>();
+  return createPackageIndexWithPathAccess({
+    realpath,
+    stat: (path) => stat(path, { bigint: true }),
+  });
+}
 
-  function remember(
-    path: string,
-    observation: PathObservation,
-  ): PathObservation {
-    const first = realPaths.get(path);
-    if (first != null) return first;
-    realPaths.set(path, observation);
-    return observation;
-  }
+/** Inject path inspection to exercise changes between filesystem operations. */
+export function createPackageIndexWithPathAccess(
+  access: PackagePathAccess,
+): PackageIndex {
+  const pendingPaths = new Map<string, Promise<PathObservation>>();
+  const paths = new Map<string, PathObservation>();
+  const reads = new Map<string, Promise<PackageRead>>();
+  // Publish path observations in order so a concurrent alias cannot leave
+  // the same spelling pinned to two different real paths.
+  let probeQueue = Promise.resolve();
 
   async function inspect(path: string): Promise<PathObservation> {
-    let canonicalPath = path;
+    let canonicalPath: string | undefined;
     try {
-      canonicalPath = await realpath(path);
-      const prior = realPaths.get(canonicalPath);
+      canonicalPath = await access.realpath(path);
+      const prior = paths.get(canonicalPath);
       if (prior != null) {
-        return prior.kind === "missing"
-          ? ioError("The file appeared after its path was observed missing.")
-          : prior;
+        if (prior.kind === "missing") {
+          return ioError(
+            "The file appeared after its path was observed missing.",
+          );
+        }
+        if ("path" in prior && prior.path !== canonicalPath) {
+          return ioError(
+            "The canonical path was observed at another real path.",
+          );
+        }
+        return prior;
       }
-      const status = await stat(canonicalPath, { bigint: true });
+      const status = await access.stat(canonicalPath);
       const kind = status.isFile()
         ? "file"
         : status.isDirectory()
           ? "directory"
           : undefined;
-      return remember(
-        canonicalPath,
+      const result: PathObservation =
         kind == null
           ? ioError("The path is neither a file nor a directory.")
           : {
@@ -184,18 +198,24 @@ export function createPackageIndex(): PackageIndex {
               canonicalUrl: pathToFileURL(canonicalPath).href,
               path: canonicalPath,
               status,
-            },
-      );
+            };
+      paths.set(canonicalPath, result);
+      return result;
     } catch (cause) {
-      return remember(
-        canonicalPath,
-        pathFailure(cause instanceof Error ? cause : new Error()),
-      );
+      const failure = pathFailure(cause instanceof Error ? cause : new Error());
+      if (canonicalPath == null) return failure;
+
+      const result =
+        failure.kind === "missing"
+          ? ioError("The file disappeared after its real path was observed.")
+          : failure;
+      paths.set(canonicalPath, result);
+      return result;
     }
   }
 
   function observe(url: string): Promise<PathObservation> {
-    const parsed = parseLocalFileUrl(url);
+    const parsed = localFileUrl(url);
     if (parsed == null) {
       return Promise.resolve(ioError("Invalid local file URL."));
     }
@@ -205,13 +225,19 @@ export function createPackageIndex(): PackageIndex {
     } catch {
       return Promise.resolve(ioError("Invalid local file URL for this host."));
     }
-    const pending = paths.get(path);
-    if (pending != null) return pending;
-    const observed = realPaths.get(path);
+    const observed = paths.get(path);
     if (observed != null) return Promise.resolve(observed);
+    const pending = pendingPaths.get(path);
+    if (pending != null) return pending;
 
-    const next = inspect(path);
-    paths.set(path, next);
+    const next = probeQueue.then(async () => {
+      const result = paths.get(path) ?? (await inspect(path));
+      paths.set(path, result);
+      pendingPaths.delete(path);
+      return result;
+    });
+    pendingPaths.set(path, next);
+    probeQueue = next.then(() => undefined);
     return next;
   }
 

@@ -24,18 +24,22 @@ import {
   realpath,
   rename,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { platform } from "node:process";
 import test from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   createFileModuleResolution,
   createPackageIndex,
 } from "../src/index.ts";
+
+import { createPackageIndexWithPathAccess } from "../src/package-index.ts";
 
 async function temporaryTree(
   run: (file: (name: string) => URL) => Promise<void>,
@@ -178,3 +182,94 @@ test("refuses a replacement between the path probe and the byte read", () =>
       "second",
     );
   }));
+
+test("a disappearing manifest prevents fallback to the parent scope", () =>
+  temporaryTree(async (file) => {
+    const entry = file("sub/entry.mjs");
+    const manifest = file("sub/package.json");
+    await mkdir(file("sub"));
+    await writeFile(entry, "export {};");
+    await writeFile(manifest, '{"name":"child"}');
+    await writeFile(file("package.json"), '{"name":"parent"}');
+
+    const index = createPackageIndexWithPathAccess({
+      async realpath(path) {
+        const canonical = await realpath(path);
+        if (canonical === fileURLToPath(manifest)) await rm(manifest);
+        return canonical;
+      },
+      stat: (path) => stat(path, { bigint: true }),
+    });
+    const resolution = createFileModuleResolution(index);
+    const result = await resolution.resolveEntry(entry.href);
+    assert.equal(result.canonicalId, undefined);
+    assert.deepEqual(result.observation?.manifests, [
+      { observedUrl: manifest.href, outcome: "unreadable" },
+    ]);
+    assert.match(result.diagnostics[0]?.notes?.[0] ?? "", /disappeared/u);
+    assert.equal(
+      (
+        await createFileModuleResolution(createPackageIndex()).resolveEntry(
+          entry.href,
+        )
+      ).observation?.manifests?.[1]?.name,
+      "parent",
+    );
+  }));
+
+test("a pinned alias cannot become a second canonical path", () =>
+  temporaryTree(async (file) => {
+    const target = file("target.mjs");
+    const first = file("first.mjs");
+    const second = file("second.mjs");
+    await writeFile(target, "export const original = true;");
+    await symlink("target.mjs", first, "file");
+    const index = createPackageIndex();
+    const resolution = createFileModuleResolution(index);
+    assert.equal(
+      (await resolution.resolveEntry(first.href)).canonicalId,
+      target.href,
+    );
+
+    await rm(first);
+    await writeFile(first, "export const original = false;");
+    await symlink("first.mjs", second, "file");
+    const conflict = await resolution.resolveEntry(second.href);
+    assert.equal(conflict.canonicalId, undefined);
+    assert.equal(conflict.observation?.selectedUrl, second.href);
+    assert.match(
+      conflict.diagnostics[0]?.notes?.[0] ?? "",
+      /another real path/u,
+    );
+    assert.equal(
+      (await resolution.resolveEntry(first.href)).canonicalId,
+      target.href,
+    );
+    const fresh = createFileModuleResolution(createPackageIndex());
+    assert.equal(
+      (await fresh.resolveEntry(second.href)).canonicalId,
+      first.href,
+    );
+  }));
+
+test(
+  "does not select a canonical URL the loader cannot admit",
+  { skip: platform === "win32" },
+  () =>
+    temporaryTree(async (file) => {
+      const target = file("literal\\name.mjs");
+      const alias = file("alias.mjs");
+      await writeFile(target, "export {};");
+      await symlink("literal\\name.mjs", alias, "file");
+      const index = createPackageIndex();
+      assert.equal((await index.read(target.href)).kind, "file");
+      const result = await createFileModuleResolution(index).resolveEntry(
+        alias.href,
+      );
+      assert.equal(result.canonicalId, undefined);
+      assert.deepEqual(result.observation, { selectedUrl: alias.href });
+      assert.deepEqual(result.diagnostics[0]?.packageProvenance, {
+        classification: { category: "resolution", reason: "invalid-file-url" },
+      });
+    }),
+);
