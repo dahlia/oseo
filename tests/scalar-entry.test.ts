@@ -19,7 +19,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseFfiDeclaration } from "../packages/parser-babel/src/index.ts";
-import { compileScalar, ScalarError } from "./scalar-entry/compile.ts";
+import {
+  compileMergedScalars,
+  compileScalar,
+  ScalarError,
+} from "./scalar-entry/compile.ts";
 
 const signature = { parameters: ["number"], result: "number" } as const;
 const compile = (body: string, parameter = "x") =>
@@ -125,4 +129,82 @@ export function scalar(x) { return ${expr}; }`,
   await assert.rejects(call("f()"), ScalarError);
   await assert.rejects(call("f?.(x)"), ScalarError);
   await assert.rejects(call("f"), ScalarError);
+});
+
+test("merged entries convert known integers without a provider", async () => {
+  const sourceId = "file:///entry.ts";
+  const merge = (body: string, type = "uint32_t") => {
+    const parsed = parseFfiDeclaration({
+      sourceId: "file:///probe.ffi.d.ts",
+      source: `// @oseo-ffi-version 2
+// @oseo-ffi-include "provider.h"
+// @oseo-ffi internal_probe
+// @oseo-ffi-abi (double) -> ${type}
+export function probe(n: number): number;
+`,
+    });
+    assert.ok(parsed.declaration, parsed.diagnostics[0]?.message);
+    return compileMergedScalars(
+      ["first", "second"].map((exportName) => ({
+        exportName,
+        input: {
+          sourceId: `${sourceId}?${exportName}`,
+          source: `import { probe as f } from "./probe.ffi.js";
+export function ${exportName}(x) { ${body} }`,
+        },
+        signature,
+        symbol: `oseo_scalar_${exportName}`,
+      })),
+      {
+        declaration: parsed.declaration,
+        canonicalId: "file:///probe.ffi.js",
+        moduleIndex: 0,
+        abiVersion: "test",
+        sourceHash: "test",
+        trustedImporters: new Set([`${sourceId}?first`, `${sourceId}?second`]),
+      },
+    );
+  };
+  const generic = /oseo_internal_number_to_uint32\(/u;
+  const header = await merge("const n = f(x) * 3; return (n & 65535) | 0;");
+  assert.equal(header.split("_scalar(double a0)").length, 2);
+  assert.match(header, /uint32_t \(\*\)\(double\): &internal_probe/u);
+  assert.match(header, /^static double oseo_scalar_first\(double /mu);
+  assert.match(header, /^static double oseo_scalar_second\(double /mu);
+  assert.doesNotMatch(header, /volatile|noinline/u);
+  assert.doesNotMatch(header, generic);
+
+  // Each of these can hold a value that no exact integer bounds describe.
+  for (const body of [
+    "return x & 1;",
+    "let n = f(x); n = n / 3; return n | 0;",
+    "return (f(x) / 3) | 0;",
+    "return (f(x) * f(x)) | 0;",
+    "const n = f(x) * 4194304; return (n + n) | 0;",
+    "return f(x) % 3 | 0;",
+  ]) {
+    // eslint-disable-next-line no-await-in-loop -- Identify each body.
+    assert.match(await merge(body), generic, body);
+  }
+  await assert.rejects(merge("return f(x);", "int64_t as safe"), ScalarError);
+  await assert.rejects(merge("return f(x);", "size_t"), ScalarError);
+  assert.doesNotMatch(await merge("return f(x) >>> 0;", "int16_t"), generic);
+  for (const symbol of ["oseo_scalar_signed", "oseo_scalar", "main"]) {
+    // eslint-disable-next-line no-await-in-loop -- Identify each name.
+    await assert.rejects(
+      compileMergedScalars([
+        {
+          exportName: "entry",
+          input: {
+            sourceId,
+            source: "export function entry(x) { return x; }",
+          },
+          signature,
+          symbol,
+        },
+      ]),
+      /unique scalar entry symbol/u,
+      symbol,
+    );
+  }
 });

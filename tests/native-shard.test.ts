@@ -332,7 +332,7 @@ test("Linux weights match the three-run median case sums", async () => {
   assert.equal(ffiLeaseWeight, 90);
   assert.equal(ffiRegexpWeight, 90);
   assert.equal(ffiScalarsWeight, 60);
-  assert.equal(scalarEntryWeight, 39);
+  assert.equal(scalarEntryWeight, 103);
   const measured = Object.values(costs).toSorted((a, b) => a - b);
   assert.equal(placeholder, measured[Math.floor(measured.length / 2)]);
   assert.equal(placeholder, 423);
