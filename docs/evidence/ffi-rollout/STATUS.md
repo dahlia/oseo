@@ -45,7 +45,11 @@ has to change first.
 Maintainer decisions of 2026-12-29
 ----------------------------------
 
-The maintainer settled the gates that the work graph lists under
+The maintainer chose `--ffi FILE` for [F6-03](./F6-03.md). Root-project
+FFI is experimental. Help says so without listing the option. The released
+CLI refuses it until F6-05 opens the preview.
+
+The maintainer also settled the gates that the work graph lists under
 [blocked steps](./WORK-GRAPH.md#blocked-steps) as follows.
 
  -  `G-STAGE1`: the gate accepts a built-in that enters through a scalar entry
@@ -64,10 +68,15 @@ The maintainer settled the gates that the work graph lists under
  -  `G-USER-ADAPTER`: a user binding's adapter is a second generated unit,
     compiled against the staged runtime headers. No public accessor ABI is
     introduced.
- -  `G-PKG`: delivery steps 1 to 3 of [*PLAN-PKG.md*](../../../PLAN-PKG.md)
-    proceed as part of this stage. The identity that an approval binds to and
-    the way a package names its declaration files are still to be drafted
-    and confirmed by the maintainer.
+ -  `G-PKG`: the maintainer accepted
+    [ADR 0033](../../adr/0033-installed-package-resolution.md) for
+    delivery step 1 of [*PLAN-PKG.md*](../../../PLAN-PKG.md).
+    The [package FFI decisions](../package-resolution/FFI-PROPOSAL.md)
+    bind an approval to the package instance's real path relative to the
+    real consuming project root, its name and version, and its content
+    snapshot digest. The package manifest names declarations in
+    `oseo.ffi`. F7-01 to F7-04 still wait for package delivery steps 2
+    and 3.
 
 The FFI stage stays open until both previews and step 8 have evidence, and
 production Type 3 migrations start after that.

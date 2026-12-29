@@ -69,6 +69,9 @@ The private runtime units own these parts:
     prototypes, typedefs, and providers for each target.
     *packages/backend-c/src/ffi/adapter.ts* emits the selected feature-test
     macros before the first include.
+ -  *packages/cli/src/user-ffi.ts* checks root registrations, importer
+    authority, and provider symbols. User adapters compile against the staged
+    runtime headers in a separate archive. They add no public accessor ABI.
  -  *packages/backend-c/src/ffi/scalars.ts* owns generated integer carrier
     checks and target width assertions. It uses the existing BigInt runtime
     helpers and adds no runtime assets or identifiers.

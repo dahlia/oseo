@@ -27,38 +27,40 @@ import {
 } from "./ffi-probes/digest/runtime.ts";
 
 const nativeTarget = targetForExecutionHost(host.executionHost!);
-test(
-  "SHA-256 copies the view before normalization and settles on delivery",
-  { skip: nativeTarget == null ? "requires a supported native host" : false },
-  async (t) => {
-    if (missingHeaders) return t.skip(missingHeaders);
-    await withDigestProbe(true, async (run, report) => {
-      t.diagnostic(report.trim());
-      const expected = await crypto.subtle.digest(
-        "SHA-256",
-        new Uint8Array(16).fill(0x5a),
-      );
-      assert.ok(report.includes(Buffer.from(expected).toString("hex")));
-      assert.match(report, /digest ok/u);
-      assert.match(
-        report,
-        nativeTarget!.operatingSystem === "linux"
-          ? /libcrypto\.so\.[34]/u
-          : /lib(commonCrypto|System)/iu,
-      );
-      for (const kind of ["buffer", "uint8", "uint16", "data"] as const) {
-        for (const state of ["ordinary", "detached", "shared"] as const) {
-          // eslint-disable-next-line no-await-in-loop -- One case at a time.
-          await compareDigest(run, {
-            kind,
-            state,
-            offset: kind === "buffer" ? 0 : 8,
-            length: 16,
-            seed: 0x5a,
-            step: 0,
-          });
+// Deno's node:test shim counts a skip inside the callback as a pass.
+if (missingHeaders) test.skip(missingHeaders);
+else
+  test(
+    "SHA-256 copies the view before normalization and settles on delivery",
+    { skip: nativeTarget == null ? "requires a supported native host" : false },
+    async (t) => {
+      await withDigestProbe(true, async (run, report) => {
+        t.diagnostic(report.trim());
+        const expected = await crypto.subtle.digest(
+          "SHA-256",
+          new Uint8Array(16).fill(0x5a),
+        );
+        assert.ok(report.includes(Buffer.from(expected).toString("hex")));
+        assert.match(report, /digest ok/u);
+        assert.match(
+          report,
+          nativeTarget!.operatingSystem === "linux"
+            ? /libcrypto\.so\.[34]/u
+            : /lib(commonCrypto|System)/iu,
+        );
+        for (const kind of ["buffer", "uint8", "uint16", "data"] as const) {
+          for (const state of ["ordinary", "detached", "shared"] as const) {
+            // eslint-disable-next-line no-await-in-loop -- One case at a time.
+            await compareDigest(run, {
+              kind,
+              state,
+              offset: kind === "buffer" ? 0 : 8,
+              length: 16,
+              seed: 0x5a,
+              step: 0,
+            });
+          }
         }
-      }
-    });
-  },
-);
+      });
+    },
+  );

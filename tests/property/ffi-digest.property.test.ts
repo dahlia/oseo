@@ -59,24 +59,27 @@ const inputs = fc
     length: input.kind === "uint16" ? input.length * 2 : input.length,
   }));
 
-test(
-  "native SHA-256 matches Web Crypto across BufferSource ranges",
-  { skip: nativeTarget == null ? "requires a supported native host" : false },
-  async (t) => {
-    if (missingHeaders) return t.skip(missingHeaders);
-    await withDigestProbe(false, async (run) => {
-      await assertAsyncProperty(
-        "exact SHA-256 bytes or shared buffer rejection",
-        fc.asyncProperty(inputs, (input) => compareDigest(run, input)),
-        {
-          domain: "byte patterns, offsets, views, detach, share and overwrite",
-          numRuns: 64,
-          profile: "F4-10 private digest",
-          seed: 0x6000_bd00,
-          sizeLimit: "4096 elements, offset up to 31 elements",
-          timeLimitMilliseconds: 180_000,
-        },
-      );
-    });
-  },
-);
+// Deno's node:test shim counts a skip inside the callback as a pass.
+if (missingHeaders) test.skip(missingHeaders);
+else
+  test(
+    "native SHA-256 matches Web Crypto across BufferSource ranges",
+    { skip: nativeTarget == null ? "requires a supported native host" : false },
+    async () => {
+      await withDigestProbe(false, async (run) => {
+        await assertAsyncProperty(
+          "exact SHA-256 bytes or shared buffer rejection",
+          fc.asyncProperty(inputs, (input) => compareDigest(run, input)),
+          {
+            domain:
+              "byte patterns, offsets, views, detach, share and overwrite",
+            numRuns: 64,
+            profile: "F4-10 private digest",
+            seed: 0x6000_bd00,
+            sizeLimit: "4096 elements, offset up to 31 elements",
+            timeLimitMilliseconds: 180_000,
+          },
+        );
+      });
+    },
+  );

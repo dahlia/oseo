@@ -4,8 +4,12 @@ Cryptography integration plan
 Status
 ------
 
-Implementation status: planned, standards freeze and provider probes not
-started. This plan owns the shared provider and distribution policy for M6
+The private [SHA-256 probe](./docs/evidence/ffi-rollout/F4-10.md) has
+run on Linux. The standards freeze and the shared provider comparison
+remain open. [Delivery step 3](#delivery-order) records the limits of the
+probe.
+
+This plan owns the shared provider and distribution policy for M6
 HTTPS and Web Crypto and the selected M7 `node:crypto` surface. The target
 profiles below guide the probes. An architecture decision records the
 supported providers, versions, and trust boundaries once the evidence exists.

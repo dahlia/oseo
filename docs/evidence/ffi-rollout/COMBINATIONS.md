@@ -79,9 +79,9 @@ A provider supplies a bound symbol or a service behind the bridge.
     linked after the runtime archive.
 
 The link kind follows from the target and the provider kind. Bundled sources
-and SDK archives are always linked into the executable. A system library is
-loaded when the program starts, except on `linux-aarch64-musl`, whose static
-profile links libc into the image.
+and SDK archives are always linked into the executable. The default system
+libraries load at startup except on `linux-aarch64-musl`, whose static profile
+links libc into the image. The Linux digest probe opens libcrypto on first use.
 
 A build may also take `memcmp()` from Zig's compiler-rt, or an intercepted
 call from a sanitizer runtime, where the registration names a system

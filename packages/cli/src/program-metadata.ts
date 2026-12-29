@@ -40,7 +40,12 @@ export const cliMetadata: ProgramMetadata = {
   bugs: message`Report non-security bugs at ${url(
     "https://github.com/dahlia/oseo/issues",
   )}.`,
-  footer: licenseFooter,
+  footer: [
+    ...message`Root-project FFI is experimental. The preview is closed.`,
+    lineBreak(),
+    lineBreak(),
+    ...licenseFooter,
+  ],
 };
 
 /** Append the program's footer to Optique's built-in completion examples. */

@@ -906,7 +906,7 @@ const systemLibraries = {
 } satisfies Record<TargetName, Readonly<Record<string, string>>>;
 
 /** Map the inventory's library to the name a linked image records. */
-function systemLibrary(target: TargetName, library: string): string {
+export function systemLibrary(target: TargetName, library: string): string {
   const name = Object.entries(systemLibraries[target]).find(
     ([key]) => key === library,
   )?.[1];
@@ -1119,7 +1119,8 @@ export type NativeSymbolProvider = { readonly symbol: string } & (
  */
 const compilerRuntimeReplacements: ReadonlySet<string> = new Set(["memcmp"]);
 
-function systemProvider(
+/** Identify the target library or a reviewed toolchain replacement. */
+export function systemProvider(
   target: TargetDescription,
   image: NativeImage,
   symbol: string,
