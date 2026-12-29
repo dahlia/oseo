@@ -171,7 +171,10 @@ static void limits(void) {
 }
 
 static void refused(void) {
-    const char *cases[] = {"a*", "a|b|c", "[a-d]", "a{3,2}", "a{1,2}b{1,2}"};
+    const char *cases[] = {
+        "a*", "a|b|c", "[a-d]", "a{3,2}", "a{1,2}b{1,2}",
+        "(?=)?", "(?=)a", "(?=)(?=)a"
+    };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
         OseoContext ctx;
         oseo_context_init(&ctx, "refuse", 6);

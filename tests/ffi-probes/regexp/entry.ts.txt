@@ -96,7 +96,8 @@ export function compile(source: string, control: boolean) {
       if (low === 40 && at + 2 < end && unit(source, at) === 63 &&
           unit(source, at + 1) === 61 && unit(source, at + 2) === 41) {
         // Empty lookaheads consume one register each.
-        if (capture || bar >= 0 || repeated || distinct !== 0) return false;
+        if (capture || bar >= 0 || repeated || distinct !== 0 ||
+            size % 4 !== 0) return false;
         look = true;
         if (registers >= 262144) return null;
         arg = registers++;

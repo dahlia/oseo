@@ -160,6 +160,9 @@ typedef struct { Frame *frames; Register *registers; } Artifact;
 OseoResult oseo_private_entry_arena(
     OseoContext *, OseoValue, size_t, const OseoValue *);
 
+OseoResult oseo_private_entry_publish_empty(
+    OseoContext *, OseoValue, size_t, const OseoValue *);
+
 static OseoResult build(OseoContext *ctx, int mode, double n, double value) {
     OseoValue args[] = {oseo_number(mode), oseo_number(n), oseo_number(value)};
     OseoResult result = oseo_private_entry_arena(
@@ -255,6 +258,10 @@ int main(void) {
         oseo_context_destroy(&ctx);
     }
     oseo_context_init(&ctx, "arena", 5);
+    OseoResult empty = oseo_private_entry_publish_empty(
+        &ctx, oseo_undefined(), 0, NULL);
+    assert(empty.status == OSEO_STATUS_THROW && !ctx.has_diagnostic);
+    assert(!ctx.roots);
     for (int mode = 1; mode <= 12; ++mode) {
         OseoResult bad = build(&ctx, mode, 5, 42);
         assert(bad.status == OSEO_STATUS_THROW && !ctx.has_diagnostic);
@@ -282,7 +289,8 @@ async function withWorkspace(
   const url = (name: string) => pathToFileURL(join(directory, name));
   const original = cRuntimeProvider.getRuntimeInput();
   const primary = url("entry.ts");
-  const trustedEntries = [primary.href];
+  const secondary = url("empty.ts");
+  const trustedEntries = [primary.href, secondary.href];
   const layouts = [...records];
   const runtime: RuntimeInputProvider = {
     getRuntimeInput: () => ({
@@ -319,11 +327,24 @@ async function withWorkspace(
           exportName: "build",
           symbol: "oseo_private_entry_arena",
         },
+        {
+          kind: "private-ffi-entry",
+          name: "empty.c",
+          url: secondary,
+          exportName: "empty",
+          symbol: "oseo_private_entry_publish_empty",
+        },
       ],
     }),
   };
   try {
     await writeFile(primary, entrySource);
+    await writeFile(
+      secondary,
+      `import { publishArena } from "oseo:private/arena";
+export function empty() { return publishArena(); }
+`,
+    );
     await writeFile(url("rows.h"), header);
     await writeFile(url("rows.c"), owner);
     await body({ directory, runtime, layouts });

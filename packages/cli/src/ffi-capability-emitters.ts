@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { emitFfiTables } from "@oseo/backend-c";
+import { emitFfiArena, emitFfiTables } from "@oseo/backend-c";
 import {
   findPrivateIntrinsic,
   type FfiCapability,
@@ -35,56 +35,12 @@ interface FfiCapabilityEmitter {
   readonly emit: (
     grants: readonly RegisteredFfiCapability[],
     assets: RuntimeInput["assets"],
+    calls: ReadonlySet<string>,
   ) => string;
 }
 
-/** One native owner and one ordered list of record arrays per activation. */
-function emitArena(
-  grants: readonly RegisteredFfiCapability[],
-  assets: RuntimeInput["assets"],
-): string {
-  const grant = grants[0];
-  const header = grant?.nativeInputs?.[0];
-  if (
-    grants.length !== 1 ||
-    grant?.capability.kind !== "arena" ||
-    !grant.capability.records.length ||
-    !header ||
-    !/^[A-Za-z0-9_][A-Za-z0-9_.-]*\.h$/u.test(header) ||
-    !assets.some((asset) => asset.kind === "header" && asset.name === header)
-  ) {
-    throw new Error("An arena needs one grant, records and a native header.");
-  }
-  const { records } = grant.capability;
-  const checks: string[] = [];
-  const layouts = records.map(({ name, size, alignment, fields }) => {
-    checks.push(`OSEO_ARENA_RECORD(${name}, ${size}, ${alignment});`);
-    const columns = fields.map(({ name: field, offset, bits, signed }) => {
-      const type = `${signed ? "int" : "uint"}${bits}_t`;
-      checks.push(`OSEO_ARENA_FIELD(${name}, ${field}, ${offset}, ${type});`);
-      return `{${offset}, ${bits}, ${signed}}`;
-    });
-    return `{${size}, ${fields.length}, (const OseoArenaField[]){
-        ${columns.join(",\n        ")}
-    }}`;
-  });
-  const owner = `oseo_arena_owner_${grant.id}`;
-  return `#include "runtime_private_arena.h"
-#include "${header}"
-${checks.join("\n")}
-extern const struct OseoArenaOwner ${owner};
-static const OseoArenaLayout oseo_arena_layouts[] = {
-    ${layouts.join(",\n    ")}
-};
-#define oseo_private_arena_define(c, a, i, n, s) \\
-    oseo_private_arena_array(c, a, i, n, s, &${owner}, \\
-        oseo_arena_layouts, ${records.length})
-
-`;
-}
-
 const emitters = {
-  arena: { module: "oseo:private/arena", emit: emitArena },
+  arena: { module: "oseo:private/arena", emit: emitFfiArena },
   table: { module: "oseo:private/table", emit: emitFfiTables },
   // The native header supplies all declarations. Require the per-entry grant.
   "bigint-limb": { module: "oseo:private/bigint", emit: () => "" },
@@ -97,10 +53,12 @@ export function emitFfiCapabilityDeclarations(
   assets: RuntimeInput["assets"],
 ): string {
   const modules = new Set<PrivateIntrinsicModuleId>();
+  const calls = new Set<string>();
   for (const fn of mir.functions) {
     for (const block of fn.blocks) {
       for (const { target } of block.operations) {
         if (target?.kind !== "private-intrinsic") continue;
+        calls.add(target.name);
         const intrinsic = findPrivateIntrinsic(target.name);
         if (intrinsic != null) modules.add(intrinsic.module.id);
       }
@@ -112,7 +70,7 @@ export function emitFfiCapabilityDeclarations(
       const matching = grants.filter(
         ({ capability }) => capability.kind === kind,
       );
-      if (matching.length > 0) return emitter.emit(matching, assets);
+      if (matching.length > 0) return emitter.emit(matching, assets, calls);
       if (emitter.module != null) {
         throw new Error(
           `Private module ${emitter.module} requires a ${kind} grant.`,
