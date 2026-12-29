@@ -76,6 +76,8 @@ OseoResult oseo_private_arena_array(
     OseoContext *, OseoPrivateArena *, OseoValue index, OseoValue bound,
     OseoValue initial, const struct OseoArenaOwner *,
     const OseoArenaLayout *, size_t count);
+OseoResult oseo_private_arena_reserve(
+    OseoContext *, OseoPrivateArena *, OseoValue array);
 OseoResult oseo_private_arena_write(
     OseoContext *, OseoPrivateArena *, OseoValue array, OseoValue index,
     OseoValue field, OseoValue value);

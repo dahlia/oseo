@@ -84,6 +84,21 @@ static bool grow(OseoContext *ctx, OseoArenaArray *array) {
     return true;
 }
 
+/* A compiler with a deferred error status may still request another
+ * label after a failed reservation. Leave length and storage unchanged.
+ */
+OseoResult oseo_private_arena_reserve(
+    OseoContext *ctx, OseoPrivateArena *arena, OseoValue which
+) {
+    size_t i;
+    if (arena->consumed || !index_of(which, arena->count, &i)) {
+        return invalid(ctx);
+    }
+    OseoArenaArray *array = &arena->arrays[i];
+    if (!array->layout || array->length == array->bound) return invalid(ctx);
+    return normal(oseo_boolean(grow(ctx, array)));
+}
+
 static const OseoArenaField *locate(
     OseoPrivateArena *arena, OseoValue which, OseoValue index,
     OseoValue field, OseoArenaArray **array, size_t *row, size_t *column

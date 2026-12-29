@@ -34,6 +34,7 @@ export const privateArenaModule: PrivateIntrinsicModuleDefinition = {
   header: "runtime_private_arena.h",
   exports: {
     defineArray: operation("define", 3),
+    reserveNext: operation("reserve", 1),
     writeField: operation("write", 4),
     readField: operation("read", 3),
     publishArena: operation("publish", 0),

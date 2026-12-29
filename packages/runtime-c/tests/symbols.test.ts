@@ -274,6 +274,7 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_table_bigint",
       "oseo_private_unicode_uppercase_find",
       "oseo_private_arena_array",
+      "oseo_private_arena_reserve",
       "oseo_private_arena_write",
       "oseo_private_arena_read",
       "oseo_private_arena_publish",

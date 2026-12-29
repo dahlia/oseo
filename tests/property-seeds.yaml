@@ -716,3 +716,7 @@ families:
     owner: tests/property/ffi-lease.property.test.ts
     start: 0x6000b500
     end: 0x6000b5ff
+  - family: ffi-regexp
+    owner: tests/property/ffi-regexp.property.test.ts
+    start: 0x6000bc00
+    end: 0x6000bcff
