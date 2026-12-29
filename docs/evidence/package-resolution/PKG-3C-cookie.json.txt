@@ -1,0 +1,145 @@
+{
+  "conditions": {
+    "active": [
+      "import",
+      "oseo"
+    ],
+    "unconditional": "default"
+  },
+  "failures": [],
+  "kind": "module-resolution-trace",
+  "manifests": [
+    {
+      "canonicalUrl": "<app-url>/package.json",
+      "digest": "sha256:967dd3d6c97cc2a79c76483c9caca0cca27573c942a1fac9ccbe65228dfff1f5",
+      "index": 0,
+      "name": "oseo-package-rung-1a",
+      "observedUrl": "<app-url>/package.json",
+      "outcome": "read",
+      "version": "1.0.0"
+    },
+    {
+      "canonicalUrl": "<app-url>/node_modules/cookie/package.json",
+      "digest": "sha256:75cd16a27d7d0018a08dcbe46eef242f5cbaae4c47efd95979c77ddad59e5fac",
+      "index": 1,
+      "name": "cookie",
+      "observedUrl": "<app-url>/node_modules/cookie/package.json",
+      "outcome": "read",
+      "version": "2.0.1"
+    },
+    {
+      "index": 2,
+      "observedUrl": "<app-url>/node_modules/cookie/dist/package.json",
+      "outcome": "missing"
+    }
+  ],
+  "packages": [
+    {
+      "index": 0,
+      "manifest": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/cookie/package.json"
+      },
+      "name": "cookie",
+      "rootUrl": "<app-url>/node_modules/cookie/",
+      "version": "2.0.1"
+    }
+  ],
+  "requests": [
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 53,
+        "start": 45
+      },
+      "canonicalId": "<app-url>/node_modules/cookie/dist/index.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 0,
+      "manifests": [
+        0,
+        1,
+        2
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 54,
+          "line": 1
+        },
+        "start": {
+          "column": 46,
+          "line": 1
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/cookie.mjs",
+        "kind": "module"
+      },
+      "requestedPackage": "cookie",
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/cookie/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/cookie/dist/index.js",
+      "selection": [
+        {
+          "key": ".",
+          "manifestUrl": "<app-url>/node_modules/cookie/package.json",
+          "map": "exports",
+          "path": []
+        }
+      ],
+      "specifier": "cookie",
+      "visit": 1
+    }
+  ],
+  "roots": [
+    {
+      "canonicalId": "<app-url>/cookie.mjs",
+      "format": "esm",
+      "kind": "module",
+      "manifests": [
+        0
+      ],
+      "scope": {
+        "manifest": 0,
+        "url": "<app-url>/package.json"
+      },
+      "selectedUrl": "<app-url>/cookie.mjs",
+      "sourceDigest": "sha256:7e931eee2531c2f0f496865744c8e886de967fdd397ea64beb7be5eed05dcf02",
+      "writtenPath": "<app-path>/cookie.mjs"
+    }
+  ],
+  "version": 1,
+  "visits": [
+    {
+      "canonicalId": "<app-url>/cookie.mjs",
+      "format": "esm",
+      "index": 0,
+      "kind": "file",
+      "outcome": "parsed",
+      "scope": {
+        "manifest": 0,
+        "url": "<app-url>/package.json"
+      },
+      "sourceDigest": "sha256:7e931eee2531c2f0f496865744c8e886de967fdd397ea64beb7be5eed05dcf02",
+      "sourceHash": "fnv1a64:d986bea2d71ecd04"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/cookie/dist/index.js",
+      "format": "esm",
+      "index": 1,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/cookie/package.json"
+      },
+      "sourceDigest": "sha256:b728aa01f45e9115920e2a92e2f3d71c1b5acfbb8bc1d702b87397860c4ba925",
+      "sourceHash": "fnv1a64:4a91f6320f23ccd7"
+    }
+  ]
+}

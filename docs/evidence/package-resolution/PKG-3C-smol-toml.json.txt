@@ -1,0 +1,943 @@
+{
+  "conditions": {
+    "active": [
+      "import",
+      "oseo"
+    ],
+    "unconditional": "default"
+  },
+  "failures": [],
+  "kind": "module-resolution-trace",
+  "manifests": [
+    {
+      "canonicalUrl": "<app-url>/package.json",
+      "digest": "sha256:967dd3d6c97cc2a79c76483c9caca0cca27573c942a1fac9ccbe65228dfff1f5",
+      "index": 0,
+      "name": "oseo-package-rung-1a",
+      "observedUrl": "<app-url>/package.json",
+      "outcome": "read",
+      "version": "1.0.0"
+    },
+    {
+      "canonicalUrl": "<app-url>/node_modules/smol-toml/package.json",
+      "digest": "sha256:d7ad6488e35b31d46bac6412d2d35225db4d693f02a415d872714ceb7e3d7138",
+      "index": 1,
+      "name": "smol-toml",
+      "observedUrl": "<app-url>/node_modules/smol-toml/package.json",
+      "outcome": "read",
+      "version": "1.9.1"
+    },
+    {
+      "index": 2,
+      "observedUrl": "<app-url>/node_modules/smol-toml/dist/package.json",
+      "outcome": "missing"
+    }
+  ],
+  "packages": [
+    {
+      "index": 0,
+      "manifest": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "name": "smol-toml",
+      "rootUrl": "<app-url>/node_modules/smol-toml/",
+      "version": "1.9.1"
+    }
+  ],
+  "requests": [
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 44,
+        "start": 33
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/index.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 0,
+      "manifests": [
+        0,
+        1,
+        2
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 45,
+          "line": 1
+        },
+        "start": {
+          "column": 34,
+          "line": 1
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/smol-toml.mjs",
+        "kind": "module"
+      },
+      "requestedPackage": "smol-toml",
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/index.js",
+      "selection": [
+        {
+          "key": ".",
+          "manifestUrl": "<app-url>/node_modules/smol-toml/package.json",
+          "map": "exports",
+          "path": [
+            "import"
+          ]
+        }
+      ],
+      "specifier": "smol-toml",
+      "visit": 1
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1651,
+        "start": 1639
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/parse.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 1,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 35,
+          "line": 28
+        },
+        "start": {
+          "column": 23,
+          "line": 28
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/index.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/parse.js",
+      "specifier": "./parse.js",
+      "visit": 2
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1695,
+        "start": 1679
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/stringify.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 2,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 43,
+          "line": 29
+        },
+        "start": {
+          "column": 27,
+          "line": 29
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/index.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/stringify.js",
+      "specifier": "./stringify.js",
+      "visit": 9
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1733,
+        "start": 1722
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/date.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 3,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 37,
+          "line": 30
+        },
+        "start": {
+          "column": 26,
+          "line": 30
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/index.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/date.js",
+      "specifier": "./date.js",
+      "visit": 7
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1773,
+        "start": 1761
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 4,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 39,
+          "line": 31
+        },
+        "start": {
+          "column": 27,
+          "line": 31
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/index.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "specifier": "./error.js",
+      "visit": 5
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1655,
+        "start": 1642
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/struct.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 5,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 39,
+          "line": 28
+        },
+        "start": {
+          "column": 26,
+          "line": 28
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/parse.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/struct.js",
+      "specifier": "./struct.js",
+      "visit": 3
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1700,
+        "start": 1686
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/extract.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 6,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 44,
+          "line": 29
+        },
+        "start": {
+          "column": 30,
+          "line": 29
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/parse.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/extract.js",
+      "specifier": "./extract.js",
+      "visit": 6
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1738,
+        "start": 1727
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/util.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 7,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 37,
+          "line": 30
+        },
+        "start": {
+          "column": 26,
+          "line": 30
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/parse.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/util.js",
+      "specifier": "./util.js",
+      "visit": 8
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1778,
+        "start": 1766
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 8,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 39,
+          "line": 31
+        },
+        "start": {
+          "column": 27,
+          "line": 31
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/parse.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "specifier": "./error.js",
+      "visit": 5
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1661,
+        "start": 1645
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/primitive.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 9,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 45,
+          "line": 28
+        },
+        "start": {
+          "column": 29,
+          "line": 28
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/struct.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/primitive.js",
+      "specifier": "./primitive.js",
+      "visit": 4
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1706,
+        "start": 1692
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/extract.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 10,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 44,
+          "line": 29
+        },
+        "start": {
+          "column": 30,
+          "line": 29
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/struct.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/extract.js",
+      "specifier": "./extract.js",
+      "visit": 6
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1744,
+        "start": 1733
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/util.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 11,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 37,
+          "line": 30
+        },
+        "start": {
+          "column": 26,
+          "line": 30
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/struct.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/util.js",
+      "specifier": "./util.js",
+      "visit": 8
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1784,
+        "start": 1772
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 12,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 39,
+          "line": 31
+        },
+        "start": {
+          "column": 27,
+          "line": 31
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/struct.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "specifier": "./error.js",
+      "visit": 5
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1655,
+        "start": 1643
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 13,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 39,
+          "line": 28
+        },
+        "start": {
+          "column": 27,
+          "line": 28
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/primitive.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "specifier": "./error.js",
+      "visit": 5
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1661,
+        "start": 1645
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/primitive.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 14,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 45,
+          "line": 28
+        },
+        "start": {
+          "column": 29,
+          "line": 28
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/extract.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/primitive.js",
+      "specifier": "./primitive.js",
+      "visit": 4
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1721,
+        "start": 1708
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/struct.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 15,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 59,
+          "line": 29
+        },
+        "start": {
+          "column": 46,
+          "line": 29
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/extract.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/struct.js",
+      "specifier": "./struct.js",
+      "visit": 3
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1761,
+        "start": 1749
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 16,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 39,
+          "line": 30
+        },
+        "start": {
+          "column": 27,
+          "line": 30
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/extract.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "specifier": "./error.js",
+      "visit": 5
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1799,
+        "start": 1788
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/date.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 17,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 37,
+          "line": 31
+        },
+        "start": {
+          "column": 26,
+          "line": 31
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/extract.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/date.js",
+      "specifier": "./date.js",
+      "visit": 7
+    },
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 1655,
+        "start": 1643
+      },
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 18,
+      "manifests": [
+        2,
+        1
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 39,
+          "line": 28
+        },
+        "start": {
+          "column": 27,
+          "line": 28
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/node_modules/smol-toml/dist/util.js",
+        "kind": "module"
+      },
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "specifier": "./error.js",
+      "visit": 5
+    }
+  ],
+  "roots": [
+    {
+      "canonicalId": "<app-url>/smol-toml.mjs",
+      "format": "esm",
+      "kind": "module",
+      "manifests": [
+        0
+      ],
+      "scope": {
+        "manifest": 0,
+        "url": "<app-url>/package.json"
+      },
+      "selectedUrl": "<app-url>/smol-toml.mjs",
+      "sourceDigest": "sha256:81a8c6881481a6d2b78d931c4c48cf62cfac2652524f379bed5888c1e2154d64",
+      "writtenPath": "<app-path>/smol-toml.mjs"
+    }
+  ],
+  "version": 1,
+  "visits": [
+    {
+      "canonicalId": "<app-url>/smol-toml.mjs",
+      "format": "esm",
+      "index": 0,
+      "kind": "file",
+      "outcome": "parsed",
+      "scope": {
+        "manifest": 0,
+        "url": "<app-url>/package.json"
+      },
+      "sourceDigest": "sha256:81a8c6881481a6d2b78d931c4c48cf62cfac2652524f379bed5888c1e2154d64",
+      "sourceHash": "fnv1a64:da319befd14128af"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/index.js",
+      "format": "esm",
+      "index": 1,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "sourceDigest": "sha256:dc8e0afc74477e514f5cb8492b587560c1d7d68cec03a994cc8bc4af99c8da2a",
+      "sourceHash": "fnv1a64:006739873f6a122c"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/parse.js",
+      "format": "esm",
+      "index": 2,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "sourceDigest": "sha256:195e33ea068bf6f3acb5b3342792ac4aa954bba7e751519ba869c00da395ecdb",
+      "sourceHash": "fnv1a64:d72fbc620b8740dc"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/struct.js",
+      "format": "esm",
+      "index": 3,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "sourceDigest": "sha256:736742cfa645bbd08bc5396c5f7ddbea5c3b7ac5d61fe86031846f5769131deb",
+      "sourceHash": "fnv1a64:107c961e1643a2d5"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/primitive.js",
+      "format": "esm",
+      "index": 4,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "sourceDigest": "sha256:be47fe90bf9a410af0b9204b6b34617f4b38e57f08198b10cb024a0272eb5936",
+      "sourceHash": "fnv1a64:910cc37bcc4edc2b"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/error.js",
+      "format": "esm",
+      "index": 5,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "sourceDigest": "sha256:76f8e47f5fc57273748242d59570656d7c921a80bceb2291ca5a4d7a723e9f29",
+      "sourceHash": "fnv1a64:3def00fd5996e381"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/extract.js",
+      "format": "esm",
+      "index": 6,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "sourceDigest": "sha256:3e6f1e5764a091acf2df6a3f257d0467c37a2b9dbfecab1573f17a6489349c90",
+      "sourceHash": "fnv1a64:5817d20903ee2ec8"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/date.js",
+      "format": "esm",
+      "index": 7,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "sourceDigest": "sha256:ef924a2a42c7f16761e7098c3ed8e04195ecbcb02d5c369db0aee76f251a409c",
+      "sourceHash": "fnv1a64:2627eb05cb3ebcd8"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/util.js",
+      "format": "esm",
+      "index": 8,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "sourceDigest": "sha256:6327e40efd957128da15867c3a32293950a925570b457b1b78c735452cebc08e",
+      "sourceHash": "fnv1a64:82e3814a1009c86f"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/smol-toml/dist/stringify.js",
+      "format": "esm",
+      "index": 9,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/smol-toml/package.json"
+      },
+      "sourceDigest": "sha256:c717d95456426dc8a0b07c9d03a4e434d5dea8254fca24e5fd93a22de3bcd44c",
+      "sourceHash": "fnv1a64:c1230599bbb097c2"
+    }
+  ]
+}

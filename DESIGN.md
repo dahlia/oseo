@@ -745,10 +745,14 @@ shared [*PLAN-DYN.md*](./PLAN-DYN.md) entry criteria without changing the
 language profile. Replaying earlier submissions is not a valid substitute
 because it would repeat visible effects and lose object identity.
 
-Package resolution is separate from module semantics. Early milestones use
-explicit files or URLs. Resolving *package.json* `exports` and `imports` over
-an installed *node\_modules* tree belongs to [*PLAN-PKG.md*](./PLAN-PKG.md);
-CommonJS and the long tail of Node.js resolution belong to M7.
+The host resolver reads *package.json* `exports` and `imports` over an
+installed *node\_modules* tree under [*PLAN-PKG.md*](./PLAN-PKG.md).
+It supplies canonical real-path identities and package observations to the
+same closed module graph used for explicit files. The compiler records the
+resolved instances, selections, and failures in a trace. It links only a
+complete, validated graph. CommonJS and broader Node.js resolution belong to
+M7. The [rung 1a record](./docs/evidence/package-resolution/PKG-3C.md) tracks
+the first checkpoint's native evidence.
 
 
 Host boundary and event loop

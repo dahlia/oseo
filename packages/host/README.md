@@ -16,11 +16,15 @@ Load a module graph
 -------------------
 
 Use `createFileModuleResolution()` to load a file entry point and follow
-relative imports. It identifies each module by the real path of its file, so
-two links to one file are one module. Create a new `createPackageIndex()` for
-every build: an index keeps what it first observed. Installed packages are
-not resolved yet. Paths ending in `.json` are JSON modules; the compiler checks
-their import attributes and contents.
+relative imports, local absolute file URLs, and installed ESM packages. The
+resolver uses the nearest installed package directory and follows its
+`exports`, `imports`, and package-scope rules. It identifies each module by
+the real path of its file, so two links to the same file share one module.
+Create a new `createPackageIndex()` for each build because an index keeps
+what it first observed. `extraConditions` can activate additional executable
+conditions alongside `oseo` and `import`. `default` always matches and
+`types` is rejected. Paths ending in `.json` are JSON modules. The compiler
+checks their import attributes and contents.
 
 Add `@oseo/compiler` and `@oseo/parser-babel` to your project to run this
 example. Save it as *inspect.mjs* beside the *main.js* you want to load.
@@ -41,17 +45,19 @@ const entry = await files.resolveEntry(
 if (entry.canonicalId === undefined) {
   throw new Error(JSON.stringify(entry.diagnostics));
 }
-const { diagnostics, graph } = await buildModuleGraph(
+const { diagnostics, graph, trace } = await buildModuleGraph(
   babelModuleFrontend,
   files.loader,
   files.resolver,
   entry.canonicalId,
+  { root: { observation: entry.observation } },
 );
 
 if (graph === undefined) {
   throw new Error(JSON.stringify(diagnostics));
 }
 console.log(`Loaded ${graph.modules.length} modules`);
+console.log(trace.packages);
 ~~~~
 
 `createFileModuleLoader()` and `fileModuleResolver` compare URLs and read
