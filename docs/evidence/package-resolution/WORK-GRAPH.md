@@ -96,6 +96,10 @@ from a blocked package and prove that a failing nearest copy cannot fall
 through to a higher copy. Cover external `imports` targets originating
 at the manifest, lookups crossing a *node\_modules/* boundary, and
 escape attempts through substitution and real-path resolution.
+For an array that starts with an external `imports` target, verify
+fallback on an invalid target in the selected dependency's `exports`.
+Verify no fallback for a missing package, an unexported subpath, or
+a selected file that does not exist.
 Probe formats with nested `type`, scope without `type`, an ambiguous
 *.js* file, *.cjs*, *.node*, *.cts*, JSON with and without attributes,
 executable TypeScript and declaration-only files. Preserve the

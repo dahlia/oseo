@@ -111,14 +111,18 @@ an executable condition there and in the resolver's option validation.
     key controls the request even when it blocks it.
  -  In a target array, examine entries in order. Continue past unmatched
     entries, invalid package targets, and `null` as in the pinned
-    [Node.js implementation][node-resolver]. Return the first concrete
-    target. If the array is
-    exhausted, return the last invalid-target error or `null` that it
-    recorded. A later `null` clears an earlier invalid-target error.
+    [Node.js implementation][node-resolver]. An external `imports`
+    target's bare lookup is part of target selection. Its invalid
+    package-target error can trigger array fallback. Other errors,
+    including a missing package or an unexported subpath, terminate
+    the request. Return the first concrete target. If the array is
+    exhausted, return the last invalid-target error or `null` that
+    it recorded. A later `null` clears an earlier invalid-target error.
     Return no match if every entry was unmatched. An unmatched entry
     leaves any pending error or block in place. An empty array blocks
-    the request. A selected file's absence, format, or compile error
-    never causes a retry in a map or array.
+    the request. A selected file's absence, real-path containment
+    failure, format, or compile error never causes a retry in a map
+    or array.
  -  A local map target must start with `./`. Reject `.`, `..`,
     *node\_modules*, and encoded variants as path segments after that
     prefix, including in wildcard substitution. Reject encoded path

@@ -86,9 +86,13 @@ Apply the same rule to a linked workspace whose real path is outside
 *node\_modules/*. Any edit to an included source, test, documentation
 file, or generated output requires fresh approval, even at the same
 version and path. Reverting to the approved tree restores the match.
-Keep the persisted approval outside every package tree that it hashes
-and put build outputs outside the approved trees. For the root project's
-own bindings, use the root-project preview.
+Keep the persisted approval inside the consuming root project and
+outside every approved package root, using real paths for both checks.
+Keep build outputs outside the approved trees. If a linked package root
+encloses the consuming project, reject package binding approval with a
+diagnostic explaining that the approval file would be inside the
+approved package. For bindings owned by the consuming root project,
+use the root-project preview.
 
 ### Cases the approval must distinguish
 
@@ -193,6 +197,9 @@ file through an alias. For the linked workspace, approve the instance,
 edit an included file, and require renewed approval before invoking
 native tools. Verify that an approved wrapper of one binding grants no
 approval to another downstream binding.
+Try a consumer nested inside the workspace package it imports by name.
+Reject package approval before native tools run because the consumer
+cannot place its approval file outside that package.
 
 ### Alternatives
 
