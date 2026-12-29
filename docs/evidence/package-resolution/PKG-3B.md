@@ -214,6 +214,11 @@ mise run check
 A failing property prints a seed and a path. Set `OSEO_PROPERTY_SEED` and
 `OSEO_PROPERTY_PATH` to those values to replay it.
 
+DeepSeek Flash reviewed two rounds and Codex seven. Their 18 findings were
+confirmed and fixed. Most concerned tests that could pass with a wrong resolver
+or depended on directories above the temporary one. Claude Code then read the
+whole change, including the last fix, ran the tests, and had no findings.
+
 
 Open work
 ---------
