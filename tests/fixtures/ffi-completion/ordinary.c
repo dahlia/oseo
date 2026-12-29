@@ -1,8 +1,9 @@
 /*
  * Ordinary promises and timers for FFI rollout unit F4-09. This driver
- * uses only what the default runtime has. The test runs it against the
- * default runtime and against the completion candidate and requires the
- * same output, so a promise no native operation owns allocates as before.
+ * uses only what the runtime had before the completion contract landed.
+ * The test compares its output with what that runtime printed, so a
+ * promise no native operation owns allocates as before, and it links the
+ * driver to show that a program without a bridge has none of the unit.
  */
 #include "runtime_internal.h"
 #include "runtime_private_realm.h"

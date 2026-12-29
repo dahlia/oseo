@@ -56,7 +56,10 @@ static OseoContext *bound_context;
 static OseoCompletionQueue *bound_queue;
 static OseoOperation *bound_operation;
 static DeterministicCompletionPlan bound_plan;
+static bool bound_planned;
 static bool bound_published;
+static int started_status;
+static uint64_t started_token;
 static Job *reserved_job;
 static Job *waiting_head;
 static Job *waiting_tail;
@@ -252,12 +255,19 @@ void deterministic_completion_bind(
 ) {
     bound_operation = operation;
     bound_plan = *plan;
+    bound_planned = true;
     bound_published = false;
 }
 
 bool deterministic_completion_unbind(void) {
     bound_operation = NULL;
+    bound_planned = false;
     return bound_published;
+}
+
+int deterministic_completion_started(uint64_t *token) {
+    *token = started_token;
+    return started_status;
 }
 
 void deterministic_completion_open_gate(void) {
@@ -295,6 +305,44 @@ int completion_last_tag(void) {
     return last_tag;
 }
 
+/* The job's own storage: a copy of the caller's bytes. NULL on failure. */
+static Job *job_create(const unsigned char *snapshot, size_t size) {
+    Job *job = malloc(sizeof(*job));
+    unsigned char *copy = malloc(size == 0u ? 1u : size);
+    if (job == NULL || copy == NULL) {
+        free(job);
+        free(copy);
+        return NULL;
+    }
+    if (size != 0u) memcpy(copy, snapshot, size);
+    job->next_waiting = NULL;
+    job->queue = bound_queue;
+    job->operation = NULL;
+    job->token = 0u;
+    job->plan = bound_plan;
+    job->snapshot = copy;
+    job->snapshot_size = size;
+    /* The record, the producer, and this file's own list. */
+    atomic_init(&job->references, 3u);
+    atomic_init(&job->cancel_requested, false);
+    job->has_thread = false;
+    job->published = false;
+    job->posted = false;
+    return job;
+}
+
+/* Enters a job whose operation is bound to it into this file's list. */
+static void job_reserve(Job *job, OseoOperation *operation) {
+    job->operation = operation;
+    job->token = oseo_internal_ffi_operation_token(operation);
+    jobs[job_count] = job;
+    job_count += 1u;
+    atomic_fetch_add(&count_reserved, 1u);
+    atomic_fetch_add(&count_jobs_live, 1u);
+}
+
+static void job_publish(Job *job, OseoContext *context);
+
 int completion_reserve(
     int tag,
     const unsigned char *snapshot,
@@ -305,33 +353,11 @@ int completion_reserve(
     if (bound_operation == NULL || reserved_job != NULL) return 2;
     if (bound_plan.reserve_status != 0) return bound_plan.reserve_status;
     if (job_count == JOB_LIMIT) return 3;
-    Job *job = malloc(sizeof(*job));
-    unsigned char *copy = malloc(size == 0u ? 1u : size);
-    if (job == NULL || copy == NULL) {
-        free(job);
-        free(copy);
-        return 4;
-    }
-    if (size != 0u) memcpy(copy, snapshot, size);
-    job->next_waiting = NULL;
-    job->queue = bound_queue;
-    job->operation = bound_operation;
-    job->token = oseo_internal_ffi_operation_token(bound_operation);
-    job->plan = bound_plan;
-    job->snapshot = copy;
-    job->snapshot_size = size;
-    /* The record, the producer, and this file's own list. */
-    atomic_init(&job->references, 3u);
-    atomic_init(&job->cancel_requested, false);
-    job->has_thread = false;
-    job->published = false;
-    job->posted = false;
+    Job *job = job_create(snapshot, size);
+    if (job == NULL) return 4;
     oseo_internal_ffi_operation_bind(bound_operation, job);
-    jobs[job_count] = job;
-    job_count += 1u;
+    job_reserve(job, bound_operation);
     reserved_job = job;
-    atomic_fetch_add(&count_reserved, 1u);
-    atomic_fetch_add(&count_jobs_live, 1u);
     *token = job->token;
     return 0;
 }
@@ -340,9 +366,53 @@ void completion_publish(uint64_t token) {
     Job *job = reserved_job;
     if (job == NULL || job->token != token) abort();
     reserved_job = NULL;
+    job_publish(job, bound_context);
+}
+
+/*
+ * The one-call start. Nothing here comes from the test's binding except
+ * the plan: the claim supplies the operation, and the operation supplies
+ * the context to publish in and the queue to post to.
+ */
+int completion_start(int tag, const unsigned char *snapshot, size_t size) {
+    last_tag = tag;
+    started_token = 0u;
+    started_status = 2;
+    if (!bound_planned || bound_operation != NULL) return started_status;
+    started_status = bound_plan.reserve_status;
+    if (started_status != 0) return started_status;
+    started_status = 3;
+    if (job_count == JOB_LIMIT) return started_status;
+    Job *job = job_create(snapshot, size);
+    started_status = 4;
+    if (job == NULL) return started_status;
+    OseoOperation *operation = oseo_internal_ffi_operation_claim(
+        &deterministic_completion_class,
+        job
+    );
+    if (operation == NULL) {
+        free(job->snapshot);
+        free(job);
+        started_status = 5;
+        return started_status;
+    }
+    /* From here the class's `finish` hook owns the job's cleanup. */
+    job_reserve(job, operation);
+    OseoContext *context = oseo_internal_ffi_operation_context(operation);
+    OseoCompletionQueue *queue = oseo_internal_ffi_operation_queue(operation);
+    if (context != bound_context || queue != bound_queue) abort();
+    oseo_ffi_completion_queue_release(queue);
+    started_status = bound_plan.claim_status;
+    if (started_status != 0) return started_status;
+    started_token = job->token;
+    job_publish(job, context);
+    return 0;
+}
+
+static void job_publish(Job *job, OseoContext *context) {
     job->published = true;
     bound_published = true;
-    (void)oseo_internal_ffi_operation_publish(bound_context, job->operation);
+    (void)oseo_internal_ffi_operation_publish(context, job->operation);
     atomic_fetch_add(&count_published, 1u);
     switch (job->plan.mode) {
     case DETERMINISTIC_COMPLETION_INLINE:

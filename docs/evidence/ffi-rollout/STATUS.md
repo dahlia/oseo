@@ -12,11 +12,12 @@ Finished units
 --------------
 
 Step 4 has its synchronous contracts, F4-00 through
-[F4-08](./F4-08.md). The completion contract of [F4-09](./F4-09.md) exists
-only as a candidate that test fixtures compose. The default runtime does not
-contain it yet. The maintainer has accepted
-[ADR 0039](../../adr/0039-native-operation-completion.md), so it can now land
-there.
+[F4-08](./F4-08.md). The completion contract of [F4-09](./F4-09.md) is part
+of the default runtime from runtime ABI `m5-171`, after the maintainer
+accepted [ADR 0039](../../adr/0039-native-operation-completion.md). The
+record leaves one choice to the maintainer:
+[what a failed wakeup does](../../adr/0039-native-operation-completion.md#a-wakeup-that-fails)
+beyond being counted.
 
 Step 5 has all eight trusted extensions and their five probes on
 `linux-x86_64-gnu`, recorded in [F5-00](./F5-00.md) through

@@ -537,6 +537,61 @@ static OseoResult run_finalization_turns(
         : result;
 }
 
+/*
+ * One turn of the loop while a native operation is in flight (FFI rollout
+ * unit F4-09, ADR 0039). It runs at most one task. The oldest
+ * posted completion is a task of its own: it starts from a fresh scheduler
+ * time and ends with the microtask and rejection checkpoints a timer task
+ * gets. `timer_turn` alternates the two task sources when both have work,
+ * so a stream of completions cannot starve a due timer and due timers
+ * cannot starve completions. With nothing to run, the turn blocks until a
+ * completion is posted or the next deadline passes. A completion is never
+ * delivered from inside the call that published it, only from here.
+ */
+static OseoResult run_completion_turn(
+    OseoContext *context,
+    bool *timer_turn
+) {
+    OseoResult result = normal(oseo_undefined());
+    uint64_t deadline = 0u;
+    uint64_t now = 0u;
+    bool has_timer = next_timer_deadline(context, &deadline);
+    if (has_timer || context->clock_started) {
+        result = oseo_internal_clock_now(context, &now);
+        if (result.status != OSEO_STATUS_NORMAL) return result;
+    }
+    bool ready = oseo_internal_ffi_completions_ready(context);
+    if (has_timer && now >= deadline && (*timer_turn || !ready)) {
+        *timer_turn = false;
+        return run_timer_turn(context, oseo_undefined());
+    }
+    if (!ready) {
+        return oseo_internal_ffi_completions_wait(
+            context,
+            has_timer,
+            deadline
+        );
+    }
+    *timer_turn = true;
+    if (context->clock_started) context->clock_milliseconds = now;
+    oseo_internal_clear_kept_objects(context);
+    bool delivered = false;
+    result = oseo_internal_ffi_completions_deliver(context, &delivered);
+    if (result.status == OSEO_STATUS_NORMAL) {
+        result = oseo_jobs_drain(context);
+    }
+    if (result.status == OSEO_STATUS_NORMAL) {
+        result = oseo_rejection_checkpoint(context);
+    }
+    /*
+     * The end of the task is on the owning agent, outside collection and
+     * outside any provider call, so the resources of handles a collection
+     * found unreachable are released here and not only at teardown.
+     */
+    oseo_internal_ffi_handles_drain(context);
+    return result;
+}
+
 static OseoResult entry_promise_completion(
     OseoContext *context,
     OseoValue entry_promise
@@ -629,9 +684,18 @@ OseoResult oseo_event_loop_run(
     while (result.status == OSEO_STATUS_NORMAL && !finished) {
         result = run_agent_turn(context, frame.slots[0], &finished);
     }
+    /* A published operation keeps the loop alive as a timer does. */
+    bool timer_turn = false;
     while (result.status == OSEO_STATUS_NORMAL &&
-           tag_of(context->timer_head) != OSEO_TAG_UNDEFINED) {
-        result = run_timer_turn(context, oseo_undefined());
+           (tag_of(context->timer_head) != OSEO_TAG_UNDEFINED ||
+            oseo_internal_ffi_operations_referenced(context))) {
+        if (oseo_internal_ffi_operations_referenced(context)) {
+            result = run_completion_turn(context, &timer_turn);
+        } else {
+            /* This timer is the last task, whatever its callback starts. */
+            timer_turn = false;
+            result = run_timer_turn(context, oseo_undefined());
+        }
         if (result.status == OSEO_STATUS_NORMAL) {
             result = run_finalization_turns(context, oseo_undefined());
         }
