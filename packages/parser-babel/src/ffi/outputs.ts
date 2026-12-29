@@ -24,7 +24,9 @@ const slot = /^out\s+([^[]+)(?:\[([^\]]+)\])?$/u;
 
 /** Writable ranges consume an argument. Scalar slots never do. */
 export function isOutput(part: string): boolean {
-  return /^out\s+/u.test(part) && !/^out\s+u?bytes\s*\[/u.test(part);
+  return (
+    /^out\s+/u.test(part) && !/^out\s+(?:u?bytes\s*\[|lease\s)/u.test(part)
+  );
 }
 
 /** Only integer slots can name a range for a length check. */

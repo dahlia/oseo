@@ -712,3 +712,7 @@ families:
     owner: tests/property/ffi-bytes.property.test.ts
     start: 0x6000b300
     end: 0x6000b3ff
+  - family: ffi-lease
+    owner: tests/property/ffi-lease.property.test.ts
+    start: 0x6000b500
+    end: 0x6000b5ff

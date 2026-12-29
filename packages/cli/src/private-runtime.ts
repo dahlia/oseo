@@ -20,6 +20,7 @@ import { emitFfiAdapter, emitPrivateRuntimeEntry } from "@oseo/backend-c";
 import type {
   CompilerHost,
   FfiCapabilityRefusal,
+  FfiScalarBits,
   GeneratedRuntimeInput,
   PrivateRuntimeEntry,
   PrivateFfiEntry,
@@ -36,6 +37,7 @@ import type {
 } from "@oseo/compiler";
 import {
   admitsFfiBinding,
+  admitsLeaseIntrinsic,
   buildModuleGraph,
   checkFfiCapabilities,
   ffiCapabilitiesFor,
@@ -325,6 +327,7 @@ export function emitCheckedPrivateEntry(
   inputDigest: string,
   allowedAdapters: ReadonlySet<string> = new Set(),
   privateIntrinsicModule?: PrivateIntrinsicRegistration,
+  leaseWidths: ReadonlySet<FfiScalarBits> = new Set(),
 ): string {
   const refuse = (reason: string): never => {
     throw new GeneratedRuntimeInputError(entry.url.href, reason);
@@ -367,6 +370,9 @@ export function emitCheckedPrivateEntry(
           !(
             operation.target.kind === "private-intrinsic" &&
             entry.kind === "private-ffi-entry" &&
+            (findPrivateIntrinsic(operation.target.name)?.module.id !==
+              "oseo:private/lease" ||
+              admitsLeaseIntrinsic(operation.target.name, leaseWidths)) &&
             trustsPrivateIntrinsicImporter(
               privateIntrinsicModule,
               findPrivateIntrinsic(operation.target.name)?.module.id,
@@ -543,12 +549,21 @@ async function generatePrivateModule(
     },
   );
   if (!compiled.mir) return refuseDiagnostic(compiled.diagnostics[0]!);
+  const leaseWidths = new Set(
+    grants.flatMap(({ capability }) =>
+      capability.kind === "lease" ? [capability.width] : [],
+    ),
+  );
   const adapters = new Set(
     modules
       .filter((m) => m.trustedImporters.has(sourceId))
       .flatMap((m) =>
-        m.declaration.bindings.map((_, i) =>
-          ffiAdapterName(m.abiVersion, m.moduleIndex, i),
+        m.declaration.bindings.flatMap(({ parameters }, i) =>
+          parameters.every(
+            (p) => p.kind !== "lease" || leaseWidths.has(p.width),
+          )
+            ? [ffiAdapterName(m.abiVersion, m.moduleIndex, i)]
+            : [],
         ),
       ),
   );
@@ -569,6 +584,7 @@ async function generatePrivateModule(
       digest,
       adapters,
       privateIntrinsicModule,
+      leaseWidths,
     )
   );
 }

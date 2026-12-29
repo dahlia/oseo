@@ -96,6 +96,11 @@ The private runtime units own these parts:
     and canonical form of `RuntimeInput.ffiCapabilities`. It adds no runtime
     assets or identifiers; a unit that implements a capability registers data
     and owns its own native side.
+ -  *runtime\_ffi\_lease.c* owns the exclusive scratch lease, the root for
+    its token, and the initialized prefix. *runtime\_private\_lease.h*
+    declares the activation that a generated entry releases on exit.
+    *packages/backend-c/src/ffi/lease.ts* checks each borrow and the
+    provider's reported count. The scratch region holds no managed values.
 
 
 Component ownership after extraction

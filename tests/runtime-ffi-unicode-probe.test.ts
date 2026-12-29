@@ -182,7 +182,9 @@ test(
         prepared.assets.some(
           ({ name, contents }) =>
             name === "unicode_probe.c" &&
-            contents.includes("oseo_private_table_oseo_unicode_uppercase") &&
+            contents.includes(
+              "oseo_private_table_data_oseo_unicode_uppercase",
+            ) &&
             !contents.includes('#include "runtime_unicode_tables.h"'),
         ),
       );

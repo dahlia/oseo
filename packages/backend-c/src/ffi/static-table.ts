@@ -44,7 +44,7 @@ function tableAssertions({ name, element }: FfiTableLayout): string {
     element.kind === "scalar" ? cType(element.scalar) : element.record.name;
   const signature = widthCheck(
     name,
-    `&oseo_private_table_${name}`,
+    `&oseo_private_table_data_${name}`,
     `const ${type} *(*)(size_t *)`,
   );
   if (element.kind === "scalar") {
@@ -104,14 +104,12 @@ function tableFields({ element }: FfiTableLayout): readonly string[] {
   });
 }
 
-function tableReader(id: string, table: FfiTableLayout): string {
-  const { name, element } = table;
-  const type =
-    element.kind === "scalar" ? cType(element.scalar) : element.record.name;
+function tableReader(id: string, table: FfiTableLayout, type: string): string {
+  const { name } = table;
   const fields = tableFields(table);
   return `    if (oseo_private_table_key(table, "${id}")) {
         size_t count;
-        const ${type} *data = oseo_private_table_${name}(&count);
+        const ${type} *data = oseo_private_table_data_${name}(&count);
         if (length_only) return oseo_private_table_count(context, count);
         size_t position, column;
         if (!oseo_private_table_index(index, count, &position) ||
@@ -142,6 +140,13 @@ export function emitFfiTables(
   const headers = new Set<string>();
   const checks: string[] = [];
   const readers: string[] = [];
+  const recordNames = new Set(
+    grants.flatMap(({ capability }) =>
+      capability.kind === "table" && capability.table.element.kind === "record"
+        ? [capability.table.element.record.name]
+        : [],
+    ),
+  );
   for (const { id, capability, nativeInputs } of grants) {
     if (capability.kind !== "table") continue;
     const header = nativeInputs?.[0];
@@ -154,7 +159,16 @@ export function emitFfiTables(
     }
     headers.add(header);
     checks.push(tableAssertions(capability.table));
-    readers.push(tableReader(id, capability.table));
+    const { element } = capability.table;
+    let type: string;
+    if (element.kind === "scalar") {
+      type = cType(element.scalar);
+    } else {
+      type = `OseoPrivateTableElement_${readers.length}`;
+      while (recordNames.has(type)) type += "_";
+      checks.push(`typedef ${element.record.name} ${type};`);
+    }
+    readers.push(tableReader(id, capability.table, type));
   }
   return `#include "runtime_private_table.h"
 ${[...headers].map((name) => `#include "${name}"`).join("\n")}

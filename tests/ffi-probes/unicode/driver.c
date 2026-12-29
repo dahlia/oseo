@@ -78,12 +78,10 @@ static bool compare(
 
 int main(void) {
     size_t count, value_count;
-    const OseoUnicodeMapping *rows = oseo_private_table_oseo_unicode_uppercase(
-        &count
-    );
-    const uint32_t *values = oseo_private_table_oseo_unicode_mapping_values(
-        &value_count
-    );
+    const OseoUnicodeMapping *rows =
+        oseo_private_table_data_oseo_unicode_uppercase(&count);
+    const uint32_t *values =
+        oseo_private_table_data_oseo_unicode_mapping_values(&value_count);
     REQUIRE(count > 0u && value_count > 0u);
     for (size_t i = 0; i < count; i++) {
         // The native lookup must return a pointer into the same array.

@@ -32,7 +32,7 @@
 
 /* Declare the view in a header that carries types but no array storage. */
 #define OSEO_PRIVATE_TABLE_DECLARE(name, type) \
-    const type *oseo_private_table_##name(size_t *count)
+    const type *oseo_private_table_data_##name(size_t *count)
 
 /*
  * The owner publishes a typed pointer and its actual element count.

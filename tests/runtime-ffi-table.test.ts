@@ -46,7 +46,7 @@ const skip = nativeTarget == null ? "requires a supported native host" : false;
 const tableModule = "oseo:private/table";
 
 const record: FfiRecordLayout = {
-  name: "FixtureRow",
+  name: "table",
   size: 8,
   alignment: 4,
   fields: [
@@ -89,8 +89,8 @@ typedef struct {
     uint32_t code;
     int16_t delta;
     uint8_t flags;
-} FixtureRow;
-OSEO_PRIVATE_TABLE_DECLARE(fixture_rows, FixtureRow);
+} table;
+OSEO_PRIVATE_TABLE_DECLARE(key, table);
 OSEO_PRIVATE_TABLE_DECLARE(fixture_signed, int64_t);
 OSEO_PRIVATE_TABLE_DECLARE(fixture_unsigned, uint64_t);
 OSEO_PRIVATE_TABLE_DECLARE(fixture_empty, uint32_t);
@@ -100,7 +100,7 @@ OSEO_PRIVATE_TABLE_DECLARE(fixture_empty, uint32_t);
         url(owner),
         `
 #include "fixture_table.h"
-static const FixtureRow fixture_rows[] = {
+static const table key[] = {
     {0u, INT16_MIN, UINT8_MAX},
     {1u, -1, 2u},
     {5u, 7, 42u},
@@ -109,7 +109,7 @@ static const FixtureRow fixture_rows[] = {
 };
 static const int64_t fixture_signed[] = {INT64_MIN};
 static const uint64_t fixture_unsigned[] = {UINT64_MAX};
-OSEO_PRIVATE_TABLE_DEFINE(fixture_rows, FixtureRow)
+OSEO_PRIVATE_TABLE_DEFINE(key, table)
 OSEO_PRIVATE_TABLE_DEFINE(fixture_signed, int64_t)
 OSEO_PRIVATE_TABLE_DEFINE(fixture_unsigned, uint64_t)
 OSEO_PRIVATE_TABLE_DECLARE(fixture_empty, uint32_t) {
@@ -150,7 +150,7 @@ OSEO_PRIVATE_TABLE_DECLARE(fixture_empty, uint32_t) {
           capability: {
             kind: "table",
             table: {
-              name: "fixture_rows",
+              name: "key",
               element: { kind: "record", record },
             },
           },
@@ -240,7 +240,7 @@ static void rows(void) {
     OseoContext context;
     oseo_context_init(&context, "table", 5u);
     size_t count;
-    const FixtureRow *native = oseo_private_table_fixture_rows(&count);
+    const table *native = oseo_private_table_data_key(&count);
     OseoResult length = read(&context, "rows", 0, oseo_number(0), 0);
     REQUIRE(length.status == OSEO_STATUS_NORMAL);
     REQUIRE(length.value == oseo_number((double)count));
@@ -429,10 +429,10 @@ test("checked readers agree with their native owners", { skip }, async () => {
       const failed = await host.run(request);
       assert.notEqual(failed.exitStatus, 0);
       for (const message of [
-        "fixture_rows: record size",
-        "fixture_rows: record alignment",
-        "fixture_rows.code: type or width",
-        "fixture_rows.flags: offset",
+        "key: record size",
+        "key: record alignment",
+        "key.code: type or width",
+        "key.flags: offset",
       ]) {
         assert.ok(failed.stderr.includes(message), failed.stderr);
       }
