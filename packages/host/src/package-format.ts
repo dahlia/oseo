@@ -30,12 +30,16 @@ export function fileFormat(
   const name = url.pathname;
   if (/\.d\.[cm]?ts$/u.test(name)) return "declaration";
   if (name.endsWith(".json")) return "json";
-  if (name.endsWith(".mjs")) return "esm";
+  // A later bare lookup can attribute even a leaf with no requests.
+  // Record unambiguous ESM before that lookup. Only installed entries
+  // change the CLI goal on the strength of the package policy.
+  if (name.endsWith(".mjs") || (moduleType && name.endsWith(".js")))
+    return "esm";
   if (/\.(?:cjs|cts)$/u.test(name)) return "commonjs";
   if (/\.m?ts$/u.test(name)) return "typescript";
   if (name.endsWith(".node")) return "native-addon";
   if (!installed) return undefined;
-  if (name.endsWith(".js")) return moduleType ? "esm" : "commonjs";
+  if (name.endsWith(".js")) return "commonjs";
   return "unknown";
 }
 

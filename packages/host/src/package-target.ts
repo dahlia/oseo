@@ -111,6 +111,7 @@ export function parseBareRequest(value: string): BareRequest | undefined {
   const subpath = "." + value.slice(name.length);
   if (
     parts.length < size ||
+    !name.isWellFormed() ||
     (size === 2 && parts[0] === "@") ||
     parts.slice(0, size).some((part) => part === "" || part.startsWith(".")) ||
     /[%\\?#:\0\t\r\n]/u.test(name) ||

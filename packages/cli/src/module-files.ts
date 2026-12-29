@@ -29,6 +29,7 @@ import {
   type ModuleRootObservation,
 } from "@oseo/compiler";
 import {
+  type FileModuleResolution,
   createFileModuleLoader,
   createFileModuleResolution,
   createPackageIndex,
@@ -44,6 +45,8 @@ import { fileURLToPath } from "node:url";
 
 /** The module that an entry or Script path names. */
 export interface EntryIdentity {
+  /** Installed entries require the Module goal independent of syntax. */
+  readonly installed?: true;
   readonly canonicalId: string;
   /** What the caller tells graph discovery about this root. */
   readonly root: ModuleRootObservation;
@@ -67,7 +70,10 @@ export interface EntryRefusal {
 }
 
 /** One build's module files. Every member shares the same observations. */
-export interface ModuleFiles {
+export interface ModuleFiles extends Pick<
+  FileModuleResolution,
+  "recordScriptGoal"
+> {
   readonly loader: ModuleLoader;
   readonly resolver: ModuleResolver;
   /**
@@ -239,11 +245,13 @@ function indexedFiles(
   host: CompilerHost,
   runtimeAbiVersion: string,
   extraConditions: readonly string[],
+  projectRootUrl?: string,
 ): ModuleFiles {
   const index = createPackageIndex();
   const files = createFileModuleResolution(index, {
     runtimeAbiVersion,
     extraConditions,
+    ...(projectRootUrl == null ? null : { projectRootUrl }),
   });
   /**
    * The text of an indexed entry. The loader strips a byte order mark from a
@@ -259,8 +267,7 @@ function indexedFiles(
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(file.bytes);
   };
   return {
-    loader: files.loader,
-    resolver: files.resolver,
+    ...files,
     async identifyEntry(path) {
       const { opens, url } = await locateEntry(host, path);
       const fileless = async (): Promise<EntryIdentity> => ({
@@ -274,6 +281,7 @@ function indexedFiles(
       if (canonicalId != null) {
         return {
           canonicalId,
+          ...(result.installed ? { installed: true } : null),
           fileless: false,
           root: {
             observation: entryObservation(observation),
@@ -310,6 +318,7 @@ function indexedFiles(
       return {
         identity: {
           canonicalId,
+          ...(result.installed ? { installed: true } : null),
           fileless: false,
           root: {
             observation: entryObservation(
@@ -354,9 +363,10 @@ export function openModuleFiles(
   host: CompilerHost,
   runtimeAbiVersion: string,
   extraConditions: readonly string[] = [],
+  projectRootUrl?: string,
 ): ModuleFiles {
   return readsLocalFiles(host)
-    ? indexedFiles(host, runtimeAbiVersion, extraConditions)
+    ? indexedFiles(host, runtimeAbiVersion, extraConditions, projectRootUrl)
     : suppliedFiles(host, runtimeAbiVersion);
 }
 

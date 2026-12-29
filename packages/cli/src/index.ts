@@ -82,6 +82,7 @@ import {
   canonicalizeFileModuleUrl,
   createDenoHost,
   createExecutablePublisher,
+  readsLocalFiles,
   resolveFileModule,
 } from "@oseo/host";
 import {
@@ -986,6 +987,7 @@ async function discoverCliScriptRequests(
   }
   if ("diagnostics" in identity) return identity;
   const { canonicalId, root } = identity;
+  files.recordScriptGoal?.(canonicalId);
   const result = await buildScriptRequests(
     defaultComponents.moduleFrontend,
     guardPrivateRuntimeEntries(host, files.loader, runtime),
@@ -1029,7 +1031,7 @@ function isModuleSource(
   sourcePath: string,
 ): boolean {
   if (
-    identity?.root.observation?.package?.rootUrl != null ||
+    identity?.installed ||
     hasModulePathIntent(sourcePath) ||
     (identity != null && hasModulePathIntent(identity.canonicalId))
   ) {
@@ -2734,6 +2736,8 @@ export async function runNativeCli(
  * mismatch raises `PreparedNativeRuntimeMismatchError` before linking.
  */
 export interface NativeRuntimeComposition {
+  /** A local directory containing project inputs installed by a host. */
+  readonly projectRootUrl?: string;
   /** Any embedder can opt in. Released commands leave the preview closed. */
   readonly experimentalUserFfi?: boolean;
   /**
@@ -2834,7 +2838,22 @@ export async function executeCliInvocation(
     host,
     runtimeInput.abiVersion,
     invocation.extraConditions,
+    composition.projectRootUrl,
   );
+  // Supplied bytes keep the format of the file they stand in for.
+  // Identify both inputs before a Script can skip discovery.
+  const openInput = async (
+    path: string,
+    supplied: string | undefined,
+    verified: string | undefined,
+  ): Promise<EntryFile | EntryRefusal> => {
+    if (supplied == null) return await files.readEntry(path, verified);
+    const opened = suppliedEntry(supplied);
+    if (!readsLocalFiles(host)) return opened;
+    const identity = await files.identifyEntry(path);
+    if ("diagnostics" in identity) return identity;
+    return { ...opened, identity };
+  };
   let entry: EntryFile;
   try {
     if (manifest != null) {
@@ -2848,13 +2867,13 @@ export async function executeCliInvocation(
           code: "OSEO3002",
         });
     }
-    const opened =
-      request.source == null
-        ? await files.readEntry(parsed.value.sourceId, entrySource)
-        : suppliedEntry(request.source);
-    if ("diagnostics" in opened) {
+    const opened = await openInput(
+      parsed.value.sourceId,
+      request.source,
+      entrySource,
+    );
+    if ("diagnostics" in opened)
       return moduleDiagnosticResult(opened.diagnostics);
-    }
     entry = opened;
   } catch {
     return diagnosticResult(
@@ -2927,12 +2946,23 @@ export async function executeCliInvocation(
       if (error) return diagnosticResult(error);
     }
     try {
-      script = {
-        source:
-          preludeSource ??
-          (await host.readTextFile(sourceReadLocation(scriptId))),
-        sourceId: scriptId,
-      };
+      const opened = await openInput(
+        scriptId,
+        request.scriptSource,
+        preludeSource,
+      );
+      if ("diagnostics" in opened)
+        return moduleDiagnosticResult(opened.diagnostics);
+      if (opened.identity?.installed)
+        return diagnosticResult(
+          hostDiagnostic(
+            scriptId,
+            "An installed entry requires the Module goal.",
+          ),
+        );
+      if (opened.identity != null)
+        files.recordScriptGoal?.(opened.identity.canonicalId);
+      script = { source: opened.source, sourceId: scriptId };
     } catch {
       return diagnosticResult(
         hostDiagnostic(scriptId, "The Script file could not be read."),

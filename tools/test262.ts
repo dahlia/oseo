@@ -1084,7 +1084,14 @@ async function openCaseFiles(
   sourcePath: string,
   rootPath: string,
 ): Promise<CaseModuleFiles> {
-  const files = createFileModuleResolution(createPackageIndex());
+  // The suite is installed under node_modules. Its harness supplies
+  // Script and Module goals independently of the package's type.
+  const rootUrl = canonicalizeFileModuleUrl(
+    pathToFileURL(await realpath(rootPath)),
+  );
+  const files = createFileModuleResolution(createPackageIndex(), {
+    projectRootUrl: rootUrl,
+  });
   const entry = await files.resolveEntry(pathToFileURL(sourcePath).href);
   if (entry.canonicalId == null) {
     const reason = entry.diagnostics.map(renderDiagnostic).join("\n");
@@ -1093,7 +1100,7 @@ async function openCaseFiles(
   return {
     ...files,
     entryId: entry.canonicalId,
-    rootUrl: canonicalizeFileModuleUrl(pathToFileURL(await realpath(rootPath))),
+    rootUrl,
   };
 }
 
@@ -2700,6 +2707,10 @@ async function loadNativeExecution(): Promise<NativeExecution> {
       ? undefined
       : createTest262FragmentEmitter(),
   );
+  const projectRootUrl = new URL(
+    ".",
+    import.meta.resolve("test262/package.json"),
+  ).href;
   const executor: Test262Executor = {
     ...includePropertiesWhen(() => {
       if (executionTarget == null) return undefined;
@@ -2745,6 +2756,9 @@ async function loadNativeExecution(): Promise<NativeExecution> {
             version: "0.1.0",
           },
           runnerHost,
+          undefined,
+          undefined,
+          { projectRootUrl },
         ),
       );
     },

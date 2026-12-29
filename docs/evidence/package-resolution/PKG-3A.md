@@ -21,7 +21,8 @@ Behavior changes
     private intrinsic dispatch stay in place. Other `node:` requests still
     report `runtime-api` with reason `unsupported-builtin`.
  -  A matching scope name with non-null `exports` selects a self-reference.
-    Otherwise the first installed directory in the real importer's ancestor
+    A failed self-reference retains the known owner in the trace.
+    For other bare names the first directory in the real importer's ancestor
     walk wins. A failed copy never yields to a higher copy. An absent bare
     package now reports `missing-package`. The two corresponding assertions
     changed in *tests/package-resolution-trace.test.ts*. The test262 runner
@@ -41,6 +42,11 @@ Behavior changes
     target replaces it. The first concrete target wins even if the file is
     absent. An invalid export in the dependency of an external alias permits
     fallback. A missing package or unexported subpath ends the request.
+    A boolean or number at the top of `exports` supplies no root key.
+    An invalid external name, a bad wildcard request or an encoded path
+    separator in a selected URL ends the request as `invalid-specifier`.
+    A local target treats raw backslashes as file URL separators, including
+    when checking for forbidden segments.
  -  Absent or null `exports` enables legacy root lookup. The host probes
     string `main`, its extension variants, indexes below it and then root
     indexes. Each variant group uses *.js*, *.json* and *.node* in order.
@@ -51,7 +57,11 @@ Behavior changes
     `oseo build --conditions bun --conditions development app.mjs` adds two.
     The CLI and the resolver reject `types`. The trace sorts and deduplicates
     the set. Manifest key order still determines selection.
- -  Installed entries use module goal. Static JSON imports still need
+ -  Installed entries use module goal even when an in-process caller
+    supplies text for an existing entry. Text with no file still works.
+    A `--script` prelude must also pass the file checks. An installed
+    module cannot serve as a Script, including when a later workspace
+    lookup establishes its owner. Static JSON imports still need
     `with { type: "json" }`. The format findings distinguish CommonJS entries,
     internal CommonJS dependencies, declaration files and unknown extensions.
     Native addons give a native dependency finding. Only a matched key with
@@ -59,8 +69,14 @@ Behavior changes
     `import` for `require` without opening files or walking dependencies.
  -  A later bare lookup can identify the owner of a workspace file already
     reached by path. The host checks prior files under that root, including
-    siblings without requests. A conflict with a prior scope or admission
-    fails the graph. The compiler repeats successful outgoing lookups as in
+    siblings without requests. The trace records `esm` for a *.js* file
+    in a module scope in either discovery order. This format observation
+    leaves the project entry goal alone. A scope or admission conflict
+    fails the graph. Two linked packages cannot claim overlapping files
+    through nested roots in either order. A Script also fails when its own
+    `import()` establishes a boundary requiring the Module goal. Selecting
+    `--module` up front admits that case. The compiler repeats successful
+    outgoing lookups as in
     [PKG-2C](./PKG-2C.md). A lookup that already failed still fails the graph.
  -  The root FFI guard checks final package ownership. An installed link to
     a registered wrapper inside a manifestless project subdirectory confers
@@ -77,10 +93,23 @@ or runtime loader participates in installed lookup. Closed snapshots keep
 their existing URL-only resolver. Literal `import()` discovers its target
 during compilation.
 
+PKG-3B found two differences in the package map comparison.
+
+ -  For an external `imports` target with a dot or *node\_modules*
+    segment in its subpath, Oseo rejects the request before lookup.
+    Node.js may first encounter an invalid target in the dependency.
+    That failure can let Node.js continue in the enclosing array.
+ -  A top-level boolean or number in `exports` has no root key. Oseo
+    reports `not-exported` for this non-null field. Node.js tries the
+    legacy entry.
+
 The walk skips *node\_modules/node\_modules/* and bounds scope at installed
 roots, including linked workspaces. Oseo validates names and subpaths before
-lookup, including empty name components, escapes and separators. Local map
+lookup, including empty name components, escapes and separators.
+A name with a trailing space selects a distinct directory. An unpaired
+surrogate in a name fails before the directory walk. Local map
 targets reject dot segments, *node\_modules* segments and encoded equivalents.
+The host also checks the combined path after wildcard replacement.
 Empty segments in local targets and wildcard captures remain valid. A map
 or legacy target must stay inside the selected real directory and outside
 nested *node\_modules/* both before and after following links. File identity
@@ -124,3 +153,37 @@ No runtime asset, ABI, property seed or slow test weight changed. Package
 tests already run under both hosts. This unit records no timing result.
 Native macOS, the full gates and the reviewed test262 comparison remain
 open for the coordinator.
+
+
+Projects installed as dependencies
+----------------------------------
+
+The test262 checkout lives under *node\_modules/* without a module
+`type`. Its harness sets the parse goal. The optional in-process
+`projectRootUrl` selects the previous project format rules there.
+The host requires a local absolute file URL for an existing directory.
+It compares real directory boundaries. The exemption ends at nested
+*node\_modules/*, outside the real tree and on a bare package lookup.
+Direct loads check format too. Ownership, FFI and private runtime checks
+still apply. The CLI commands expose no project root option.
+
+A scratch scan read all 43,007 pinned sources. It checked literal module
+requests in the Babel tree and inspected parse failures separately. It
+found two nonempty bare requests and no `#` or absolute file URL.
+The duplicate binding in *test/language/import/dup-bound-names.js* fails
+at parse time before it can request `z`. An empty string still reports
+an unsupported specifier.
+
+A second check used the runner with a stub executor. It selected modules,
+cases with the `dynamic-import` feature and `dynamic-source` cases with
+an `import()` call. All 815 graphs passed to the executor matched. Of
+466 results without execution, 465 matched in full. Only
+*test/language/module-code/top-level-await/syntax/await-expr-dyn-import.js*
+changed. It retains `unsupported-profile-feature`, with the capability
+`static-specifier-import-build` and the detail ending in
+`Package not found: foo.`. Neither this failure nor a missing bare
+static import supplies negative phase evidence.
+
+Using the broader PKG-2C text match also counted a comment and accessors
+named `import`. Across those 1,283 cases all 816 graphs and 466 of 467
+other results matched. The same `foo` request accounts for the difference.

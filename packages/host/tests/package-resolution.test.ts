@@ -251,7 +251,7 @@ test("keeps exact files and synthetic module identities", async () => {
   ] as const;
   const absolute = await resolution.resolver.resolve(importer, specifier(file));
   assert.equal(absolute.canonicalId, file);
-  const unsupported = ["/x", "data:text/plain,x", "https://example.org/a"];
+  const unsupported = ["", "/x", "data:text/plain,x", "https://example.org/a"];
   const failures = [
     [
       "./data",
@@ -366,6 +366,54 @@ function installed(
     filesPolicy.resolver.resolve(from, specifier(value));
 }
 
+test("a package name keeps its trailing space", async () => {
+  const plain = {
+    [pkg + "index.js"]: "",
+    [pkg + "package.json"]: '{"type":"module"}',
+  };
+  const missing = await installed(plain)("pkg ");
+  assert.equal(
+    missing.diagnostics[0]?.packageProvenance?.classification.reason,
+    "missing-package",
+  );
+  const spaced = app + "node_modules/pkg%20/";
+  const resolve = installed({
+    ...plain,
+    [spaced + "package.json"]: '{"type":"module"}',
+    [spaced + "index.js"]: "",
+  });
+  assert.equal((await resolve("pkg")).canonicalId, pkg + "index.js");
+  assert.equal((await resolve("pkg ")).canonicalId, spaced + "index.js");
+  const malformed = await resolve("pkg\ud800");
+  assert.equal(
+    malformed.diagnostics[0]?.packageProvenance?.classification.reason,
+    "invalid-specifier",
+  );
+});
+
+test("a missing double-slash target keeps the first choice", async () => {
+  const resolve = installed({
+    [pkg + "package.json"]: JSON.stringify({
+      exports: {
+        ".": ["./a//missing.mjs", "./ok.mjs"],
+        "./*": ["./*", "./ok.mjs"],
+      },
+    }),
+    [pkg + "ok.mjs"]: "",
+  });
+  for (const name of ["pkg", "pkg/a//missing.mjs"]) {
+    // eslint-disable-next-line no-await-in-loop -- Exercise both keys.
+    const result = await resolve(name);
+    assert.equal(result.canonicalId, undefined);
+    assert.equal(
+      result.diagnostics[0]?.packageProvenance?.classification.reason,
+      "missing-file",
+    );
+    assert.equal(result.observation?.selectedUrl, pkg + "a//missing.mjs");
+    assert.deepEqual(result.observation?.selection?.[0]?.path, [0]);
+  }
+});
+
 test("scoped exports follow manifest order", async () => {
   const root = app + "node_modules/@org/tool/";
   const resolve = installed(
@@ -457,6 +505,9 @@ test("external imports start at the manifest", async () => {
 test("only an invalid external target resumes an imports array", async () => {
   for (const [name, manifest, reason] of [
     ["pkg", '{"exports":"../invalid"}', undefined],
+    ["pkg", '{"exports":{".":false}}', undefined],
+    ["pkg", '{"exports":false}', "not-exported"],
+    ["pkg", '{"exports":"./lib%2Fa.js"}', "invalid-specifier"],
     ["absent", "{}", "missing-package"],
     ["pkg/x", '{"exports":"./ok.mjs"}', "not-exported"],
     ["pkg", '{"exports":"./missing.mjs"}', "missing-file"],
@@ -627,6 +678,100 @@ test("late assignment checks siblings and scope", async () => {
     const result = await resolve("pkg");
     assert.equal(
       result.diagnostics[0]?.packageProvenance?.classification.reason,
+      "conflicting-package",
+    );
+  }
+});
+
+test("explicit projects use real directory boundaries", async () => {
+  const base = "file:///tree/node_modules/";
+  const root = base + "a/";
+  const mainFile = root + "file.js";
+  const other = base + "ab/file.js";
+  const nested = root + "node_modules/b/file.js";
+  const alias = "file:///tree/link";
+  const probes = new Map<string, FileProbe>([
+    [alias, { kind: "directory", canonicalUrl: root.slice(0, -1) }],
+    [root + "out.js", { kind: "file", canonicalUrl: other }],
+    [base + "ab/in.js", { kind: "file", canonicalUrl: mainFile }],
+    [
+      root + "node_modules/self",
+      { kind: "directory", canonicalUrl: root.slice(0, -1) },
+    ],
+  ]);
+  const index = fixture(
+    new Map([mainFile, other, nested].map((path) => [path, bytes(path, "")])),
+    probes,
+  );
+  const implicit = createFileModuleResolution(index);
+  const files = createFileModuleResolution(index, { projectRootUrl: alias });
+  assert.equal((await implicit.resolveEntry(mainFile)).canonicalId, undefined);
+  assert.equal((await implicit.loader.load(mainFile)).source, undefined);
+  const entry = await files.resolveEntry(mainFile);
+  assert.equal(entry.canonicalId, mainFile);
+  assert.equal(entry.observation?.package?.rootUrl, root);
+  assert.equal(entry.observation?.format, undefined);
+  assert.equal(
+    (await files.resolveEntry(base + "ab/in.js")).canonicalId,
+    mainFile,
+  );
+  for (const id of [root + "out.js", other, nested]) {
+    // eslint-disable-next-line no-await-in-loop -- Reuse the same project.
+    const result = await files.resolveEntry(id);
+    assert.equal(result.canonicalId, undefined);
+    assert.equal(result.observation?.format, "commonjs");
+  }
+  const bare = await files.resolver.resolve(
+    mainFile,
+    specifier("self/file.js"),
+  );
+  assert.equal(bare.canonicalId, undefined);
+  assert.equal(bare.observation?.format, "commonjs");
+  for (const projectRootUrl of [
+    "a",
+    "file:a",
+    "file://host/a",
+    "https://example.org",
+    mainFile,
+    base + "missing",
+  ]) {
+    const invalid = createFileModuleResolution(index, { projectRootUrl });
+    // eslint-disable-next-line no-await-in-loop -- Validate each input.
+    const rejected = await invalid.resolveEntry(mainFile);
+    assert.equal(
+      rejected.diagnostics[0]?.packageProvenance?.classification.reason,
+      "invalid-project-root",
+    );
+  }
+});
+
+test("nested links reject conflicting owners in both orders", async () => {
+  const outer = app + "workspace/";
+  const child = outer + "child/";
+  for (const [first, second] of [
+    ["outer", "child"],
+    ["child", "outer"],
+  ] as const) {
+    const resolve = installed(
+      {
+        [outer + "package.json"]: '{"exports":"./child/one.mjs"}',
+        [child + "package.json"]: '{"exports":"./two.mjs"}',
+        [child + "one.mjs"]: "",
+        [child + "two.mjs"]: "",
+      },
+      {
+        [app + "node_modules/outer"]: outer.slice(0, -1),
+        [app + "node_modules/child"]: child.slice(0, -1),
+      },
+    );
+    // eslint-disable-next-line no-await-in-loop -- Establish one owner.
+    const known = await resolve(first);
+    assert.ok(known.canonicalId);
+    // eslint-disable-next-line no-await-in-loop -- Conflict follows discovery.
+    const conflict = await resolve(second);
+    assert.equal(conflict.canonicalId, undefined);
+    assert.equal(
+      conflict.diagnostics[0]?.packageProvenance?.classification.reason,
       "conflicting-package",
     );
   }
