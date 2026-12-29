@@ -149,6 +149,8 @@ static OseoResult probe(OseoContext *context, OseoValue script) {
 #ifdef REENTRANT
     /* The program reentered the helper while a record was lent. */
     assert(reentrant_calls > 0u && reentrant_peak >= 20u);
+    /* The program's last token has been unrooted since its call. */
+    reentrant_token = oseo_undefined();
     OseoRootFrame token = {NULL, &reentrant_token, 1u};
     oseo_roots_push(context, &token);
     const size_t calls = reentrant_calls;

@@ -127,7 +127,11 @@ async function observe(
       .map((line) => line.split(" "))
       .map(([address, , name]) => [name ?? "", address ?? ""]),
   );
-  const at = (name: string) => symbols.get(name) ?? "0";
+  // GCC renames a static function that it specializes.
+  const at = (name: string) =>
+    symbols.get(name) ??
+    [...symbols].find(([each]) => each.startsWith(`${name}.`))?.[1] ??
+    "0";
   const marks = [
     "probe_callback",
     ffiHookName(runtime.getRuntimeInput().abiVersion, "initialize"),
