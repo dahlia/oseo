@@ -135,15 +135,21 @@ test("rejects forbidden segments before and after substitution", async () => {
   for (const [target, key] of [
     ["./%2e/foo", "./x"],
     ["./a/../b", "./x"],
-    ["./x%2fy", "./x"],
+
     ["./%4EODE_module%73/x", "./x"],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- Invalid literal targets.
+    const result = await choose({ "./*": target }, key);
+    assert.equal(result.kind, "invalid");
+  }
+  for (const [target, key] of [
     ["./node_*/x", "./modules"],
     ["./prefix*", "./%2e%2e"],
     ["./*", "./x/%5c"],
   ] as const) {
     // eslint-disable-next-line no-await-in-loop -- Check the first target.
     const result = await choose({ "./*": target }, key);
-    assert.equal(result.kind, "invalid");
+    assert.equal(result.kind, "failed");
   }
 });
 
@@ -169,5 +175,95 @@ test("the require-only trial never looks up an external package", async () => {
     const failure = await choose(value);
     assert.ok(failure.kind !== "selected");
     assert.equal(failure.classification.reason, reason);
+  }
+});
+
+test("a local target interprets raw backslashes as separators", async () => {
+  const selected = await choose("./lib\\a.js");
+  assert.equal(selected.selectedUrl, directory + "lib/a.js");
+  for (const target of [".\\..\\x", "./a\\..\\..\\x", "./a\\node_modules\\b"]) {
+    // eslint-disable-next-line no-await-in-loop -- Compare each target.
+    const result = await choose(target);
+    assert.equal(result.kind, "invalid", target);
+  }
+  const pattern = await choose({ "./*": "./lib\\*" }, "./dir\\a.js");
+  assert.equal(pattern.selectedUrl, directory + "lib/dir/a.js");
+});
+
+test("encoded separators end the selected target array", async () => {
+  for (const path of ["lib%2fa.js", "lib%5Ca.js", "lib%zz.js"]) {
+    // eslint-disable-next-line no-await-in-loop -- Keep each failure distinct.
+    const result = await choose(["./" + path, "./b.mjs"]);
+    assert.equal(result.kind, "failed");
+    assert.equal(result.classification.reason, "invalid-specifier");
+    assert.deepEqual(result.selection?.[0]?.path, [0]);
+  }
+  const query = await choose(["./lib.js?q=%2f", "./b.mjs"]);
+  assert.equal(query.selectedUrl, directory + "lib.js?q=%2f");
+});
+
+test("invalid external names terminate imports arrays", async () => {
+  for (const target of [".hidden", ".", "@scope", "%61bsent", "p\\x", ".."]) {
+    // eslint-disable-next-line no-await-in-loop -- Each name must fail.
+    const result = await selectMap({
+      ...base,
+      map: "imports",
+      key: "#x",
+      value: { "#x": [target, "./b.mjs"] },
+      external: () => assert.fail("invalid name reached package walk"),
+    });
+    assert.equal(result.kind, "failed", target);
+    assert.equal(result.classification.reason, "invalid-specifier");
+    assert.deepEqual(result.selection?.[0]?.path, [0]);
+  }
+  const fallback = await selectMap({
+    ...base,
+    map: "imports",
+    key: "#x",
+    value: { "#x": ["../a", "/a", "node:fs", "./b.mjs"] },
+  });
+  assert.equal(fallback.selectedUrl, directory + "b.mjs");
+});
+
+test("invalid wildcard requests cannot retry an external peer", async () => {
+  for (const capture of [
+    "../a",
+    "node_modules/a",
+    "%2e./a",
+    "a%2fb",
+    ".\\..\\x",
+    "a\\..\\..\\x",
+    "a\\node_modules\\b",
+  ]) {
+    // eslint-disable-next-line no-await-in-loop -- Test each capture.
+    const result = await selectMap({
+      ...base,
+      map: "imports",
+      key: "#x/" + capture,
+      value: { "#x/*": ["./lib/*", "q/a.js"] },
+      external: async () => ({
+        kind: "selected",
+        boundary: directory,
+        selectedUrl: directory + "q/a.js",
+      }),
+    });
+    assert.equal(result.kind, "failed", capture);
+    assert.equal(result.classification.reason, "invalid-specifier");
+    assert.deepEqual(result.selection?.[0]?.path, [0]);
+  }
+});
+
+test("primitive exports cannot trigger external fallback", async () => {
+  for (const value of [true, 12]) {
+    // eslint-disable-next-line no-await-in-loop -- Compare both primitives.
+    const result = await selectMap({
+      ...base,
+      map: "imports",
+      key: "#x",
+      value: { "#x": ["peer", "./b.mjs"] },
+      external: () => choose(value),
+    });
+    assert.equal(result.kind, "failed");
+    assert.equal(result.classification.reason, "not-exported");
   }
 });

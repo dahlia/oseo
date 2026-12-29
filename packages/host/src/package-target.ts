@@ -81,15 +81,25 @@ function isString(value: Target): value is string {
   return typeof value === "string";
 }
 
-/** Validate before URL parsing can remove dot segments or separators. */
-export function validSegments(path: string): boolean {
-  if (/[\\\0\t\r\n]|%2f|%5c|%00/iu.test(path)) return false;
+/** Check segments before the file URL parser removes dot segments. */
+function forbiddenSegment(path: string): boolean {
+  return path.split(/[\\/]/u).some((part) => {
+    try {
+      return /^(?:\.{1,2}|node_modules)$/iu.test(decodeURIComponent(part));
+    } catch {
+      // Bad escapes fail the selected request, outside array fallback.
+      return false;
+    }
+  });
+}
+
+function invalidPath(path: string): boolean {
+  if (/[\0\t\r\n]|%2f|%5c|%00/iu.test(path)) return true;
   try {
-    return !decodeURIComponent(path)
-      .split("/")
-      .some((part) => /^(?:\.{1,2}|node_modules)$/iu.test(part));
-  } catch {
+    decodeURIComponent(path);
     return false;
+  } catch {
+    return true;
   }
 }
 
@@ -104,7 +114,9 @@ export function parseBareRequest(value: string): BareRequest | undefined {
     (size === 2 && parts[0] === "@") ||
     parts.slice(0, size).some((part) => part === "" || part.startsWith(".")) ||
     /[%\\?#:\0\t\r\n]/u.test(name) ||
-    !validSegments(subpath.slice(2))
+    subpath.includes("\\") ||
+    invalidPath(subpath) ||
+    forbiddenSegment(subpath.slice(2))
   )
     return undefined;
   return { name, subpath };
@@ -171,6 +183,16 @@ function invalidTarget(): Choice {
   };
 }
 
+/** An invalid request ends the array even inside an external lookup. */
+function invalidSpecifier(selectedUrl?: string): Choice {
+  return {
+    kind: "failed",
+    classification: { category: "resolution", reason: "invalid-specifier" },
+    message: "Invalid package specifier.",
+    ...(selectedUrl == null ? null : { selectedUrl }),
+  };
+}
+
 function numeric(key: string): boolean {
   const n = Number(key);
   return String(n) === key && n >= 0 && n < 0xffff_ffff;
@@ -234,18 +256,29 @@ async function evaluate(
     capture == null ? target : target.replaceAll("*", () => capture);
   const boundary = request.directory;
   if (target.startsWith("./")) {
-    if (
-      !validSegments(target.slice(2)) ||
-      !validSegments(value.slice(2)) ||
-      (capture != null && !validSegments(capture))
-    )
+    if (forbiddenSegment(target.slice(2)))
       return { path, result: invalidTarget() };
-    const selectedUrl = new URL(value, boundary).href;
+    if (
+      (capture != null && forbiddenSegment(capture)) ||
+      forbiddenSegment(value.slice(2)) ||
+      /[\0\t\r\n]/u.test(value)
+    )
+      return { path, result: invalidSpecifier() };
+    const url = new URL(value, boundary);
+    const selectedUrl = url.href;
+    if (invalidPath(url.pathname))
+      return { path, result: invalidSpecifier(selectedUrl) };
     return { path, result: { kind: "selected", selectedUrl, boundary } };
   }
-  const bare = parseBareRequest(value);
-  if (request.map !== "imports" || bare == null)
+  if (
+    request.map !== "imports" ||
+    target.startsWith("/") ||
+    target.startsWith("../") ||
+    URL.canParse(target)
+  )
     return { path, result: invalidTarget() };
+  const bare = parseBareRequest(value);
+  if (bare == null) return { path, result: invalidSpecifier() };
   if (hypothetical)
     return { path, result: { kind: "selected", selectedUrl: value, boundary } };
   return { path, result: (await request.external?.(bare)) ?? invalidTarget() };
@@ -276,7 +309,11 @@ export async function selectMap(request: MapRequest): Promise<Choice> {
       if (!isMap(value) || !keys.every((k) => k.startsWith(".")))
         return invalidMap();
       match = matchKey(value, key);
-    } else if (key === ".") match = { key, target: value };
+    } else if (
+      key === "." &&
+      (isString(value) || Array.isArray(value) || keys.length > 0)
+    )
+      match = { key, target: value };
   } else if (isMap(value)) {
     match = matchKey(value, key);
   }
