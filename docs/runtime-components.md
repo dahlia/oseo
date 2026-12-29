@@ -101,6 +101,10 @@ The private runtime units own these parts:
     declares the activation that a generated entry releases on exit.
     *packages/backend-c/src/ffi/lease.ts* checks each borrow and the
     provider's reported count. The scratch region holds no managed values.
+ -  *packages/backend-c/src/ffi/cstring.ts* checks ASCII input, terminators,
+    and the end pointer before releasing the borrow and returning an offset.
+ -  *packages/backend-c/src/ffi/format.ts* checks precision and capacity,
+    supplies the promoted arguments and publishes the verified byte count.
  -  *runtime\_ffi\_handle.c* owns heap kind 46, the handle's `close()` in
     builtin code range 32, and the context's cleanup queue. The collector
     appends the resource of an unreachable handle to that queue and never

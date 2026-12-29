@@ -100,8 +100,6 @@ export function structuredResult(
   call: string,
 ): readonly string[] {
   const { parameters, result, success } = binding;
-  const array = `values[${parameters.length}]`;
-  const value = `values[${parameters.length + 1}]`;
   const lines = [
     result === "void"
       ? `    ${call};`
@@ -122,6 +120,16 @@ export function structuredResult(
       "    }",
     );
   } else lines.push(...checks);
+  return [...lines, ...publishOutputs(binding)];
+}
+
+/** Publish only after the call has released every borrowed address. */
+export function publishOutputs(binding: FfiBinding): readonly string[] {
+  const { parameters, result, success } = binding;
+  const array = `values[${parameters.length}]`;
+  const value = `values[${parameters.length + 1}]`;
+  const owned = ownedHandles(binding);
+  const lines: string[] = [];
   lines.push(
     "    result = oseo_array_create(context, 0);",
     "    if (result.status != OSEO_STATUS_NORMAL) goto done;",

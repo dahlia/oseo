@@ -33,6 +33,10 @@ boundary changes.
     scratch borrows and validate output lengths. The runtime sources
     *runtime\_ffi\_lease.c* and *runtime\_private\_lease.h* under
     *packages/runtime-c/native/* carry the MIT notice.
+ -  The fixed C templates in *packages/backend-c/src/ffi/cstring.ts*
+    validate bounded ASCII strings and convert end pointers to offsets.
+ -  The fixed C templates in *packages/backend-c/src/ffi/format.ts*
+    pass constant decimal formats and verify the output prefix.
  -  The fixed C templates in *packages/backend-c/src/ffi/handles.ts* cover
     resource type records, handle arguments, and ownership transfer.
 

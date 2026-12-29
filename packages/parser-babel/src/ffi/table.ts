@@ -33,6 +33,8 @@ import {
   sourceRange,
 } from "../locations.ts";
 import { isOutput, matchesResult, parseOutput } from "./outputs.ts";
+import { parseFormat } from "./format.ts";
+import { parseCString } from "./cstring.ts";
 import { leaseRanges, validLeaseResult } from "./lease.ts";
 import { byteRanges } from "./bytes.ts";
 import { handleDescriptors, isResource, parseResource } from "./handles.ts";
@@ -213,14 +215,29 @@ function parseDeclaration(
       continue;
     }
     const symbolComment = directives[cursor++];
+    const format =
+      version === 2 &&
+      directives[cursor]?.value.trim().startsWith("@oseo-ffi-format")
+        ? directives[cursor++]!.value.trim()
+        : undefined;
     const abiComment = directives[cursor++];
     const symbol = symbolDirective.exec(symbolComment?.value.trim() ?? "")?.[1];
     const abi = abiDirective.exec(abiComment?.value.trim() ?? "");
+    const formatted =
+      format && abi?.[2] === "written int"
+        ? parseFormat(format, abi[1]!)
+        : undefined;
+    if (format && !formatted)
+      return fail("Invalid FFI format or argument list.", statement.start);
     const status = version === 2 && abi?.[2] === "status";
     const result =
       abi == null
         ? undefined
-        : parseResult(status ? "int" : abi[2]!, descriptors, version);
+        : parseResult(
+            status || formatted ? "int" : abi[2]!,
+            descriptors,
+            version,
+          );
     const declaration = node(statement.declaration);
     const name = node(declaration?.id)?.name;
     if (
@@ -243,16 +260,22 @@ function parseDeclaration(
         statement.start,
       );
     }
+    const formals = nodes(declaration.params);
+    const special =
+      formatted ??
+      (version === 2 && result.kind === "double"
+        ? parseCString(abi[1]!, formals)
+        : undefined);
     const parameters = parameterDescriptors(
-      abi[1]!,
-      nodes(declaration.params),
+      special?.signature ?? abi[1]!,
+      formals,
       descriptors,
       version,
     );
     const returnType = node(node(declaration.returnType)?.typeAnnotation);
     if (
       parameters == null ||
-      !validLeaseResult(parameters, result) ||
+      (!special && !validLeaseResult(parameters, result)) ||
       !matchesResult(returnType, result, parameters, status)
     ) {
       return fail("FFI signature and declaration disagree.", statement.start);
@@ -261,6 +284,7 @@ function parseDeclaration(
       name,
       symbol,
       parameters,
+      ...(special && { call: special.call }),
       result: result.kind,
       sourceId: input.sourceId,
       range: sourceRange(index, statement),
