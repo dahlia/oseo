@@ -1212,9 +1212,11 @@ static void count_release(void *storage, size_t capacity) {
 /*
  * Two classes the bridge does not have. One has no release function, so
  * a post that carries storage is refused and the storage stays with the
- * producer. The other admits any count, and a count above the runtime's
- * ArrayBuffer limit is still invalid: the storage is released once and
- * the default mapping rejects with the fallback value.
+ * producer. The other admits any count and frees nothing itself. For it,
+ * a count above the runtime's ArrayBuffer limit and a count without
+ * storage are invalid before any copy, and a failed or cancelled post
+ * may carry storage too. Storage the queue accepted is released exactly
+ * once, and the default mapping rejects with the fallback value.
  */
 static void check_class_limits(void) {
     static const OseoOperationClass bare = {0u, 0u, NULL, NULL, NULL, NULL};
@@ -1223,7 +1225,9 @@ static void check_class_limits(void) {
     };
     static unsigned char byte;
     const size_t over = (size_t)(UINT64_C(8589934592) + 1u);
-    for (int large = 0; large < 2; ++large) {
+    enum { BARE, OVER_LIMIT, FAILED_STORED, CANCELLED_STORED, NO_STORAGE,
+        CASES };
+    for (int kind = 0; kind < CASES; ++kind) {
         World world;
         world_open(&world, true, collecting);
         OseoContext *context = &world.context;
@@ -1235,14 +1239,13 @@ static void check_class_limits(void) {
         const OseoValue roots[2] = {live[PROMISE], live[FALLBACK]};
         OseoOperation *operation = NULL;
         require_normal(oseo_internal_ffi_operation_prepare(context,
-            large != 0 ? &wide : &bare, roots, 2u, &operation));
+            kind == BARE ? &bare : &wide, roots, 2u, &operation));
         const uint64_t token =
             oseo_internal_ffi_operation_publish(context, operation);
         class_releases = 0u;
-        if (large != 0) {
-            assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_OK,
-                0, &byte, over, over));
-        } else {
+        size_t releases = 1u;
+        switch (kind) {
+        case BARE:
             /* A status only a delivery reports leaves the slot open. */
             assert(!oseo_ffi_completion_post(queue, token,
                 OSEO_COMPLETION_INVALID, 0, NULL, 0u, 0u));
@@ -1250,21 +1253,72 @@ static void check_class_limits(void) {
                 OSEO_COMPLETION_OK, 0, &byte, 0u, 1u));
             assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_OK,
                 0, NULL, 0u, 0u));
+            releases = 0u;
+            break;
+        case OVER_LIMIT:
+            assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_OK,
+                0, &byte, over, over));
+            break;
+        case FAILED_STORED:
+            assert(oseo_ffi_completion_post(queue, token,
+                OSEO_COMPLETION_FAILED, 7, &byte, 0u, 1u));
+            break;
+        case CANCELLED_STORED:
+            assert(oseo_ffi_completion_post(queue, token,
+                OSEO_COMPLETION_CANCELLED, 0, &byte, 0u, 1u));
+            break;
+        default:
+            assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_OK,
+                0, NULL, 1u, 1u));
+            releases = 0u;
+            break;
         }
         react(context, true);
         react(context, false);
         run_loop(&world);
-        if (large != 0) {
-            expect_events(REJECTED_A, REJECTED_B);
-            assert(live[EVENT_BASE] == live[FALLBACK]);
-        } else {
+        if (kind == BARE) {
             expect_events(FULFILLED_A, FULFILLED_B);
             expect_bytes(live[EVENT_BASE], 0u);
+        } else {
+            expect_events(REJECTED_A, REJECTED_B);
+            assert(live[EVENT_BASE] == live[FALLBACK]);
         }
-        assert(class_releases == (large != 0 ? 1u : 0u));
+        assert(class_releases == releases);
         oseo_ffi_completion_queue_release(queue);
         world_close(&world);
     }
+}
+
+/*
+ * A start needs a clock that another thread can wake. With both wakeup
+ * facilities of the platform adapter unavailable, preparing an operation
+ * is a host diagnostic that reserves nothing, and the promise stays its
+ * owner's to settle.
+ */
+static void check_wakeup_required(void) {
+    OseoContext context;
+    oseo_context_init(&context, "completion.c", 12u);
+    context.collect_every_safepoint = collecting;
+    oseo_context_restrict_clock(&context,
+        OSEO_CLOCK_RESTRICT_PRIMARY_WAKEUP | OSEO_CLOCK_RESTRICT_PIPE_WAKEUP);
+    OseoValue slots[2] = {oseo_undefined(), oseo_undefined()};
+    OseoRootFrame frame = {NULL, slots, 2u};
+    oseo_roots_push(&context, &frame);
+    slots[0] = require_normal(oseo_private_realm_create_promise(&context));
+    slots[1] = require_normal(oseo_object_create(&context, oseo_null()));
+    OseoOperation *operation = NULL;
+    expect_diagnostic(&context, oseo_internal_ffi_operation_prepare(&context,
+        &deterministic_completion_class, slots, 2u, &operation));
+    assert(operation == NULL);
+    OseoOperationCounts counts;
+    oseo_internal_ffi_operation_counts(&context, &counts);
+    assert(counts.prepared == 0u && counts.in_flight == 0u);
+    require_normal(oseo_private_realm_reject_promise(&context, slots[0],
+        slots[1]));
+    assert(oseo_promise_state(slots[0]) == OSEO_PROMISE_REJECTED);
+    oseo_roots_pop(&context, &frame);
+    oseo_context_destroy(&context);
+    assert(oseo_ffi_completion_live_queues() == 0u);
 }
 
 /* Every scenario runs without and then with forced collection. */
@@ -1293,6 +1347,7 @@ static void check_path(const Path *selected) {
         check_class_limits();
         check_operation_roots();
         check_table_allocation();
+        check_wakeup_required();
         for (size_t i = 0; i < 20u; ++i) check_blocking(i % 2u == 0u);
         const size_t cancelled = check_cancellation_race(40u);
         printf("%s: %zu of 40 raced cancellations won%s\n", path->name,

@@ -373,6 +373,8 @@ test(
         await run(emitted.stdout),
         await run(emitted.stdout, false),
       ];
+      assert.equal(defaultRun.exitStatus, 0, defaultRun.stderr);
+      assert.equal(candidateRun.exitStatus, 0, candidateRun.stderr);
       assert.equal(
         defaultRun.stdout,
         "caught, await, timer 0, job in timer, timer 1, timer 2\n",
