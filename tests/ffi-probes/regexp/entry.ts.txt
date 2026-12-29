@@ -104,6 +104,11 @@ export function compile(source: string, control: boolean) {
         op = 12;
         count = 2;
         var label = 2 + (arg - 2) * 3;
+        // The compiler requests both lookaround labels before checking.
+        if (!reserveNext(labels)) {
+          reserveNext(labels);
+          return -1;
+        }
         put(labels, label, 0, pc + 1);
         put(labels, label + 1, 0, pc + 2);
         put(labels, label + 2, 0, pc + 2);
@@ -173,6 +178,38 @@ export function compile(source: string, control: boolean) {
         }
         body = 3 * choices + (choices && !grouped ? 0 : 1);
         op = 2;
+        // Reserve each fork where C inserts it. A repeat prologue
+        // shifts the targets by three instructions after the atom.
+        if (choices) {
+          if (pc + body > 1048576) return null;
+          var shift = at < end && unit(source, at) === 123 ? 3 : 0;
+          if (grouped) put(labels, nextLabel++, 0, pc + shift + body);
+          var j = 0;
+          while (j < choices) {
+            var address = pc + j * 3 + shift;
+            var slot = terms + (grouped ? j + 1 : 0);
+            if (grouped) put(blocks, slot - 1, 0, address);
+            put(labels, nextLabel++, 0, address + 3);
+            var row = pc + j * 3;
+            if (!reserveNext(code)) return -1;
+            // The two fork destinations share a deferred error check.
+            if (!reserveNext(labels)) {
+              reserveNext(labels);
+              return -1;
+            }
+            put(labels, nextLabel++, 0, address + 1);
+            put(labels, nextLabel++, 0, address + 2);
+            // Make room for the fork, jump and literal before the
+            // next choice. The emission loop fills their final targets.
+            while (row < pc + j * 3 + 3) {
+              if (row === pc + j * 3 + 2) put(blocks, slot, 0, address + 2);
+              var column = 0;
+              while (column < 6) put(code, row, column++, 0);
+              row++;
+            }
+            j++;
+          }
+        }
         if (at < end && unit(source, at) === 123) {
           if (repeated || (choices && !grouped)) return false;
           var minimum = 0, maximum = 0;
@@ -205,25 +242,23 @@ export function compile(source: string, control: boolean) {
         }
         count = body + (repeat ? 4 : 0);
         if (repeat) {
-          put(labels, nextLabel++, 0, pc + 1);
-          put(labels, nextLabel++, 0, pc + 2);
-          put(labels, nextLabel++, 0, pc + 3);
-          put(labels, nextLabel++, 0, pc + count);
-        }
-        if (choices) {
-          var address = pc + (repeat ? 3 : 0);
-          if (grouped) put(labels, nextLabel++, 0, address + body);
-          var j = 0;
-          while (j < choices) {
-            var slot = terms + (grouped ? j + 1 : 0);
-            if (grouped) put(blocks, slot - 1, 0, address);
-            put(blocks, slot, 0, address + 2);
-            put(labels, nextLabel++, 0, address + 3);
-            put(labels, nextLabel++, 0, address + 1);
-            put(labels, nextLabel++, 0, address + 2);
-            address += 3;
-            j++;
+          // C inserts the prologue before requesting the four labels.
+          if (pc + count > 1048576) return null;
+          var row = pc + body - 1;
+          while (row < pc + count - 1) {
+            var column = 0;
+            while (column < 6) put(code, row, column++, 0);
+            row++;
           }
+          var target = 1;
+          while (target <= 3) {
+            if (!reserveNext(labels)) {
+              reserveNext(labels);
+              return -1;
+            }
+            put(labels, nextLabel++, 0, pc + target++);
+          }
+          put(labels, nextLabel++, 0, pc + count);
         }
       }
     }

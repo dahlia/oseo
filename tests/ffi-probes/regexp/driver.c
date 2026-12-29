@@ -186,6 +186,16 @@ static void refused(void) {
     }
 }
 
+static void sweep(const char *pattern, const char *subject) {
+    Observation base = compare(pattern, subject, false, false);
+    assert(base.outcome == OSEO_REGEXP_EXECUTION_MATCHED);
+    for (size_t i = 1; i <= base.build + base.search; ++i) {
+        Observation c = run(pattern, subject, true, i, false, false);
+        Observation ts = run(pattern, subject, false, i, false, false);
+        assert(c.build == ts.build && c.search == ts.search);
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc == 3) {
         compare(argv[1], argv[2], false, false);
@@ -197,15 +207,11 @@ int main(int argc, char **argv) {
     compare("abc", "ab", false, false);
     compare("b|a", "ab", false, false);
     compare("[a-c]", "c", false, false);
-    const char *pattern = "(aaabbbccc[a-c]{1,3}ac|abc)";
-    const char *subject = "aaabbbcccbac";
-    Observation base = compare(pattern, subject, false, false);
-    assert(base.outcome == OSEO_REGEXP_EXECUTION_MATCHED);
-    for (size_t i = 1; i <= base.build + base.search; ++i) {
-        Observation c = run(pattern, subject, true, i, false, false);
-        Observation ts = run(pattern, subject, false, i, false, false);
-        assert(c.build == ts.build && c.search == ts.search);
-    }
+    sweep("(aaabbbccc[a-c]{1,3}ac|abc)", "aaabbbcccbac");
+    sweep("(?=)(?=)(?=)(?=)(?=)(?=)(?=)(?=)(?=)(?=)(?=)", "");
+    sweep("(?:(?:|a)(?:|a)(?:|a)(?:|a)(?:|a)a){1,2}", "aa");
+    sweep("(?:(?:|a)(?:|a)(?:|a)(?:|a)a){2,3}(?:|a)", "aa");
+    sweep("aaa(?:(?:|a)(?:|a)(?:|a)(?:|a)(?:|a)a){2,3}", "aaaaa");
     if (argc == 2) {
         assert(!strcmp(argv[1], "limits"));
         limits();
