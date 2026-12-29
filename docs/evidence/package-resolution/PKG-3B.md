@@ -86,7 +86,7 @@ pattern substitutes it.
 
 A one-time run of the same generators with four other seeds compared 312,000
 `exports` requests, 351,968 `imports` requests, and 1,802,772 install requests
-against PKG-3A's final code, `1c9999b16`. None disagreed.
+at `1c25656ba`, which contains PKG-3A's final code. None disagreed.
 
 
 Defects found
@@ -209,6 +209,7 @@ set -- tests/package-resolution.test.ts \
 mise exec -- node --test "$@"
 mise exec -- deno test -A "$@"
 mise run check
+mise run docs:build
 ~~~~
 
 A failing property prints a seed and a path. Set `OSEO_PROPERTY_SEED` and
@@ -223,12 +224,17 @@ whole change, including the last fix, ran the tests, and had no findings.
 Open work
 ---------
 
- -  Nothing ran on macOS or Windows. Both have ordinary Node.js gates
-    configured to run these files, and Windows needs permission to create links.
+ -  Nothing ran on macOS or Windows. Both have ordinary gates configured to run
+    these files. Windows needs permission to create links. Some generated maps
+    select a path with a literal `*`, which Windows refuses as a name. The
+    package index has to see that as a missing file there under both hosts.
  -  The Node.js shard weights are provisional. They scale the largest of three
     local runs on a busy machine, 1.42 seconds for the integration file and 6.07
     seconds for the property file, by the ratios in *tools/node-shard-costs.ts*.
-    CI has to confirm them.
+    The integration file has since gained three builds. A second measurement
+    ran at more than twice the load and is no better guide: 2.71 and 17.9
+    seconds, with the property file almost unchanged. CI has to confirm both
+    weights.
  -  The full `mise run test`, test262, and extended property gates are left to
     the coordinator.
  -  The audited negative corpus is left to step 4. This unit covers one early
