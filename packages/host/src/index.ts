@@ -60,6 +60,7 @@ import {
 export { canonicalizeFileModuleUrl, fileModuleUrl };
 export { createPackageIndex } from "./package-index.ts";
 export type { PackageIndex, PackageIndexFailure } from "./package-index.ts";
+export * from "./package-ffi.ts";
 export { fileModuleResolutionFindings } from "./package-resolution.ts";
 export type {
   FileModuleResolution,
