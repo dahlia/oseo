@@ -17,6 +17,7 @@
  */
 
 import { globSync } from "node:fs";
+import { sep } from "node:path";
 import type { TestShard } from "./shard.ts";
 
 const privateRuntime = "tests/private-runtime-native.test.ts";
@@ -82,7 +83,9 @@ export function sanitizerRuntimeCommands(
   cwd: string,
   shard?: TestShard,
 ): readonly (readonly string[])[] {
-  const runtime = globSync("tests/runtime-*.test.ts", { cwd }).toSorted();
+  const runtime = globSync("tests/runtime-*.test.ts", { cwd })
+    .map((file) => (sep === "/" ? file : file.split(sep).join("/")))
+    .toSorted();
   const inventory = [...runtime, privateRuntime, userRoot];
   let selected = inventory;
   if (shard != null) {
