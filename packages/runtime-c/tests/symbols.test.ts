@@ -99,6 +99,9 @@ const privateTableHeader = assets.find(
 const unicodeViewsHeader = assets.find(
   (asset) => asset.name === "runtime_unicode_table_views.h",
 );
+const privateArenaHeader = assets.find(
+  (asset) => asset.name === "runtime_private_arena.h",
+);
 const sources = assets.filter((asset) => asset.kind === "source");
 
 test("keeps the reviewed ordered runtime asset list", () => {
@@ -164,6 +167,8 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["header", "runtime_private_table.h"],
       ["header", "runtime_unicode_table_views.h"],
       ["source", "runtime_ffi_handle.c"],
+      ["header", "runtime_private_arena.h"],
+      ["source", "runtime_ffi_arena.c"],
     ],
   );
 });
@@ -190,6 +195,9 @@ test("keeps the internal header out of the generated-code boundary", () => {
   ]);
   for (const source of sources) {
     const expected = ["runtime_internal.h"];
+    if (source.name === "runtime_ffi_arena.c") {
+      expected.push("runtime_private_arena.h");
+    }
     if (source.name === "runtime_realm.c") {
       expected.push("runtime_private_realm.h");
     }
@@ -226,12 +234,14 @@ test("defines each declared runtime symbol exactly once", () => {
   assert.ok(privateRealmHeader);
   assert.ok(privateLeaseHeader);
   assert.ok(privateTableHeader && unicodeViewsHeader);
+  assert.ok(privateArenaHeader);
   const privateDeclarations = [
     ...parseFunctions(privateStringHeader.source),
     ...parseFunctions(privateRealmHeader.source),
     ...parseFunctions(privateLeaseHeader.source),
     ...parseFunctions(privateTableHeader.source),
     ...parseFunctions(unicodeViewsHeader.source),
+    ...parseFunctions(privateArenaHeader.source),
   ];
   assert.deepEqual(
     privateDeclarations.map((entry) => entry.name),
@@ -263,6 +273,12 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_table_invalid",
       "oseo_private_table_bigint",
       "oseo_private_unicode_uppercase_find",
+      "oseo_private_arena_array",
+      "oseo_private_arena_write",
+      "oseo_private_arena_read",
+      "oseo_private_arena_publish",
+      "oseo_private_arena_take",
+      "oseo_private_arena_release",
     ],
   );
   const definitionCounts = new Map<string, number>();

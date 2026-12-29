@@ -37,6 +37,10 @@ boundary changes.
     validate bounded ASCII strings and convert end pointers to offsets.
  -  The fixed C templates in *packages/backend-c/src/ffi/format.ts*
     pass constant decimal formats and verify the output prefix.
+ -  The arena declarations in *packages/cli/src/ffi-capability-emitters.ts*
+    bind a private entry to its record layouts and native owner. The files
+    *runtime\_private\_arena.h* and *runtime\_ffi\_arena.c* in
+    *packages/runtime-c/native/* carry the MIT notice.
  -  The fixed C templates in *packages/backend-c/src/ffi/handles.ts* cover
     resource type records, handle arguments, and ownership transfer.
 

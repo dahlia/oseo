@@ -353,6 +353,7 @@ deno test -A tests/runtime-ffi-scalars.test.ts \
   "deno test -A tests/runtime-ffi-cstring.test.ts",
   "deno test -A tests/runtime-ffi-format.test.ts",
   "deno test -A tests/runtime-ffi-handles.test.ts",
+  "deno test -A tests/runtime-ffi-arena.test.ts",
 ]
 
 [tasks."test:native"]

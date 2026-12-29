@@ -105,6 +105,9 @@ The private runtime units own these parts:
     and the end pointer before releasing the borrow and returning an offset.
  -  *packages/backend-c/src/ffi/format.ts* checks precision and capacity,
     supplies the promoted arguments and publishes the verified byte count.
+ -  *runtime\_ffi\_arena.c* checks growth and field access for the record
+    arrays in *runtime\_private\_arena.h*. A registered owner validates the
+    finished artifact and takes its arrays. The arena releases the rest.
  -  *runtime\_ffi\_handle.c* owns heap kind 46, the handle's `close()` in
     builtin code range 32, and the context's cleanup queue. The collector
     appends the resource of an unreachable handle to that queue and never

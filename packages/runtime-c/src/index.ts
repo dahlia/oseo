@@ -19,7 +19,7 @@
 import type { RuntimeInput, RuntimeInputProvider } from "@oseo/compiler";
 
 const runtimeInput: RuntimeInput = {
-  abiVersion: "m5-166",
+  abiVersion: "m5-167",
   assets: [
     {
       kind: "header",
@@ -315,6 +315,16 @@ const runtimeInput: RuntimeInput = {
       kind: "source",
       name: "runtime_ffi_handle.c",
       url: new URL("../native/runtime_ffi_handle.c", import.meta.url),
+    },
+    {
+      kind: "header",
+      name: "runtime_private_arena.h",
+      url: new URL("../native/runtime_private_arena.h", import.meta.url),
+    },
+    {
+      kind: "source",
+      name: "runtime_ffi_arena.c",
+      url: new URL("../native/runtime_ffi_arena.c", import.meta.url),
     },
   ],
 };

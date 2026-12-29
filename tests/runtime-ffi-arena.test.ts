@@ -1,0 +1,462 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import {
+  prepareNativeRuntime,
+  runNativeUnits,
+} from "../packages/cli/src/index.ts";
+import {
+  describeTarget,
+  targetForExecutionHost,
+  type CompilerHost,
+  type FfiRecordLayout,
+  type RuntimeInputProvider,
+} from "../packages/compiler/src/index.ts";
+import { createDenoHost, createNodeHost } from "../packages/host/src/index.ts";
+import { cRuntimeProvider } from "../packages/runtime-c/src/index.ts";
+import { elfSymbols } from "./helpers/elf-symbols.ts";
+import { runNativeCli } from "./native-cli.ts";
+import {
+  hostCcLane,
+  nativeBuildConfiguration,
+  nativeToolchain,
+} from "./native-toolchain.ts";
+
+const compilerHost =
+  Object.getOwnPropertyDescriptor(globalThis, "Deno")?.value == null
+    ? createNodeHost()
+    : createDenoHost();
+const nativeTarget = targetForExecutionHost(compilerHost.executionHost!);
+const skip = nativeTarget == null ? "requires a supported native host" : false;
+
+const entrySource = `
+import {
+  defineArray, writeField, readField, publishArena,
+} from "oseo:private/arena";
+
+export function build(mode, n, value) {
+  if (mode === -1) return 0;
+  defineArray(0, n, 2);
+  defineArray(1, 8, 1);
+  if (mode === 1) return readField(0, 0, 0);
+  if (mode === 2) return writeField(0, 1, 0, 1);
+  if (mode === 3) return writeField(0, 0, 1, 1);
+  writeField(0, 0, 0, value);
+  if (mode === 4) return publishArena();
+  if (mode === 5) return readField(0, 0, 0);
+  writeField(0, 0, 1, -32768);
+  writeField(0, 0, 2, 255);
+  let i = 1;
+  while (i < 5) {
+    writeField(0, i, 0, i);
+    writeField(0, i, 1, -i);
+    writeField(0, i, 2, i);
+    i++;
+  }
+  writeField(1, 0, 0, readField(0, 0, 1));
+  writeField(1, 1, 0, readField(0, 0, 0));
+  writeField(1, 1, 0, -9007199254740991);
+  if (mode === 6) throw value;
+  if (mode === 7) return writeField(1, 0, 0, 9007199254740992);
+  if (mode === 8) return readField(1, 0, 1);
+  if (mode === 9) return writeField(1, 0, 0, false);
+  const artifact = publishArena();
+  if (mode === 10) return publishArena();
+  if (mode === 11) return readField(0, 0, 0);
+  if (mode === 12) return writeField(0, 0, 0, 0);
+  return artifact;
+}
+`;
+
+const header = `
+#include <stdint.h>
+typedef struct { uint32_t pc; int16_t change; uint8_t op; } Frame;
+typedef struct { int64_t slot; } Register;
+`;
+const records: readonly FfiRecordLayout[] = [
+  {
+    name: "Frame",
+    size: 8,
+    alignment: 4,
+    fields: [
+      { name: "pc", bits: 32, signed: false, offset: 0 },
+      { name: "change", bits: 16, signed: true, offset: 4 },
+      { name: "op", bits: 8, signed: false, offset: 6 },
+    ],
+  },
+  {
+    name: "Register",
+    size: 8,
+    alignment: 8,
+    fields: [{ name: "slot", bits: 64, signed: true, offset: 0 }],
+  },
+];
+
+const owner = `
+#include "runtime_internal.h"
+#include "runtime_private_arena.h"
+#include "rows.h"
+#include <stdlib.h>
+typedef struct { Frame *frames; Register *registers; } Artifact;
+size_t releases;
+static void destroy(void *address) {
+    Artifact *object = address;
+    free(object->frames);
+    free(object->registers);
+    free(object);
+    ++releases;
+}
+static OseoResult finish(
+    OseoContext *ctx, OseoPrivateArena *arena, void **out
+) {
+    if (arena->count != 2 || arena->arrays[0].length != 5 ||
+        arena->arrays[1].length != 2) {
+        return failure(ctx, "OSEO2001", "Incomplete artifact.");
+    }
+    Artifact *object = oseo_internal_allocate_work_bytes(ctx, sizeof *object);
+    if (!object) return failure(ctx, "OSEO2001", "Publication failed.");
+    object->frames = oseo_private_arena_take(arena, 0);
+    object->registers = oseo_private_arena_take(arena, 1);
+    *out = object;
+    return normal(oseo_undefined());
+}
+const struct OseoArenaOwner oseo_arena_owner_rows = {{destroy}, finish};
+`;
+
+const driverSource = String.raw`
+#include "runtime_internal.h"
+#include "runtime_private_arena.h"
+#include "rows.h"
+#include <stdlib.h>
+#include <stdio.h>
+#include <math.h>
+#undef NDEBUG
+#include <assert.h>
+
+extern const struct OseoArenaOwner oseo_arena_owner_rows;
+extern size_t releases;
+typedef struct { Frame *frames; Register *registers; } Artifact;
+OseoResult oseo_private_entry_arena(
+    OseoContext *, OseoValue, size_t, const OseoValue *);
+
+static OseoResult build(OseoContext *ctx, int mode, double n, double value) {
+    OseoValue args[] = {oseo_number(mode), oseo_number(n), oseo_number(value)};
+    OseoResult result = oseo_private_entry_arena(
+        ctx, oseo_undefined(), 3, args);
+    assert(!ctx->roots);
+    return result;
+}
+
+static size_t control(OseoContext *ctx) {
+    assert(build(ctx, -1, 5, 42).status == OSEO_STATUS_NORMAL);
+    void *frames = NULL, *registers = NULL;
+    size_t sizes[] = {2, 4, 5};
+    for (size_t i = 0; i < 3; ++i) {
+        frames = oseo_internal_reallocate_work_bytes(
+            ctx, frames, sizes[i] * sizeof(Frame));
+        assert(frames);
+    }
+    for (size_t i = 1; i <= 2; ++i) {
+        registers = oseo_internal_reallocate_work_bytes(
+            ctx, registers, i * sizeof(Register));
+        assert(registers);
+    }
+    free(frames);
+    free(registers);
+    assert(oseo_internal_ffi_handle_prepare(
+        ctx, &oseo_arena_owner_rows.type).status == OSEO_STATUS_NORMAL);
+    void *artifact = oseo_internal_allocate_work_bytes(ctx, sizeof(Artifact));
+    assert(artifact);
+    free(artifact);
+    return ctx->allocation_attempts;
+}
+
+int main(void) {
+    OseoContext ctx;
+    oseo_context_init(&ctx, "arena", 5);
+    oseo_context_fail_allocation_at(&ctx, 0);
+    size_t attempts = control(&ctx);
+    oseo_context_destroy(&ctx);
+    for (size_t i = 0; i <= attempts; ++i) {
+        oseo_context_init(&ctx, "arena", 5);
+        oseo_context_fail_allocation_at(&ctx, i);
+        OseoResult result = build(&ctx, 0, 5, UINT32_MAX);
+        if (i) {
+            assert(result.status == OSEO_STATUS_THROW && ctx.has_diagnostic);
+            assert(strcmp(ctx.error_code, "OSEO2001") == 0);
+        } else {
+            assert(result.status == OSEO_STATUS_NORMAL);
+            assert(ctx.allocation_attempts == attempts);
+            OseoValue handle = result.value;
+            OseoRootFrame frame = {NULL, &handle, 1};
+            oseo_roots_push(&ctx, &frame);
+            oseo_collect(&ctx);
+            const OseoNativeResourceType *type = &oseo_arena_owner_rows.type;
+            OseoNativeResourceType other = *type;
+            assert(!oseo_internal_ffi_handle_address(handle, &other));
+            const Artifact *a = oseo_internal_ffi_handle_address(handle, type);
+            assert(a && a->frames[0].pc == UINT32_MAX);
+            assert(a->frames[0].op == 255 && a->registers[0].slot == -32768);
+            assert(a->registers[1].slot == -9007199254740991LL);
+            for (int j = 1; j < 5; ++j) {
+                assert(a->frames[j].change == -j && a->frames[j].op == j);
+            }
+            assert(oseo_internal_ffi_handle_close(&ctx, handle));
+            assert(!oseo_internal_ffi_handle_address(handle, type));
+            assert(!oseo_internal_ffi_handle_close(&ctx, handle));
+            assert(releases == 1);
+            oseo_roots_pop(&ctx, &frame);
+        }
+        oseo_context_destroy(&ctx);
+    }
+    oseo_context_init(&ctx, "arena", 5);
+    for (int mode = 1; mode <= 12; ++mode) {
+        OseoResult bad = build(&ctx, mode, 5, 42);
+        assert(bad.status == OSEO_STATUS_THROW && !ctx.has_diagnostic);
+        if (mode == 6) assert(bad.value == oseo_number(42));
+    }
+    double invalid[] = {-1, 0, 4, NAN, 0.5, INFINITY, 0x1p64};
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        assert(build(&ctx, 0, invalid[i], 0).status == OSEO_STATUS_THROW);
+    }
+    assert(build(&ctx, 0, 5, 0x1p32).status == OSEO_STATUS_THROW);
+    assert(build(&ctx, 0, 5, -1).status == OSEO_STATUS_THROW);
+    oseo_context_destroy(&ctx);
+    assert(releases == 4);
+    puts("arena ok");
+}
+`;
+async function withWorkspace(
+  body: (workspace: {
+    readonly directory: string;
+    readonly runtime: RuntimeInputProvider;
+    readonly layouts: FfiRecordLayout[];
+  }) => Promise<void>,
+): Promise<void> {
+  const directory = await mkdtemp(join(tmpdir(), "oseo-arena-"));
+  const url = (name: string) => pathToFileURL(join(directory, name));
+  const original = cRuntimeProvider.getRuntimeInput();
+  const primary = url("entry.ts");
+  const trustedEntries = [primary.href];
+  const layouts = [...records];
+  const runtime: RuntimeInputProvider = {
+    getRuntimeInput: () => ({
+      ...original,
+      assets: [
+        ...original.assets,
+        { kind: "header", name: "rows.h", url: url("rows.h") },
+        { kind: "source", name: "rows.c", url: url("rows.c") },
+      ],
+      privateIntrinsicModule: {
+        canonicalId: "oseo:private/arena",
+        trustedImporters: trustedEntries,
+      },
+      ffiCapabilities: layouts.length
+        ? [
+            {
+              id: "rows",
+              capability: { kind: "arena", records: layouts },
+              trustedEntries,
+              nativeInputs: [
+                "rows.h",
+                "rows.c",
+                "runtime_private_arena.h",
+                "runtime_ffi_arena.c",
+              ],
+            },
+          ]
+        : [],
+      generatedInputs: [
+        {
+          kind: "private-ffi-entry",
+          name: "entry.c",
+          url: primary,
+          exportName: "build",
+          symbol: "oseo_private_entry_arena",
+        },
+      ],
+    }),
+  };
+  try {
+    await writeFile(primary, entrySource);
+    await writeFile(url("rows.h"), header);
+    await writeFile(url("rows.c"), owner);
+    await body({ directory, runtime, layouts });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+test(
+  "a generated arena publishes a typed artifact exactly once",
+  { skip },
+  async () => {
+    await withWorkspace(async ({ directory, runtime, layouts }) => {
+      const cache = compilerHost.cache!;
+      const compilations: string[] = [];
+      let builds = 0;
+      const host: CompilerHost = {
+        ...compilerHost,
+        cache: {
+          ...cache,
+          async getDirectory(name) {
+            const path = join(directory, "cache", name);
+            await mkdir(path, { recursive: true });
+            return path;
+          },
+        },
+        run(request) {
+          if (request.args.includes("-o")) builds++;
+          if (request.args.includes("-c")) {
+            compilations.push(
+              ...request.args.filter((part) => part.endsWith("entry.c")),
+            );
+          }
+          return compilerHost.run(request);
+        },
+      };
+      const prepare = () =>
+        prepareNativeRuntime(
+          host,
+          nativeToolchain,
+          nativeTarget!,
+          runtime,
+          nativeBuildConfiguration,
+        );
+      const prepared = await prepare();
+      const run = (source: string, forceCollection = false) =>
+        runNativeUnits(
+          {
+            sources: [{ source, sourceName: "driver.c" }],
+            prebuiltObjectPaths: [],
+          },
+          "driver.c",
+          host,
+          nativeToolchain,
+          "enabled",
+          prepared,
+          nativeBuildConfiguration,
+          forceCollection
+            ? {
+                args: [],
+                environment: { variables: { OSEO_GC_EVERY_SAFEPOINT: "1" } },
+              }
+            : undefined,
+          runtime,
+        );
+
+      const cold = await run(driverSource, true);
+      assert.equal(cold.exitStatus, 0, cold.stderr);
+      assert.equal(cold.stdout, "arena ok\n");
+      assert.equal(compilations.length, 1);
+      const warm = await run(driverSource);
+      assert.equal(warm.exitStatus, 0, warm.stderr);
+      assert.equal(warm.stdout, "arena ok\n");
+      assert.equal(compilations.length, 1);
+
+      const program = join(directory, "user.js");
+      await writeFile(program, "console.log(encodeURIComponent('a b'));\n");
+      const emitted = await runNativeCli(
+        { args: ["build", "--emit-c", program], version: "0.0.0" },
+        host,
+        undefined,
+        undefined,
+        { runtime },
+      );
+      assert.equal(emitted.exitStatus, 0, emitted.stderr);
+      const standalone = await run(emitted.stdout);
+      assert.equal(standalone.exitStatus, 0, standalone.stderr);
+      assert.equal(standalone.stdout, "a%20b\n");
+      assert.equal(compilations.length, 1);
+
+      const before = builds;
+      layouts.splice(0);
+      await assert.rejects(run(driverSource), /capability registration/iu);
+      assert.equal(builds, before);
+      await assert.rejects(prepare(), /requires an? arena grant/u);
+      layouts.push(...records);
+      await writeFile(join(directory, "rows.h"), header + "\n");
+      await assert.rejects(run(driverSource), /capability native input/iu);
+      assert.equal(builds, before);
+      assert.notEqual((await prepare()).archiveKey, prepared.archiveKey);
+    });
+  },
+);
+
+test(
+  "the work arena cross-links into a static AArch64 Linux ELF",
+  { skip },
+  async (context) => {
+    if (hostCcLane) {
+      context.skip("requires Zig for cross-linking");
+      return;
+    }
+    await withWorkspace(async ({ directory, runtime }) => {
+      const target = describeTarget("linux-aarch64-musl");
+      const prepared = await prepareNativeRuntime(
+        compilerHost,
+        nativeToolchain,
+        target,
+        runtime,
+        nativeBuildConfiguration,
+      );
+      const generatedSourcePath = join(directory, "driver.c");
+      await writeFile(generatedSourcePath, driverSource);
+      await Promise.all(
+        prepared.assets.map((asset) =>
+          writeFile(join(directory, asset.name), asset.contents),
+        ),
+      );
+      const plan = nativeToolchain.createBuildPlan({
+        buildConfiguration: nativeBuildConfiguration,
+        workingDirectory: directory,
+        generatedSourcePath,
+        runtimeDirectory: directory,
+        runtimeSourcePaths: prepared.assets
+          .filter((asset) => asset.kind === "source")
+          .map((asset) => join(directory, asset.name)),
+        target,
+      });
+      for (const request of plan.requests) {
+        // eslint-disable-next-line no-await-in-loop -- Ordered native steps.
+        const result = await compilerHost.run(request);
+        assert.equal(result.exitStatus, 0, result.stderr);
+      }
+      const image = await readFile(plan.executablePath);
+      assert.deepEqual([...image.subarray(0, 4)], [127, 69, 76, 70]);
+      assert.equal(image.readUInt16LE(18), 183, "AArch64 ELF machine");
+      const tableOffset = Number(image.readBigUInt64LE(32));
+      for (let i = 0; i < image.readUInt16LE(56); i++) {
+        const type = image.readUInt32LE(
+          tableOffset + i * image.readUInt16LE(54),
+        );
+        assert.notEqual(type, 2, "no PT_DYNAMIC");
+        assert.notEqual(type, 3, "no PT_INTERP");
+      }
+      const symbols = elfSymbols(image);
+      assert.ok(symbols.has("oseo_private_entry_arena"));
+      assert.ok(symbols.has("oseo_private_arena_publish"));
+    });
+  },
+);

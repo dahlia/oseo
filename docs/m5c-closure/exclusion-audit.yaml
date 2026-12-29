@@ -6211,8 +6211,8 @@ assessments:
         "25b1b42e153bf281638d4d6f84352721410bff68037ceb02\
         ac6ee451641dc72c"
       packages/runtime-c/native/runtime_internal.h:
-        "0795f65135d0132d0e5cd5d5ba84f900342822b0ca324c9\
-        f49794d9957e5f00b"
+        "e92f0d295cb6f84aab5828bbf33e934a7073e0c9bf21c4aa\
+        6e73db5060c38abe"
       packages/runtime-c/native/oseo_runtime.h:
         "86ec4ad4ea3f2a47022b82a55171a380859ca81c5a6222f0\
         112a2c1cc14e04a0"
@@ -6220,8 +6220,8 @@ assessments:
         "a290e4354de7e1e758114c5b4401b5b94a88f4beb065814b\
         bf2017028e95b4f4"
       packages/runtime-c/src/index.ts:
-        "d9395c4143a8202a4c8b2a8679d0ac4640aeaa7e2ed4d3b2\
-        b3c7b3fb6718f5b2"
+        "c36edde914e9025ab42321681a0726d5efba94d1694d047e\
+        5f1eb0bb7ac83e7b"
   observation-train-b26a-b26b-b27:
     disposition: deferral
     normativeDependency: not-demonstrated
