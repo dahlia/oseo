@@ -39,3 +39,8 @@ OseoHookResult hook_misuse(
     };
     return oseo_ffi_site_text(context, values, count, lease);
 }
+
+OseoHookResult hook_unasked(OseoContext *context, OseoPrivateLease *lease) {
+    const OseoValue value = oseo_number(1);
+    return oseo_ffi_site_convert(context, &value, 1u, lease);
+}

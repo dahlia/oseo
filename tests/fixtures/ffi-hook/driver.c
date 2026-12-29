@@ -107,6 +107,11 @@ static void locked(OseoContext *context, OseoValue token) {
     assert(own.owner == NULL);
     /* Nor can it lend the same storage to a second activation. */
     broken(context, hook_text(context, 0, oseo_number(1), lent));
+    if (context->ffi_lease != lent) {
+        /* The entry's own record of the storage is not one to lend either. */
+        broken(context,
+            hook_text(context, 0, oseo_number(1), context->ffi_lease));
+    }
 }
 
 static OseoResult dispatch(
@@ -274,8 +279,15 @@ static void leases(void) {
     broken(ctx, hook_misuse(ctx, 3u, lease));
     broken(ctx, hook_misuse(ctx, 2u, NULL));
     broken(ctx, hook_misuse(ctx, 2u, &stranger));
+    broken(ctx, hook_unasked(ctx, lease));
     assert(callbacks == before && lease->written == 1u);
     broken(ctx, hook_limbs(ctx, 0, lease));
+
+    /* NaN is a Number. `convert` returns any other operand without a numeric
+     * value unchanged, which its contract does not declare. */
+    r = BALANCED(ctx, hook_convert(ctx, oseo_number(NAN)));
+    assert(r.status == OSEO_HOOK_NORMAL && r.value == oseo_number(NAN));
+    broken(ctx, BALANCED(ctx, hook_convert(ctx, oseo_undefined())));
 
     r = BALANCED(ctx, hook_digits(ctx, oseo_number(4096), lease));
     assert(r.status == OSEO_HOOK_NORMAL && r.length == 4u);

@@ -8,6 +8,8 @@ OseoHookResult hook_digits(OseoContext *, OseoValue, OseoPrivateLease *);
 OseoHookResult hook_convert(OseoContext *, OseoValue);
 /* A call that ignores the registered shape. */
 OseoHookResult hook_misuse(OseoContext *, size_t count, OseoPrivateLease *);
+/* `convert` declares no lease. */
+OseoHookResult hook_unasked(OseoContext *, OseoPrivateLease *);
 
 /* The test's copy of the collector calls this while it runs. */
 extern void (*hook_collection_probe)(OseoContext *);
