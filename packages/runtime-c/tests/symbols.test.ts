@@ -93,6 +93,9 @@ const privateRealmHeader = assets.find(
 const privateLeaseHeader = assets.find(
   (asset) => asset.name === "runtime_private_lease.h",
 );
+const privateBigIntHeader = assets.find(
+  (asset) => asset.name === "runtime_private_bigint.h",
+);
 const privateTableHeader = assets.find(
   (asset) => asset.name === "runtime_private_table.h",
 );
@@ -167,6 +170,7 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["header", "runtime_private_table.h"],
       ["header", "runtime_unicode_table_views.h"],
       ["source", "runtime_ffi_handle.c"],
+      ["header", "runtime_private_bigint.h"],
       ["header", "runtime_private_arena.h"],
       ["source", "runtime_ffi_arena.c"],
     ],
@@ -193,8 +197,15 @@ test("keeps the internal header out of the generated-code boundary", () => {
   assert.deepEqual(quotedIncludes(privateRealmHeader.source), [
     "oseo_runtime.h",
   ]);
+  assert.ok(privateBigIntHeader);
+  assert.deepEqual(quotedIncludes(privateBigIntHeader.source), [
+    "oseo_runtime.h",
+  ]);
   for (const source of sources) {
     const expected = ["runtime_internal.h"];
+    if (source.name === "runtime_bigint.c") {
+      expected.push("runtime_private_bigint.h");
+    }
     if (source.name === "runtime_ffi_arena.c") {
       expected.push("runtime_private_arena.h");
     }
@@ -234,6 +245,7 @@ test("defines each declared runtime symbol exactly once", () => {
   assert.ok(privateRealmHeader);
   assert.ok(privateLeaseHeader);
   assert.ok(privateTableHeader && unicodeViewsHeader);
+  assert.ok(privateBigIntHeader);
   assert.ok(privateArenaHeader);
   const privateDeclarations = [
     ...parseFunctions(privateStringHeader.source),
@@ -241,6 +253,7 @@ test("defines each declared runtime symbol exactly once", () => {
     ...parseFunctions(privateLeaseHeader.source),
     ...parseFunctions(privateTableHeader.source),
     ...parseFunctions(unicodeViewsHeader.source),
+    ...parseFunctions(privateBigIntHeader.source),
     ...parseFunctions(privateArenaHeader.source),
   ];
   assert.deepEqual(
@@ -273,6 +286,12 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_table_invalid",
       "oseo_private_table_bigint",
       "oseo_private_unicode_uppercase_find",
+      "oseo_private_bigint_open",
+      "oseo_private_bigint_limb_count",
+      "oseo_private_bigint_limb_at",
+      "oseo_private_bigint_is_negative",
+      "oseo_private_bigint_publish",
+      "oseo_private_bigint_release",
       "oseo_private_arena_array",
       "oseo_private_arena_reserve",
       "oseo_private_arena_write",

@@ -86,6 +86,8 @@ static const OseoArenaLayout oseo_arena_layouts[] = {
 const emitters = {
   arena: { module: "oseo:private/arena", emit: emitArena },
   table: { module: "oseo:private/table", emit: emitFfiTables },
+  // The native header supplies all declarations. Require the per-entry grant.
+  "bigint-limb": { module: "oseo:private/bigint", emit: () => "" },
 } satisfies Partial<Record<FfiCapability["kind"], FfiCapabilityEmitter>>;
 
 /** Emit declarations private to one generated entry's translation unit. */

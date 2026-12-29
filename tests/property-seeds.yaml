@@ -716,6 +716,11 @@ families:
     owner: tests/property/ffi-lease.property.test.ts
     start: 0x6000b500
     end: 0x6000b5ff
+  # 0x6000b800: signed pairs; 0x6000b801: near the magnitude size limit.
+  - family: ffi-bigint-probe
+    owner: tests/property/ffi-bigint-probe.property.test.ts
+    start: 0x6000b800
+    end: 0x6000b8ff
   - family: ffi-regexp
     owner: tests/property/ffi-regexp.property.test.ts
     start: 0x6000bc00

@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { privateBigIntModule } from "./private-modules/bigint.ts";
 import type {
   PrivateIntrinsicActivation,
   PrivateIntrinsicExport,
@@ -95,6 +96,7 @@ export const privateIntrinsicModules: PrivateIntrinsicModules = [
   privateLeaseModule,
   privateArenaModule,
   privateTableModule,
+  privateBigIntModule,
 ];
 
 const table = indexPrivateIntrinsics(privateIntrinsicModules);

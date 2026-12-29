@@ -49,6 +49,24 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-168`
+--------------------
+
+Trusted entries can grow checked work arrays and publish their contents
+through an owned handle. These private entries also include
+*runtime\_private\_arena.h* and the grant's layout header.
+*runtime\_ffi\_arena.c* releases any storage the native owner leaves
+behind, including on a failed publication.
+
+
+Runtime ABI `m5-167`
+--------------------
+
+Trusted entries can read rooted BigInt limbs and publish a normalized
+BigInt from a u32 scratch lease. *runtime\_private\_bigint.h* declares
+the view activation and the checked native publication entry.
+
+
 Runtime ABI `m5-166`
 --------------------
 
