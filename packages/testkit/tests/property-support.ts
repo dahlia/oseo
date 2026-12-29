@@ -335,13 +335,36 @@ export async function assertAsyncProperty<T>(
   const { shard, replay, parameters } = propertyRunSettings<T>(options);
   const selected =
     shard == null || replay ? property : shardAsyncProperty(property, shard);
+  let pendingRun: ReturnType<IAsyncProperty<T>["run"]> | undefined;
+  const tracked: IAsyncProperty<T> = {
+    isAsync: () => true,
+    generate: (mrng, runId) => selected.generate(mrng, runId),
+    shrink: (value) => selected.shrink(value),
+    runBeforeEach: () => selected.runBeforeEach(),
+    runAfterEach: () => selected.runAfterEach(),
+    run: async (value) => {
+      pendingRun = selected.run(value);
+      try {
+        return await pendingRun;
+      } finally {
+        pendingRun = undefined;
+      }
+    },
+  };
   const started = performance.now();
   try {
-    await fc.assert(selected, parameters);
+    await fc.assert(tracked, parameters);
   } catch (error) {
     const cause =
       error instanceof Error ? error : new Error(`${error}`, { cause: error });
-    throw propertyFailure(name, options, shard, replay, cause);
+    const failure = propertyFailure(name, options, shard, replay, cause);
+    if (pendingRun != null) {
+      // Keep the replay report even if the predicate never settles. Wait for
+      // its cleanup before another test can change process-wide settings.
+      process.stderr.write(`${failure.message}\n`);
+      await Promise.allSettled([pendingRun]);
+    }
+    throw failure;
   }
   reportCaseShardDuration(
     options,
