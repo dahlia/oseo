@@ -99,16 +99,18 @@ interface PublishedSection {
  * Hongdown writes as a text line over a rule of `=` or `-`.
  *
  * The check compares what a reader sees, so the table must have the shape
- * Hongdown gives it. Comments are dropped first. Every row starts with `|`,
- * the header names the eight columns in order, and no other line of the
- * section holds a `|`: a second table, or a row Markdown accepts without its
- * leading `|`, would otherwise be published without being compared.
+ * Hongdown gives it. Every row starts with `|`, the header names the eight
+ * columns in order, and no other line of the section holds a `|`: a second
+ * table, or a row Markdown accepts without its leading `|`, would otherwise
+ * be published without being compared. A comment delimiter is refused
+ * anywhere in the section, because telling a comment that hides a row from
+ * the same characters inside a code span takes a Markdown parser.
  */
 function readSection(
   text: string,
   heading: string,
 ): PublishedSection | undefined {
-  const lines = text.replace(/<!--[\s\S]*?-->/gu, "").split(/\r?\n/u);
+  const lines = text.split(/\r?\n/u);
   const starts = lines.flatMap((line, index) =>
     line.trim() === heading && headingRule(lines[index + 1]) ? [index] : [],
   );
@@ -157,6 +159,8 @@ function readSection(
   const stray = [...body.slice(0, header), ...body.slice(end)].some((line) =>
     line.includes("|"),
   );
+  if (body.some((line) => line.includes("<!--") || line.includes("-->")))
+    problems.push(`A line under “${heading}” holds a comment delimiter.`);
   if (stray)
     problems.push(
       `A line under “${heading}” holds a | outside the section's one ` +

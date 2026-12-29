@@ -400,13 +400,26 @@ test("the table has the shape that is compared", async () => {
       `${combinationsDocument} has two “${awaitingHeading}” sections.`,
     ],
   );
-  // A commented row is not published, and a commented link is no evidence.
-  assert.deepEqual(await check([first, second, `<!-- ${third} -->`]), []);
+  // A comment could hide a row, or pretend to, so none may be there.
+  const comment = "A line under “Matrix” holds a comment delimiter.";
+  assert.deepEqual(await check([first, second, `<!-- ${third} -->`]), [
+    comment,
+    stray,
+  ]);
   assert.deepEqual(
     await check([
       first,
       second.replace("[B](../other/B.md)", "<!-- [B](../other/B.md) -->"),
     ]),
-    ["macos-aarch64/zig/sdk/static links no evidence file."],
+    [comment],
+  );
+  // Delimiters inside code spans hide nothing, and the rows stay visible.
+  assert.deepEqual(
+    await check([
+      first,
+      second.replace("| None |", "| `<!--` |"),
+      third.replace("`pending`", "`executed`").replace("| None |", "| `-->` |"),
+    ]),
+    [comment],
   );
 });

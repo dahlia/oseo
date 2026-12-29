@@ -201,7 +201,7 @@ of `mise run check`, fails when
     `pending` rows in code in the same ways, so a `pending` row cannot be
     published in the matrix;
  -  either table lacks its eight column headings in order, or its section
-    holds a second table or a row that does not start with `|`;
+    holds a second table, a row that does not start with `|`, or a comment;
  -  a row links no file;
  -  a linked file is missing, lies outside *docs/evidence/*, is this
     document, or never names the row's target.
