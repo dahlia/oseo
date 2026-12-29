@@ -32,6 +32,7 @@ export interface CliInvocation {
   readonly buildConfiguration: NativeBuildConfiguration | undefined;
   readonly programArgs: readonly string[];
   readonly output: string | undefined;
+  readonly experimentalFfi?: string | undefined;
   readonly module: boolean;
   readonly runtimeArchiveReuse: "enabled" | "disabled";
   readonly script: string | undefined;
@@ -163,6 +164,12 @@ const sharedParsers = {
   buildConfiguration: optional(
     option("--build-config", choice(["checked", "optimized"] as const), {
       description: message`Select the native build configuration.`,
+    }),
+  ),
+  experimentalFfi: optional(
+    option("--experimental-ffi", stringValue({ metavar: "FILE" }), {
+      description: message`Experimental root FFI registration (closed).`,
+      hidden: true,
     }),
   ),
   module: moduleParser,

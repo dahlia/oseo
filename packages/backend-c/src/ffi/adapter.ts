@@ -267,6 +267,7 @@ export function emitFfiAdapter(
   module: RegisteredFfiModule,
   headers: ReadonlyMap<string, string>,
   featureMacros: readonly FfiFeatureMacro[] = [],
+  includeFrom: "inventory" | "sdk" = "inventory",
 ): FfiAdapterSource {
   const header = headers.get(module.declaration.header);
   if (header == null || !/^[A-Za-z0-9_]+\.h$/u.test(header)) {
@@ -291,7 +292,9 @@ export function emitFfiAdapter(
       '#include "runtime_internal.h"',
       "#include <limits.h>",
       "#include <math.h>",
-      `#include <${header}>`,
+      includeFrom === "sdk"
+        ? `#include "oseo-sdk/${header}"`
+        : `#include <${header}>`,
       "_Static_assert(INT_MIN >= -9007199254740991LL &&",
       '    INT_MAX <= 9007199254740991LL, "int must fit JS safe integers");',
       ...handleTypes(module.declaration.bindings),

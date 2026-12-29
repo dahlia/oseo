@@ -1,0 +1,581 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { emitFfiAdapter } from "@oseo/backend-c";
+import {
+  admitsFfiBinding,
+  createFfiModuleLoader,
+  ffiAdapterName,
+  resolveFfiHeader,
+  type CompilerHost,
+  type Diagnostic,
+  type FfiBinding,
+  type ModuleGraph,
+  type ModuleLoader,
+  type NativeBuildConfiguration,
+  type NativeBuildInput,
+  type NativeBuildPlan,
+  type NativeSdk,
+  type NativeSdkFile,
+  type NativeToolchain,
+  type PrivateFfiAdapter,
+  type RegisteredFfiModule,
+  type RuntimeInput,
+  type TargetDescription,
+} from "@oseo/compiler";
+import { hashModuleSource } from "@oseo/host";
+import { parseFfiDeclaration, userFfiCallSites } from "@oseo/parser-babel";
+import { requireNativeCombinations } from "./native-combinations.ts";
+import { captureProviderSdk } from "./native-inputs.ts";
+import {
+  readNativeArchive,
+  readNativeImage,
+  systemLibrary,
+  systemProvider,
+  type NativeSymbolProvider,
+  type RuntimeReferences,
+} from "./native-symbols.ts";
+
+type Json = null | boolean | number | string | Json[] | JsonObject;
+interface JsonObject {
+  readonly [key: string]: Json;
+}
+
+function isObject(value: Json | undefined): value is JsonObject {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isString<T>(value: T): value is T & string {
+  return typeof value === "string";
+}
+
+function fields(value: Json | undefined, keys: readonly string[]): JsonObject {
+  if (!isObject(value) || Object.keys(value).some((k) => !keys.includes(k))) {
+    throw new Error("Invalid root FFI registration fields.");
+  }
+  return value;
+}
+
+function name(value: Json | undefined): string {
+  if (!isString(value) || !value.trim())
+    throw new Error("Expected a nonempty FFI registration string.");
+  return value;
+}
+
+function list<T>(value: Json | undefined, item: (v: Json) => T): readonly T[] {
+  if (!Array.isArray(value)) throw new Error("Expected a registration list.");
+  return value.map(item);
+}
+
+function file(value: Json | undefined): NativeSdkFile {
+  const entry = fields(value, ["name", "sha256"]);
+  return { name: name(entry.name), sha256: name(entry.sha256) };
+}
+
+function local(root: string, path: string): string {
+  if (
+    isAbsolute(path) ||
+    path
+      .split(/[\\/]/u)
+      .some((part) => part === ".." || part.toLowerCase() === "node_modules")
+  ) {
+    throw new Error(`Outside the root project: ${path}`);
+  }
+  return resolve(root, path);
+}
+
+async function absent(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return false;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return true;
+    throw error;
+  }
+}
+
+/** Neither a lexical alias nor a dependency gets an importer's authority. */
+async function rootFile(root: string, path: string): Promise<string> {
+  const full = local(root, path);
+  const stat = await lstat(full);
+  if (!stat.isFile() || stat.nlink !== 1 || (await realpath(full)) !== full)
+    throw new Error(`Expected a regular unaliased root file: ${path}`);
+  for (let dir = dirname(full); dir !== root; dir = dirname(dir)) {
+    // eslint-disable-next-line no-await-in-loop -- Stop at a package boundary.
+    if (!(await absent(join(dir, "package.json"))))
+      throw new Error(`Nested package outside the root project: ${path}`);
+  }
+  return pathToFileURL(full).href;
+}
+
+function sdkInput(
+  root: string,
+  raw: Json,
+  target: TargetDescription,
+): NativeSdk {
+  const sdk = fields(raw, [
+    "directory",
+    "id",
+    "target",
+    "headers",
+    "archives",
+    "deploymentDependencies",
+  ]);
+  if (sdk.target !== target.name)
+    throw new Error("The SDK target differs from the build target.");
+  return {
+    directory: local(root, name(sdk.directory)),
+    id: name(sdk.id),
+    target: target.name,
+    headers: list(sdk.headers, file),
+    archives: list(sdk.archives, file),
+    deploymentDependencies: list(sdk.deploymentDependencies, name),
+  };
+}
+
+/** Admit only synchronous public descriptors, including scalar output slots. */
+function admitted(binding: FfiBinding): boolean {
+  const { result } = binding;
+  return (
+    binding.call == null &&
+    (isString(result) || result.kind === "integer") &&
+    binding.parameters.every((p) => {
+      if (p.kind === "output")
+        return isString(p.scalar) || p.scalar.kind === "integer";
+      return [
+        "int",
+        "double",
+        "size_t",
+        "integer",
+        "range",
+        "bytes",
+        "utf16",
+      ].includes(p.kind);
+    })
+  );
+}
+
+interface UserModule extends RegisteredFfiModule {
+  /** Only inventory symbols have a target system library. */
+  readonly library?: string;
+  readonly registration: PrivateFfiAdapter;
+}
+
+async function declaration(
+  root: string,
+  path: string,
+  moduleIndex: number,
+  trustedImporters: ReadonlySet<string>,
+  runtime: RuntimeInput,
+  target: TargetDescription,
+  sdk?: NativeSdk,
+): Promise<UserModule> {
+  const sourceId = await rootFile(root, path);
+  const url = new URL(sourceId);
+  const source = await readFile(url, "utf8");
+  const parsed = parseFfiDeclaration({ source, sourceId });
+  const record = parsed.declaration;
+  if (!record) throw new RegistrationError(parsed.diagnostics[0]!);
+  const canonicalId = sourceId.slice(0, -5) + ".js";
+  if (!(await absent(fileURLToPath(canonicalId))))
+    throw new Error(`A real module occupies ${canonicalId}.`);
+  const invalid = record.bindings.find((b) => !admitted(b));
+  if (invalid)
+    throw new RegistrationError({
+      ...invalid,
+      code: "OSEO3002",
+      message: "This FFI descriptor requires a trusted runtime entry.",
+    });
+  const registration: PrivateFfiAdapter = {
+    kind: "ffi-adapter",
+    url,
+    name: `user_ffi_${moduleIndex}.c`,
+    moduleIndex,
+    trustedEntries: [...trustedImporters],
+    logicalHeader: record.header,
+    header: record.header,
+  };
+  const module = {
+    declaration: record,
+    canonicalId,
+    sourceHash: hashModuleSource(source),
+    trustedImporters,
+    abiVersion: runtime.abiVersion,
+    moduleIndex,
+    registration,
+  };
+  const header = resolveFfiHeader(target.name, registration, runtime.assets);
+  if (
+    header?.provider.kind === "system" &&
+    record.bindings.every((b) => admitsFfiBinding(header, b))
+  )
+    return {
+      ...module,
+      library: systemLibrary(target.name, header.provider.library),
+    };
+  if (!sdk?.headers.some((h) => h.name === record.header))
+    throw new Error(`Unapproved FFI header or prototype in ${path}.`);
+  return module;
+}
+
+/** Preserve declaration and import locations across asynchronous preflight. */
+export class RegistrationError extends Error {
+  readonly diagnostic: Diagnostic;
+  constructor(diagnostic: Diagnostic) {
+    super(diagnostic.message);
+    this.diagnostic = diagnostic;
+  }
+}
+
+/** One invocation's closed registration, never part of the runtime archive. */
+export interface UserFfi {
+  readonly root: string;
+  readonly modules: ReadonlyMap<string, UserModule>;
+  readonly sites: Map<string, ReadonlyMap<string, string>>;
+  readonly inputs: readonly string[];
+  readonly sdk?: NativeSdk;
+  readonly target: TargetDescription;
+}
+
+/** The explicit manifest's directory is the project boundary. */
+export async function registerUserFfi(
+  manifest: string,
+  runtime: RuntimeInput,
+  target: TargetDescription,
+  toolchain: NativeToolchain,
+  configuration: NativeBuildConfiguration,
+): Promise<UserFfi> {
+  const path = resolve(manifest);
+  const root = dirname(path);
+  const input = await rootFile(root, relative(root, path));
+  const config = fields(JSON.parse(await readFile(path, "utf8")), [
+    "declarations",
+    "importers",
+    "sdk",
+  ]);
+  const sdk =
+    config.sdk === undefined ? undefined : sdkInput(root, config.sdk, target);
+  const importers = new Set(
+    await Promise.all(
+      list(config.importers, name).map((p) => rootFile(root, p)),
+    ),
+  );
+  const entries = await Promise.all(
+    list(config.declarations, name).map((p, i) =>
+      declaration(root, p, i, importers, runtime, target, sdk),
+    ),
+  );
+  if (!entries.length || !importers.size)
+    throw new Error("Expected root FFI declarations and importers.");
+  createFfiModuleLoader(new Map(), entries);
+  const rows = requireNativeCombinations(
+    {
+      generatedInputs: [
+        ...(runtime.generatedInputs ?? []),
+        ...entries.filter((e) => e.library != null).map((e) => e.registration),
+      ],
+      ...(sdk && { providerSdk: sdk }),
+    },
+    target,
+    toolchain,
+    configuration,
+  );
+  const pending = rows.find((row) => row.status === "pending");
+  if (pending)
+    throw new Error(
+      `Pending FFI combination: ${target.name}, ` +
+        `${pending.toolchain}, ${pending.provider}, ` +
+        `${pending.link}, ${configuration}.`,
+    );
+  return {
+    root,
+    modules: new Map(entries.map((m) => [m.canonicalId, m])),
+    sites: new Map(),
+    target,
+    ...(sdk && { sdk }),
+    inputs: [
+      input,
+      ...entries.map((e) => e.registration.url.href),
+      ...entries.map((e) => e.canonicalId),
+      ...(sdk
+        ? [...sdk.headers, ...sdk.archives].map((f) =>
+            join(sdk.directory, f.name),
+          )
+        : []),
+    ],
+  };
+}
+
+/** Check each edge in graph discovery, including repeated module requests. */
+export function userFfiLoader(
+  ffi: UserFfi,
+  loader: ModuleLoader,
+): ModuleLoader {
+  return {
+    async load(id, referrer) {
+      const module = ffi.modules.get(id);
+      if (module) return { diagnostics: [], internalFfi: module };
+      const loaded = await loader.load(id, referrer);
+      if (
+        loaded.source &&
+        [...ffi.modules.values()].some((m) => m.trustedImporters.has(id))
+      ) {
+        ffi.sites.set(id, userFfiCallSites(loaded.source));
+      }
+      return loaded;
+    },
+  };
+}
+
+/** Follow incoming paths through cycles and already loaded wrappers. */
+async function checkUserGraph(
+  ffi: UserFfi,
+  graph: ModuleGraph,
+): Promise<readonly UserModule[]> {
+  const incoming = new Map<string, string[]>();
+  const requests = graph.requests ?? [];
+  for (const edge of requests) {
+    const ids = incoming.get(edge.targetId) ?? [];
+    ids.push(edge.referrer.id);
+    incoming.set(edge.targetId, ids);
+  }
+  const reaches = new Set(ffi.modules.keys());
+  for (const id of reaches)
+    for (const caller of incoming.get(id) ?? []) reaches.add(caller);
+  for (const edge of requests) {
+    if (!reaches.has(edge.targetId)) continue;
+    const sourceId = edge.referrer.id;
+    const refuse = (message: string) => {
+      throw new RegistrationError({
+        ...edge,
+        sourceId,
+        code: "OSEO3002",
+        message,
+      });
+    };
+    if (edge.edgeKind === "discovery")
+      refuse("Dynamic paths to FFI bindings are closed.");
+    try {
+      const path = relative(ffi.root, fileURLToPath(sourceId));
+      // eslint-disable-next-line no-await-in-loop -- Diagnose the first edge.
+      if ((await rootFile(ffi.root, path)) !== sourceId)
+        refuse("Expected a canonical root module.");
+    } catch {
+      refuse("Only root project modules can reach an FFI binding.");
+    }
+  }
+  for (const node of graph.modules) {
+    if (node.moduleKind === "builtin") continue;
+    const aliases = new Set<string>();
+    const raw = (value: string) =>
+      node.resolutions.some(
+        (r) => r.specifier.value === value && ffi.modules.has(r.canonicalId),
+      );
+    for (const entry of node.syntax.imports) {
+      if (!raw(entry.specifier.value)) continue;
+      if (entry.namespace || entry.localName == null)
+        throw new RegistrationError({
+          ...entry,
+          byteRange: entry.byteRange ?? { start: 0, end: 0 },
+          sourceId: node.canonicalId,
+          code: "OSEO3002",
+          message: "Expected a named FFI import.",
+        });
+      aliases.add(entry.localName);
+    }
+    for (const entry of node.syntax.exports) {
+      if (
+        entry.kind === "local"
+          ? aliases.has(entry.localName)
+          : "specifier" in entry && raw(entry.specifier.value)
+      )
+        throw new RegistrationError({
+          ...entry,
+          byteRange: entry.byteRange ?? { start: 0, end: 0 },
+          sourceId: node.canonicalId,
+          code: "OSEO3002",
+          message: "A raw FFI binding cannot be re-exported.",
+        });
+    }
+  }
+  return [...ffi.modules.values()].filter((m) =>
+    graph.modules.some((node) => node.canonicalId === m.canonicalId),
+  );
+}
+
+/** Only value imports contribute native units and SDK inputs. */
+export interface UserBuild {
+  readonly units: readonly UserModule[];
+  readonly runtime: RuntimeInput;
+}
+
+/** Check providers before the compiler identity probe. */
+export async function userBuild(
+  host: CompilerHost,
+  ffi: UserFfi,
+  graph: ModuleGraph,
+  runtime: RuntimeInput,
+): Promise<UserBuild> {
+  const units = await checkUserGraph(ffi, graph);
+  const archived = units.filter((m) => m.library == null);
+  if (!archived.length || !ffi.sdk) return { units, runtime };
+  const registered = { ...runtime, providerSdk: ffi.sdk };
+  const sdk = await captureProviderSdk(host, registered, ffi.target);
+  for (const module of archived) {
+    for (const binding of module.declaration.bindings) {
+      const found = sdk?.symbols.get(binding.symbol);
+      if (
+        found?.length !== 1 ||
+        found[0]?.binding !== "strong" ||
+        found[0].version != null
+      )
+        throw new RegistrationError({
+          ...binding,
+          code: "OSEO3002",
+          message: `Expected one strong SDK definition of ${binding.symbol}.`,
+        });
+    }
+  }
+  return { units, runtime: registered };
+}
+
+/** Never overwrite a project file, including a previous emission. */
+export async function writeAdapters(
+  directory: string,
+  build: UserBuild,
+): Promise<readonly string[]> {
+  const paths = build.units.map((m) => join(directory, m.registration.name));
+  if (!(await Promise.all(paths.map(absent))).every(Boolean))
+    throw new Error("An emitted FFI adapter file already exists.");
+  return await Promise.all(
+    build.units.map(async (m, i) => {
+      const { header } = m.declaration;
+      const adapter = emitFfiAdapter(
+        m,
+        new Map([[header, header]]),
+        [],
+        m.library == null ? "sdk" : "inventory",
+      );
+      const path = paths[i]!;
+      await writeFile(path, adapter.source, { flag: "wx" });
+      return path;
+    }),
+  );
+}
+
+/**
+ * Build the adapters in their own directory so their objects can be
+ * inspected before the link. The runtime's cached archive stays untouched.
+ */
+export async function adapterPlan(
+  build: UserBuild,
+  toolchain: NativeToolchain,
+  input: NativeBuildInput,
+): Promise<NativeBuildPlan> {
+  const workingDirectory = join(input.workingDirectory, "user-ffi");
+  await mkdir(workingDirectory);
+  const runtimeSourcePaths = await writeAdapters(input.runtimeDirectory, build);
+  const plan = toolchain.createBuildPlan({
+    workingDirectory,
+    runtimeSourcePaths,
+    runtimeDirectory: input.runtimeDirectory,
+    generatedSourcePath: input.generatedSourcePath,
+    target: input.target,
+    ...(input.environment && { environment: input.environment }),
+    ...(input.compilerPath && { compilerPath: input.compilerPath }),
+    ...(input.buildConfiguration && {
+      buildConfiguration: input.buildConfiguration,
+    }),
+  });
+  if (!plan.runtimeArchivePath)
+    throw new Error("Missing user FFI adapter archive.");
+  return plan;
+}
+
+/** A header may have redirected a call or supplied a definition itself. */
+export async function checkAdapters(
+  build: UserBuild,
+  target: TargetDescription,
+  archive: string,
+  runtime: RuntimeReferences,
+): Promise<RuntimeReferences> {
+  const objects = readNativeArchive(
+    target,
+    await readFile(archive),
+    "User FFI adapters",
+  );
+  const names = new Set(runtime.names);
+  for (const [i, module] of build.units.entries()) {
+    const object = objects[i];
+    if (!object || object.initializers.length || object.linkerDirectives.length)
+      throw new Error("Invalid user FFI adapter object.");
+    const adapters = new Set(
+      module.declaration.bindings.map((_, j) =>
+        ffiAdapterName(module.abiVersion, module.moduleIndex, j),
+      ),
+    );
+    const references = new Set<string>();
+    for (const symbol of object.symbols) {
+      if (symbol.binding === "undefined") {
+        names.add(symbol.name);
+        references.add(symbol.name);
+      } else if (!adapters.delete(symbol.name))
+        throw new Error(`Unexpected adapter definition of ${symbol.name}.`);
+    }
+    if (adapters.size) throw new Error("Missing user FFI adapter definition.");
+    for (const binding of module.declaration.bindings) {
+      if (!references.has(binding.symbol))
+        throw new Error(`The adapter does not refer to ${binding.symbol}.`);
+    }
+  }
+  return { ...runtime, names };
+}
+
+/** Attribute live user calls even though they are outside the runtime. */
+export async function userProviders(
+  build: UserBuild,
+  target: TargetDescription,
+  path: string,
+  providers: readonly NativeSymbolProvider[],
+): Promise<readonly NativeSymbolProvider[]> {
+  const image = readNativeImage(target, await readFile(path));
+  const results = new Map(providers.map((p) => [p.symbol, p]));
+  for (const module of build.units) {
+    for (const [i, { symbol }] of module.declaration.bindings.entries()) {
+      const adapter = ffiAdapterName(module.abiVersion, module.moduleIndex, i);
+      if (!image.defined.has(adapter)) continue;
+      if (module.library == null) {
+        if (results.get(symbol)?.kind === "sdk") continue;
+      } else {
+        const provider = systemProvider(target, image, symbol, module.library);
+        if (provider) {
+          results.set(symbol, provider);
+          continue;
+        }
+      }
+      throw new Error(`Unverified user FFI provider for ${symbol}.`);
+    }
+  }
+  return [...results.values()].toSorted((a, b) =>
+    a.symbol < b.symbol ? -1 : 1,
+  );
+}

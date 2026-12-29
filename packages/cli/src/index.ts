@@ -16,6 +16,18 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import {
+  adapterPlan,
+  checkAdapters,
+  registerUserFfi,
+  RegistrationError,
+  userBuild,
+  userFfiLoader,
+  userProviders,
+  writeAdapters,
+  type UserBuild,
+  type UserFfi,
+} from "./user-ffi.ts";
 import { cBackend } from "@oseo/backend-c";
 import type {
   CompilerCacheLock,
@@ -322,6 +334,13 @@ function diagnosticResult(diagnostic: Diagnostic): CliResult {
     stderr: `${renderDiagnostic(diagnostic)}\n`,
     stdout: "",
   };
+}
+
+function closedFfi(sourceId: string): CliResult {
+  return diagnosticResult({
+    ...hostDiagnostic(sourceId, "The experimental FFI preview is closed."),
+    code: "OSEO3002",
+  });
 }
 
 function invocationDiagnostic(
@@ -726,9 +745,14 @@ async function compileCliModuleGraph(
   unhandledRejectionPolicy: UnhandledRejectionPolicy,
   script?: CliPreludeScript,
   runtime: RuntimeInput = defaultComponents.runtime.getRuntimeInput(),
+  ffi?: UserFfi,
 ): Promise<
   | { readonly diagnostic: Diagnostic }
-  | { readonly mir: MirProgram; readonly sourcePaths: readonly string[] }
+  | {
+      readonly mir: MirProgram;
+      readonly sourcePaths: readonly string[];
+      readonly user?: UserBuild;
+    }
 > {
   let entryId: string;
   try {
@@ -749,22 +773,23 @@ async function compileCliModuleGraph(
     createFileModuleLoader(host, runtime.abiVersion),
     runtime,
   );
+  const loader: ModuleLoader = {
+    load(canonicalId, referrer) {
+      return canonicalId === entryId
+        ? Promise.resolve({
+            diagnostics: [],
+            source: {
+              source,
+              sourceHash: hashModuleSource(source),
+              sourceId: entryId,
+            },
+          })
+        : fileLoader.load(canonicalId, referrer);
+    },
+  };
   const result = await buildModuleGraph(
     defaultComponents.moduleFrontend,
-    {
-      load(canonicalId, referrer) {
-        return canonicalId === entryId
-          ? Promise.resolve({
-              diagnostics: [],
-              source: {
-                source,
-                sourceHash: hashModuleSource(source),
-                sourceId: entryId,
-              },
-            })
-          : fileLoader.load(canonicalId, referrer);
-      },
-    },
+    ffi ? userFfiLoader(ffi, loader) : loader,
     fileModuleResolver,
     entryId,
   );
@@ -790,10 +815,12 @@ async function compileCliModuleGraph(
     }
     prelude = parsed.program;
   }
+  const user = ffi && (await userBuild(host, ffi, result.graph, runtime));
   const compiled = compileModuleGraph(
     result.graph,
     { specialization, unhandledRejectionPolicy },
     prelude,
+    ffi,
   );
   const diagnostic = compiled.diagnostics[0];
   if (diagnostic != null) return { diagnostic };
@@ -804,6 +831,7 @@ async function compileCliModuleGraph(
   }
   return {
     mir: compiled.mir,
+    ...(user && { user }),
     sourcePaths: result.graph.modules
       .filter((node) => node.moduleKind !== "builtin")
       .map((node) => node.canonicalId),
@@ -926,6 +954,8 @@ function emitCliMir(mode: CliInvocation["mode"], mir: MirProgram): CliResult {
 export function runCli(request: CliRequest): CliResult {
   const parsed = parseCliRequest(request);
   if (parsed.kind === "result") return parsed.value;
+  if (parsed.value.experimentalFfi != null)
+    return closedFfi(parsed.value.sourceId);
   if (parsed.value.buildConfiguration != null) {
     return diagnosticResult(
       hostDiagnostic(
@@ -1959,6 +1989,7 @@ interface StagedRuntimeAsset {
 }
 
 interface NativeWorkflowOptions {
+  readonly user?: UserBuild;
   readonly programArgs?: readonly string[];
   readonly execution?: NativeExecutionOptions;
   readonly buildConfiguration: NativeBuildConfiguration;
@@ -2345,7 +2376,16 @@ async function executeNativeWorkflow(
       target,
       workingDirectory: directory,
     };
-    const plan = toolchain.createBuildPlan(buildInput);
+    const user = options.user;
+    const adapters = user && (await adapterPlan(user, toolchain, buildInput));
+    const plan = toolchain.createBuildPlan(
+      adapters
+        ? {
+            ...buildInput,
+            prebuiltObjectPaths: [adapters.runtimeArchivePath!],
+          }
+        : buildInput,
+    );
     if (
       providerSdk &&
       (!sameTargetDescription(plan.target, target) ||
@@ -2361,10 +2401,14 @@ async function executeNativeWorkflow(
       await requirePreparedGeneratedInputs(prepared, host);
     }
     const sdkSymbols = providerSdk?.symbols ?? new Map();
-    const checksSymbols = providerSdk != null || ffiBindings.length > 0;
+    const checksSymbols =
+      user != null || providerSdk != null || ffiBindings.length > 0;
     const linkedArchivePath = cachedArchivePath ?? plan.runtimeArchivePath;
     let runtimeReferences: RuntimeReferences | undefined;
-    for (const [step, processRequest] of plan.requests.entries()) {
+    const requests = adapters
+      ? [...adapters.requests.slice(0, -1), ...plan.requests]
+      : plan.requests;
+    for (const [step, processRequest] of requests.entries()) {
       // A generated input edited while an earlier step ran must not reach
       // a later compile, the archive, or the link under the old snapshot.
       if (prepared != null) {
@@ -2374,7 +2418,7 @@ async function executeNativeWorkflow(
       // eslint-disable-next-line no-await-in-loop -- Check both SDK copies.
       if (providerSdk) await verifySdk(providerSdk, directory);
       // The last request links the archive that the others produced.
-      if (checksSymbols && step === plan.requests.length - 1) {
+      if (checksSymbols && step === requests.length - 1) {
         if (linkedArchivePath == null)
           throw new Error("The native build plan names no runtime archive.");
         // eslint-disable-next-line no-await-in-loop -- Precedes the link.
@@ -2384,6 +2428,14 @@ async function executeNativeWorkflow(
           sdkSymbols,
           ffiBindings,
         );
+        if (user && adapters)
+          // eslint-disable-next-line no-await-in-loop -- Before the link.
+          runtimeReferences = await checkAdapters(
+            user,
+            target,
+            adapters.runtimeArchivePath!,
+            runtimeReferences,
+          );
       }
       // eslint-disable-next-line no-await-in-loop -- Native steps are ordered.
       const attempt = await observeProcess(host, processRequest);
@@ -2422,6 +2474,13 @@ async function executeNativeWorkflow(
         ffiBindings,
         runtimeReferences,
       );
+      if (user)
+        nativeSymbols = await userProviders(
+          user,
+          target,
+          plan.executablePath,
+          nativeSymbols,
+        );
     }
     if (
       publishArchivePath != null &&
@@ -2555,6 +2614,8 @@ export async function runNativeCli(
  * mismatch raises `PreparedNativeRuntimeMismatchError` before linking.
  */
 export interface NativeRuntimeComposition {
+  /** Test composition only. Released commands leave the preview closed. */
+  readonly experimentalUserFfi?: boolean;
   readonly preparedRuntime?: PreparedNativeRuntime;
   readonly runtime?: RuntimeInputProvider;
 }
@@ -2576,9 +2637,10 @@ export async function executeCliInvocation(
   const runtimeInput = snapshotRuntimeInput(
     (composedRuntime ?? defaultComponents.runtime).getRuntimeInput(),
   );
-  const runtimeSnapshot: RuntimeInputProvider = {
-    getRuntimeInput: () => runtimeInput,
-  };
+  const manifest = invocation.experimentalFfi;
+  if (manifest != null && !composition.experimentalUserFfi)
+    return closedFfi(invocation.sourceId);
+  let user: UserBuild | undefined;
   const invalid = invocationDiagnostic(
     invocation,
     request.sourceId ?? invocation.sourceId,
@@ -2654,6 +2716,21 @@ export async function executeCliInvocation(
   const moduleGoal =
     parsed.value.module ||
     isModuleSource(source, sourceId, parsed.value.sourceId);
+  if (
+    manifest != null &&
+    (!moduleGoal ||
+      request.source != null ||
+      composedRuntime != null ||
+      parsed.value.script != null)
+  ) {
+    return diagnosticResult({
+      ...hostDiagnostic(
+        sourceId,
+        "Experimental FFI requires a file module and the default runtime.",
+      ),
+      code: "OSEO3002",
+    });
+  }
   if (moduleGoal && parsed.value.test262Host) {
     return diagnosticResult(
       hostDiagnostic(
@@ -2704,23 +2781,56 @@ export async function executeCliInvocation(
     }
   }
   if (moduleGoal) {
-    const compiled = await compileCliModuleGraph(
-      host,
-      parsed.value.sourceId,
-      source,
-      parsed.value.specialization,
-      parsed.value.unhandledRejectionPolicy,
-      script,
-      runtimeInput,
-    );
-    if ("diagnostic" in compiled) {
-      return diagnosticResult(compiled.diagnostic);
-    }
-    mir = compiled.mir;
-    sourcePaths.push(...compiled.sourcePaths);
-    if (script != null) sourcePaths.push(script.sourceId);
-    if (parsed.value.mode !== "execute") {
-      return emitCliMir(parsed.value.mode, mir);
+    try {
+      let ffi: UserFfi | undefined;
+      if (manifest != null) {
+        const target =
+          selected?.target ??
+          (host.executionHost && targetForExecutionHost(host.executionHost));
+        if (!target) throw new Error("Unsupported FFI host target.");
+        ffi = await registerUserFfi(
+          manifest,
+          runtimeInput,
+          target,
+          invocation.zig != null ? zigToolchain : (toolchain ?? zigToolchain),
+          invocation.buildConfiguration ??
+            (invocation.command === "build" && invocation.mode === "execute"
+              ? "optimized"
+              : "checked"),
+        );
+        sourcePaths.push(...ffi.inputs);
+      }
+      const compiled = await compileCliModuleGraph(
+        host,
+        parsed.value.sourceId,
+        source,
+        parsed.value.specialization,
+        parsed.value.unhandledRejectionPolicy,
+        script,
+        runtimeInput,
+        ffi,
+      );
+      if ("diagnostic" in compiled) {
+        return diagnosticResult(compiled.diagnostic);
+      }
+      user = compiled.user?.units.length ? compiled.user : undefined;
+      mir = compiled.mir;
+      sourcePaths.push(...compiled.sourcePaths);
+      if (script != null) sourcePaths.push(script.sourceId);
+      if (parsed.value.mode !== "execute") {
+        const emitted = emitCliMir(parsed.value.mode, mir);
+        if (ffi && user && parsed.value.mode === "emit-c")
+          await writeAdapters(ffi.root, user);
+        return emitted;
+      }
+    } catch (error) {
+      if (manifest == null) throw error;
+      if (error instanceof RegistrationError)
+        return diagnosticResult(error.diagnostic);
+      return diagnosticResult({
+        ...hostDiagnostic(manifest, hostFailureReason(error)),
+        code: "OSEO3002",
+      });
     }
   } else {
     const discovered = await discoverCliScriptRequests(
@@ -2839,7 +2949,8 @@ export async function executeCliInvocation(
       toolchain,
       preparedRuntime,
       {
-        runtime: runtimeSnapshot,
+        runtime: { getRuntimeInput: () => user?.runtime ?? runtimeInput },
+        ...(user && { user }),
         buildConfiguration:
           parsed.value.buildConfiguration ??
           (parsed.value.command === "build" ? "optimized" : "checked"),
@@ -2849,7 +2960,7 @@ export async function executeCliInvocation(
         ...includePropertiesWhen(() =>
           parsed.value.command !== "run"
             ? undefined
-            : runtimeInput.providerSdk
+            : (user?.runtime ?? runtimeInput).providerSdk
               ? {
                   execution: request.execution ?? {},
                   programArgs: parsed.value.programArgs,

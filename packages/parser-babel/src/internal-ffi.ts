@@ -22,7 +22,7 @@ import {
   type Diagnostic,
   type SourceInput,
 } from "@oseo/compiler";
-import { isNumber, isString, node, nodes } from "./babel.ts";
+import { type BabelNode, isNumber, isString, node, nodes } from "./babel.ts";
 import { staticImportSpecifier } from "./import-calls.ts";
 import {
   bytes,
@@ -109,24 +109,52 @@ export function inspectPrivateFfiEntry(
           ],
         };
       }
-      const callee = node(current.callee);
-      if (
-        current.type === "CallExpression" &&
-        callee?.type === "Identifier" &&
-        isString(callee.name) &&
-        !nodes(current.arguments).some((a) => a.type === "SpreadElement")
-      ) {
-        const { start, end } = bytes(index, current);
-        calls.set(`${start}:${end}`, callee.name);
-      }
-      for (const value of Object.values(current)) {
-        if (Array.isArray(value)) pending.push(...nodes(value));
-        else {
-          const child = node(value);
-          if (child?.type != null) pending.push(child);
-        }
-      }
+      collectCall(current, index, calls, pending);
     }
   }
   return found ? { calls, diagnostics: [] } : refuse(0);
+}
+
+function collectCall(
+  current: BabelNode,
+  index: ReturnType<typeof createSourceIndex>,
+  calls: Map<string, string>,
+  pending: BabelNode[],
+): void {
+  const callee = node(current.callee);
+  if (
+    current.type === "CallExpression" &&
+    callee?.type === "Identifier" &&
+    isString(callee.name) &&
+    !nodes(current.arguments).some((a) => a.type === "SpreadElement")
+  ) {
+    const { start, end } = bytes(index, current);
+    calls.set(`${start}:${end}`, callee.name);
+  }
+  for (const value of Object.values(current)) {
+    if (Array.isArray(value)) pending.push(...nodes(value));
+    else {
+      const child = node(value);
+      if (child?.type != null) pending.push(child);
+    }
+  }
+}
+
+/** Keep only plain identifier calls, before optional and tag rewrites. */
+export function userFfiCallSites(
+  input: SourceInput,
+): ReadonlyMap<string, string> {
+  const calls = new Map<string, string>();
+  const index = createSourceIndex(input.source);
+  const file = parse(input.source, {
+    createParenthesizedExpressions: true,
+    errorRecovery: true,
+    plugins: ["typescript"],
+    sourceType: "module",
+  });
+  const pending = [node(file.program)!];
+  while (pending.length > 0) {
+    collectCall(pending.pop()!, index, calls, pending);
+  }
+  return calls;
 }

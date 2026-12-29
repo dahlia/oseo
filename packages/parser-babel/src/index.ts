@@ -226,5 +226,9 @@ export function createBabelModuleFrontend(
 export const babelModuleFrontend: ModuleSourceFrontend =
   createBabelModuleFrontend();
 
-export { inspectPrivateFfiEntry, parseFfiDeclaration } from "./internal-ffi.ts";
+export {
+  userFfiCallSites,
+  inspectPrivateFfiEntry,
+  parseFfiDeclaration,
+} from "./internal-ffi.ts";
 export type { FfiParseResult } from "./internal-ffi.ts";

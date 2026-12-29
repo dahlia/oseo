@@ -21,6 +21,8 @@ boundary changes.
 
  -  The fixed C prelude in *packages/backend-c/src/ffi/adapter.ts* includes
     the target header and defines its selected feature-test macros.
+ -  The SDK include in *packages/backend-c/src/ffi/adapter.ts* names the
+    approved header in the staged SDK directory for a root binding.
  -  The fixed C templates in *packages/backend-c/src/ffi/scalars.ts* cover
     integer value checks, conversions, and target assertions.
  -  The fixed C templates in *packages/backend-c/src/ffi/outputs.ts* cover
