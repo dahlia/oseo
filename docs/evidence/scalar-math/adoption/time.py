@@ -42,6 +42,12 @@ ITERATIONS = {
     "mixed": 833_344,
 }
 BUILD_PAIRS, CALL_SAMPLES = 3, 7
+NATIVE = "packages/runtime-c/native"
+# The runtime_math.c that computed the four functions in C, and its successor.
+CONTROL_SHA256 = (
+    "a99bcac6400de899d667ef9c129f2b5d4f0f4644da912c84407beefa6a5f96b2")
+SOURCE, HEADER = "runtime_math.c", "runtime_math_scalar.generated.h"
+HOST = "revision", "cpu_model", "logical_cpu", "kernel"
 # Limits on candidate/C, and on median absolute deviation/median.
 CALL_LIMIT, COLD_LIMIT, WARM_LIMIT, SIZE_LIMIT = 1.10, 1.15, 1.10, 1.01
 CALL_NOISE, BUILD_NOISE = 0.05, 0.10
@@ -112,6 +118,12 @@ def load_runner(root):
     return runner
 
 
+def implementation(root):
+    """Digests of the unit's native files. The control has no header."""
+    return {name: sha256((root / NATIVE / name).read_bytes())
+            for name in (SOURCE, HEADER) if (root / NATIVE / name).exists()}
+
+
 def attempt(stage, rehearse):
     result = {}
     for side in ("c", "ts"):
@@ -124,6 +136,7 @@ def attempt(stage, rehearse):
             runner.main()
         result[side] = json.loads(output.getvalue())
         result[side]["foreign_cpus"] = foreign.read()
+        result[side]["implementation"] = implementation(stage / side)
     counts = (1, 1) if rehearse else (BUILD_PAIRS, CALL_SAMPLES)
     validate(result, *counts)
     return result
@@ -137,7 +150,12 @@ def expect(condition, message):
 def validate(result, builds=BUILD_PAIRS, calls=CALL_SAMPLES):
     """Refuse a result that this protocol did not produce."""
     c, ts = result["c"], result["ts"]
-    for key in ("revision", "cpu_model", "logical_cpu", "kernel"):
+    expect(c["implementation"] == {SOURCE: CONTROL_SHA256},
+           "the first side is not the control")
+    expect(ts["implementation"] == implementation(ROOT)
+           and HEADER in ts["implementation"],
+           "the second side is not the runtime of this checkout")
+    for key in HOST:
         expect(c[key] == ts[key], f"the two sides differ in {key}")
     inputs = {role: sha256((HERE / f"{role}.js").read_bytes())
               for role in ITERATIONS}
@@ -159,7 +177,8 @@ def validate(result, builds=BUILD_PAIRS, calls=CALL_SAMPLES):
                 expect(len(values) == count and min(values) > 0,
                        "incomplete samples")
         expect(min(side["executable_bytes"].values()) > 0, "missing sizes")
-        expect(len(set(side["archive_sha256"])) == 1,
+        expect(len(side["archive_sha256"]) == builds
+               and len(set(side["archive_sha256"])) == 1,
                "one side linked different archives")
     expect(not set(c["archive_sha256"]) & set(ts["archive_sha256"]),
            "both sides linked the same archive")
@@ -207,8 +226,13 @@ def judge(attempts):
     expect(1 <= len(attempts) <= 2, "expected one or two attempts")
     for result in attempts:
         validate(result)
-    expect(len(attempts) == 1 or not eligible(attempts[0]),
-           "an eligible attempt was repeated")
+    if len(attempts) == 2:
+        first, second = attempts
+        expect(not eligible(first), "an eligible attempt was repeated")
+        for side in ("c", "ts"):
+            for key in (*HOST, "archive_sha256"):
+                expect(first[side][key] == second[side][key],
+                       f"the attempts differ in {key}")
     verdicts = set()
     for rows in zip(*map(criteria, attempts)):
         name, _, limit, _ = rows[0]
@@ -252,6 +276,8 @@ def self_test():
                 for role in ITERATIONS},
             "iterations": dict(ITERATIONS),
             "archive_sha256": [name] * BUILD_PAIRS,
+            "implementation": ({SOURCE: CONTROL_SHA256} if name == "c"
+                               else implementation(ROOT)),
             "build_ns": {
                 key: series(BUILD_PAIRS, noise=base // 10)
                 for key in ("cold_build_ns", "warm_build_ns")},
@@ -291,9 +317,15 @@ def self_test():
     busy = made(("foreign_cpus", 0.51))
     # The repetition is quiet, but the first run had already failed a limit.
     failed = made(noise, call("primitive", 112_000_000))
+    # Complementary noise must not join two revisions into one verdict.
+    moved = made(call("primitive", noise=5_100_000))
+    for name in moved:
+        moved[name]["revision"] = "later"
     cases = [
         ([good], PASS), ([edge], PASS), ([noisy, good], PASS),
-        ([busy, good], PASS), ([noisy], UNRESOLVED), ([busy], UNRESOLVED),
+        ([busy, good], PASS),
+        ([noisy, made(call("primitive", noise=5_100_000))], PASS),
+        ([noisy], UNRESOLVED), ([busy], UNRESOLVED),
         ([noisy, noisy], UNRESOLVED), ([busy, busy], UNRESOLVED),
         ([noisy, busy], UNRESOLVED),
         ([made(build("cold_build_ns", noise=11_000_000))] * 2, UNRESOLVED),
@@ -303,6 +335,9 @@ def self_test():
         ([], ERROR), ([good, good], ERROR), ([noisy] * 3, ERROR),
         ([made(("archive_sha256", ["c"] * BUILD_PAIRS))], ERROR),
         ([made(("archive_sha256", ["ts", "ts", "x"]))], ERROR),
+        ([made(("archive_sha256", ["ts"]))], ERROR),
+        ([{"c": good["ts"], "ts": good["c"]}], ERROR),
+        ([noisy, moved], ERROR),
         ([made(("revision", "other"))], ERROR),
         ([made(("runner_sha256", "other"))], ERROR),
         ([made(("protocol_sha256", "other"))], ERROR),
@@ -379,11 +414,14 @@ def main(args):
                 break
             print(f"attempt {number}", file=sys.stderr)
             attempts.append(attempt(stage, False))
-            # Keep a noisy attempt as well.
-            output.write_text(json.dumps({
+            # Keep a noisy attempt as well, and replace the file at once, so
+            # that no attempt can get lost.
+            partial = output.with_name(output.name + ".partial")
+            partial.write_text(json.dumps({
                 "script_sha256": sha256(Path(__file__).read_bytes()),
                 "attempts": attempts,
             }, indent=2) + "\n")
+            os.replace(partial, output)
             if eligible(attempts[-1]):
                 break
     if not attempts:
