@@ -27,6 +27,7 @@
 
 #include "runtime_internal.h"
 #include "runtime_unicode_tables.h"
+#include "runtime_unicode_table_views.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -717,6 +718,49 @@ static const OseoUnicodeMapping *unicode_mapping_find(
     return low < count && mappings[low].code_point == code_point
         ? &mappings[low]
         : NULL;
+}
+
+OSEO_PRIVATE_TABLE_DEFINE(oseo_unicode_uppercase, OseoUnicodeMapping)
+OSEO_PRIVATE_TABLE_DEFINE(oseo_unicode_mapping_values, uint32_t)
+
+const OseoUnicodeMapping *oseo_private_unicode_uppercase_find(
+    uint32_t code_point
+) {
+    return unicode_mapping_find(
+        oseo_unicode_uppercase,
+        sizeof(oseo_unicode_uppercase) / sizeof(oseo_unicode_uppercase[0]),
+        code_point
+    );
+}
+
+bool oseo_private_table_key(OseoValue value, const char *key) {
+    return oseo_internal_string_is_ascii(value, key);
+}
+
+bool oseo_private_table_index(OseoValue value, size_t limit, size_t *index) {
+    if (!is_number(value)) return false;
+    double number = number_value(value);
+    if (!(number >= 0.0 && number < 0x1p53 && number < (double)limit) ||
+        trunc(number) != number) return false;
+    *index = (size_t)number;
+    return true;
+}
+
+OseoResult oseo_private_table_count(OseoContext *context, size_t count) {
+    if ((uint64_t)count > UINT64_C(9007199254740991)) {
+        return oseo_private_table_invalid(context);
+    }
+    return normal(oseo_number((double)count));
+}
+
+OseoResult oseo_private_table_invalid(OseoContext *context) {
+    return failure(context, "OSEO2001", "Invalid private table access.");
+}
+
+OseoResult oseo_private_table_bigint(
+    OseoContext *context, uint64_t magnitude, bool negative
+) {
+    return oseo_internal_bigint_from_uint64(context, magnitude, negative);
 }
 
 static uint8_t unicode_combining_class(uint32_t code_point) {

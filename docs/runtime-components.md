@@ -72,6 +72,11 @@ The private runtime units own these parts:
  -  *packages/backend-c/src/ffi/scalars.ts* owns generated integer carrier
     checks and target width assertions. It uses the existing BigInt runtime
     helpers and adds no runtime assets or identifiers.
+ -  The table accessor section of *runtime\_string.c* publishes the native
+    Unicode arrays through *runtime\_unicode\_table\_views.h*.
+    *packages/backend-c/src/ffi/static-table.ts* emits checked readers and
+    layout assertions for each entry's grants. The String runtime owns the
+    storage.
  -  The private realm section of *runtime\_realm.c* owns the helpers that
     *runtime\_private\_realm.h* declares for trusted generated entries. They
     throw an intrinsic error of the running realm and create, resolve, or
@@ -91,6 +96,11 @@ The private runtime units own these parts:
     and canonical form of `RuntimeInput.ffiCapabilities`. It adds no runtime
     assets or identifiers; a unit that implements a capability registers data
     and owns its own native side.
+ -  *runtime\_ffi\_lease.c* owns the exclusive scratch lease, the root for
+    its token, and the initialized prefix. *runtime\_private\_lease.h*
+    declares the activation that a generated entry releases on exit.
+    *packages/backend-c/src/ffi/lease.ts* checks each borrow and the
+    provider's reported count. The scratch region holds no managed values.
  -  *packages/cli/src/native-symbols.ts* checks the names that a provider
     archive defines against the runtime archive, generated names, and the
     target's system libraries. It then reports which providers the linker chose

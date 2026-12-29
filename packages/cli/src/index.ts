@@ -129,6 +129,7 @@ import {
   NativeSymbolError,
   type NativeFfiBinding,
   type NativeSymbolProvider,
+  type RuntimeReferences,
 } from "./native-symbols.ts";
 import { cRuntimeProvider, createNodeHost } from "./cli-assets.ts";
 import { unicodeMatcherData } from "./regexp-unicode.ts";
@@ -1652,7 +1653,7 @@ export async function prepareNativeRuntime(
     host,
     runtime,
     preparedTarget.name,
-    new Map(generatedAssets.map((a) => [a.name, a.provenance])),
+    generatedAssets,
   );
   const assets: readonly PreparedRuntimeAsset[] = [
     ...registeredAssets,
@@ -2142,7 +2143,7 @@ async function executeNativeWorkflow(
         host,
         runtime,
         target.name,
-        new Map(generated.map((a) => [a.name, a.provenance])),
+        generated,
       );
       generatedAssets = generated.map((asset) => ({
         asset: { kind: asset.kind, name: asset.name },
@@ -2342,7 +2343,7 @@ async function executeNativeWorkflow(
     const sdkSymbols = providerSdk?.symbols ?? new Map();
     const checksSymbols = providerSdk != null || ffiBindings.length > 0;
     const linkedArchivePath = cachedArchivePath ?? plan.runtimeArchivePath;
-    let runtimeReferences: ReadonlySet<string> | undefined;
+    let runtimeReferences: RuntimeReferences | undefined;
     for (const [step, processRequest] of plan.requests.entries()) {
       // A generated input edited while an earlier step ran must not reach
       // a later compile, the archive, or the link under the old snapshot.

@@ -807,6 +807,8 @@ export interface NativeFfiBinding {
   readonly adapter: string;
   /** Position of the adapter among the runtime's source files. */
   readonly adapterIndex: number;
+  /** Identifiers in the generated source that contains the adapter. */
+  readonly adapterNames: ReadonlySet<string>;
   readonly provider:
     | { readonly kind: "system"; readonly library: string }
     | {
@@ -832,6 +834,13 @@ function systemLibrary(target: TargetName, library: string): string {
   return name;
 }
 
+/** One generated translation unit and the inputs that it came from. */
+export interface GeneratedAdapterSource {
+  readonly name: string;
+  readonly contents: string;
+  readonly provenance: GeneratedRuntimeProvenance;
+}
+
 /**
  * Read back the declarations behind the generated adapters. The recorded
  * digest proves that this is the text the adapters were generated from.
@@ -840,7 +849,7 @@ export async function collectFfiBindings(
   host: CompilerHost,
   runtime: RuntimeInput,
   target: TargetName,
-  generated: ReadonlyMap<string, GeneratedRuntimeProvenance>,
+  generated: readonly GeneratedAdapterSource[],
 ): Promise<readonly NativeFfiBinding[]> {
   const inputs = runtime.generatedInputs ?? [];
   // The toolchain archives one object per source in this order.
@@ -858,21 +867,24 @@ export async function collectFfiBindings(
         true,
       );
       const header = resolveFfiHeader(target, input, runtime.assets);
+      const unit = generated.find((asset) => asset.name === input.name);
       const parsed =
         header &&
         parseFfiDeclaration({ sourceId: href, source }, header.typedefs);
       if (
         header == null ||
         parsed?.declaration == null ||
-        generated.get(input.name)?.inputDigest !== inputDigest
+        unit?.provenance.inputDigest !== inputDigest
       )
         throw new NativeSymbolError(`The FFI declaration changed: ${href}.`);
       const { provider } = header;
+      const adapterNames = new Set(unit.contents.match(/[A-Za-z_]\w*/gu));
       return parsed.declaration.bindings.map(
         ({ symbol }, index): NativeFfiBinding => ({
           symbol,
           adapter: ffiAdapterName(runtime.abiVersion, input.moduleIndex, index),
           adapterIndex: sources.indexOf(input.name),
+          adapterNames,
           provider:
             provider.kind === "system"
               ? {
@@ -894,8 +906,39 @@ export async function collectFfiBindings(
 const recordedProvider = (provider: NativeFfiBinding["provider"]) =>
   provider.kind === "bundled" ? provider.source : provider.library;
 
-/** Undefined names of a runtime archive that passed the checks. */
-export type RuntimeReferences = ReadonlySet<string>;
+/** References in a runtime archive that passed the checks. */
+export interface RuntimeReferences {
+  /** Undefined names of every member. */
+  readonly names: ReadonlySet<string>;
+  /** Adapters whose call the compiler removed as unreachable. */
+  readonly uncalled: ReadonlySet<string>;
+}
+
+/** Calls that a C compiler adds without a reference in the source. */
+const implicitCalls = new Set(
+  "memcpy memmove memset memcmp bzero __stack_chk_fail".split(" "),
+);
+
+/**
+ * Names that a header put in place of a bound symbol, through a macro or an
+ * assembler label. The generated source never spells such a name, and the
+ * call has no recorded provider.
+ */
+function redirectedReferences(
+  adapter: NativeObject | undefined,
+  written: ReadonlySet<string>,
+): readonly string[] {
+  return (adapter?.symbols ?? [])
+    .filter(
+      ({ binding, name }) =>
+        binding === "undefined" &&
+        !written.has(name) &&
+        !implicitCalls.has(name) &&
+        !linkerNames.has(name) &&
+        !sanitizerName.test(name),
+    )
+    .map(({ name }) => name);
+}
 
 /**
  * Check the built or cached runtime archive before linking it. Only this
@@ -914,6 +957,7 @@ export async function checkRuntimeArchive(
   );
   const problems: string[] = [];
   const references = new Set<string>();
+  const uncalled = new Set<string>();
   const definitions = new Map<string, number[]>();
   for (const [index, member] of members.entries()) {
     for (const { binding, name } of member.symbols) {
@@ -945,13 +989,24 @@ export async function checkRuntimeArchive(
           `${found.map(where).join(", ")}.`,
       );
   }
-  for (const { adapterIndex, provider, symbol } of bindings) {
+  for (const binding of bindings) {
+    const { adapter, adapterIndex, provider, symbol } = binding;
+    const member = members[adapterIndex];
     if (
-      !members[adapterIndex]?.symbols.some(
+      !member?.symbols.some(
         (s) => s.name === symbol && s.binding === "undefined",
       )
-    )
-      problems.push(`The adapter for ${symbol} does not refer to it.`);
+    ) {
+      const others = redirectedReferences(member, binding.adapterNames);
+      if (member == null || others.length > 0)
+        problems.push(
+          `The adapter for ${symbol} does not refer to it` +
+            (others.length > 0 ? `, but to ${others.join(", ")}.` : "."),
+        );
+      // An adapter that can never succeed keeps no call, such as one that
+      // borrows the exclusive scratch lease twice.
+      else uncalled.add(adapter);
+    }
     const found = definitions.get(symbol) ?? [];
     const expected = provider.kind === "bundled" ? [provider.index] : [];
     if (found.join() !== expected.join())
@@ -961,7 +1016,7 @@ export async function checkRuntimeArchive(
       );
   }
   refuse(problems);
-  return references;
+  return { names: references, uncalled };
 }
 
 /** The provider that supplied one admitted symbol to an executable. */
@@ -1033,7 +1088,8 @@ export async function checkLinkedSymbols(
   const problems: string[] = [];
   for (const { adapter, provider, symbol } of bindings) {
     // The linker extracts an adapter only when the program needs it.
-    if (!image.defined.has(adapter)) continue;
+    if (references.uncalled.has(adapter) || !image.defined.has(adapter))
+      continue;
     const found =
       provider.kind === "system"
         ? systemProvider(target, image, symbol, provider.library)
@@ -1059,7 +1115,7 @@ export async function checkLinkedSymbols(
     // Linking turns hidden symbols into local ones, which a static function
     // elsewhere may share. Only a reference proves where they came from.
     const linked = definition.hidden
-      ? references.has(symbol) && image.defined.has(symbol)
+      ? references.names.has(symbol) && image.defined.has(symbol)
       : image.globals.has(symbol);
     if (!linked) continue;
     const { archive, member, version } = definition;

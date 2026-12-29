@@ -49,6 +49,16 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-165`
+--------------------
+
+Trusted generated entries can read registered native tables by checked
+index. *runtime\_private\_table.h* declares the access protocol, and
+*runtime\_unicode\_table\_views.h* declares the typed Unicode accessors.
+The String runtime owns both Unicode arrays and existing built-ins keep
+their native lookup.
+
+
 Runtime ABI `m5-163`
 --------------------
 

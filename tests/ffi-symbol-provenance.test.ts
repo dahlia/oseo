@@ -399,6 +399,49 @@ test("refuses archives that it cannot inspect", { skip }, async () => {
   });
 });
 
+test("tells an unreachable call from a redirected one", { skip }, async () => {
+  await scratch(async (directory) => {
+    const path = join(directory, "runtime.a");
+    for (const target of targets) {
+      const check = async (body: string, macro = "") => {
+        const adapter = `int oseo_ffi(double);
+int oseo_other(void);
+int bound(void);
+int kept(void);
+double trunc(double);
+int oseo_other(void) { return kept(); }
+int oseo_ffi(double x) { return (int)trunc(x)${body}; }
+`;
+        const adapterNames = new Set(adapter.match(/[A-Za-z_]\w*/gu));
+        await writeFile(
+          path,
+          await archive(directory, target, { "adapter.c": macro + adapter }),
+        );
+        const library = "unused";
+        const binding = (symbol: string, name: string) => ({
+          symbol,
+          adapter: name,
+          adapterIndex: 0,
+          adapterNames,
+          provider: { kind: "system" as const, library },
+        });
+        return await checkRuntimeArchive(target, path, new Map(), [
+          binding("bound", "oseo_ffi"),
+          binding("kept", "oseo_other"),
+        ]);
+      };
+      // eslint-disable-next-line no-await-in-loop -- One target at a time.
+      const { uncalled } = await check("");
+      assert.deepEqual([...uncalled], ["oseo_ffi"]);
+      // eslint-disable-next-line no-await-in-loop -- As above.
+      await assert.rejects(
+        check(" + bound()", "#define bound elsewhere\n"),
+        /adapter for bound does not refer to it, but to elsewhere\./u,
+      );
+    }
+  });
+});
+
 test("the Darwin list covers AArch64 C names", () => {
   const names = darwinNames(`exports:
   - targets:         [ x86_64-macos ]
@@ -900,13 +943,10 @@ void free(void *value) { (void)value; }
         ],
       ]);
       await assert.rejects(
-        checkLinkedSymbols(
-          target,
-          plan.executablePath,
-          unlisted,
-          [],
-          new Set(),
-        ),
+        checkLinkedSymbols(target, plan.executablePath, unlisted, [], {
+          names: new Set(),
+          uncalled: new Set(),
+        }),
         /malloc from provider\.a\(shadow\.o\) replaces a symbol/u,
       );
     });

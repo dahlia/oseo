@@ -163,6 +163,21 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
         ]),
       },
     ],
+    [
+      "lease_probe.h",
+      {
+        include: "lease_probe.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "lease_probe.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["lease_shift", "int(inout lease u8[1],size_t,int)"],
+          ["lease_pair", "int(out lease u8[2],out lease u8[2],size_t)"],
+          ["lease_fill", "int(out lease u32[1],size_t)"],
+          ["lease_first", "int(in lease u32[1],size_t)"],
+        ]),
+      },
+    ],
   ]);
 }
 
@@ -221,6 +236,10 @@ export function admitsFfiBinding(
     if (parameter.kind === "integer") return parameter.cType;
     if (parameter.kind === "bytes" || parameter.kind === "utf16") {
       return `${parameter.kind}[${parameter.lengthIndex}]`;
+    }
+    if (parameter.kind === "lease") {
+      const { access, width, lengthIndex } = parameter;
+      return `${access} lease u${width}[${lengthIndex}]`;
     }
     if (parameter.kind === "range") {
       const { access, pointer, lengthIndex } = parameter;

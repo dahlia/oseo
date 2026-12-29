@@ -26,6 +26,7 @@ export type {
   FfiInteger,
   FfiOutput,
   FfiByteRange,
+  FfiLeaseRange,
   FfiDeclaration,
   FfiParameter,
   FfiRangeAccess,
@@ -52,6 +53,7 @@ export {
   privateStringModuleId,
   trustsPrivateIntrinsicImporter,
 } from "./private-intrinsics.ts";
+export { admitsLeaseIntrinsic } from "./private-modules/lease.ts";
 export type { DiagnosticCode } from "./source.ts";
 export type { ByteRange } from "./source.ts";
 export type { Position } from "./source.ts";
