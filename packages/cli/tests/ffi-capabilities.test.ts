@@ -663,6 +663,16 @@ const field = (name: string, offset: number, bits: FfiScalarBits = 8) => ({
   offset,
 });
 
+/** The same site name in another registered source. */
+const elsewhere = (value?: FfiHookContract): RegisteredFfiCapability => ({
+  ...convert,
+  id: "convert_again",
+  capability: {
+    kind: "hook",
+    site: { source: "capability_second.c", name: "convert" },
+    ...(value == null ? undefined : { contract: value }),
+  },
+});
 const refusals: readonly (readonly [string, Registry, RegExp])[] = [
   [
     "an unregistered trusted entry",
@@ -776,20 +786,19 @@ const refusals: readonly (readonly [string, Registry, RegExp])[] = [
     /convert needs exactly one entry for its hook/u,
   ],
   [
-    "one site name in two sources",
-    [
-      ...withHook(contract),
-      {
-        ...contracted(contract),
-        id: "convert_again",
-        capability: {
-          kind: "hook",
-          site: { source: "capability_second.c", name: "convert" },
-          contract,
-        },
-      },
-    ],
-    /convert_again defines a hook site twice/u,
+    "one contracted site name in two sources",
+    [...withHook(contract), elsewhere(contract)],
+    /convert_again shares a contracted hook site's name/u,
+  ],
+  [
+    "a bare site after a contracted site of its name",
+    [...withHook(contract), elsewhere()],
+    /convert_again shares a contracted hook site's name/u,
+  ],
+  [
+    "a contracted site after a bare site of its name",
+    [...registry, elsewhere(contract)],
+    /convert_again shares a contracted hook site's name/u,
   ],
   [
     "a contract with more values than its entry has parameters",
@@ -1148,6 +1157,17 @@ test("the validator reads only the registration it is given", () => {
   };
   assert.equal(checkFfiCapabilities([scratch, convert], context), undefined);
   assert.equal(checkFfiCapabilities([], context), undefined);
+  // Two bare sites may share a name, as they could before contracts.
+  assert.equal(
+    checkFfiCapabilities([convert, elsewhere()], {
+      ...context,
+      assets: [
+        ...context.assets,
+        { kind: "source", name: "capability_second.c" },
+      ],
+    }),
+    undefined,
+  );
   assert.deepEqual(checkFfiCapabilities([caseTable], context), {
     id: "case_table",
     reason: "FFI capability case_table names an unregistered native input.",

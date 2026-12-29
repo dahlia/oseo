@@ -461,7 +461,8 @@ export function checkFfiCapabilities(
   const identities = new Set<string>();
   const tables = new Set<string>();
   const sites = new Set<string>();
-  const adapters = new Set<string>();
+  // Whether any site of that name has a contract.
+  const siteNames = new Map<string, boolean>();
   for (const registration of registrations) {
     if (registration == null) {
       return { reason: "An FFI capability registration is missing." };
@@ -512,15 +513,18 @@ export function checkFfiCapabilities(
       ]);
       if (sites.has(site)) return refuse("registers a hook site twice");
       sites.add(site);
-      if (capability.contract != null) {
-        // The site's name is a C symbol, and one adapter defines it.
-        if (trustedEntries.length !== 1) {
-          return refuse("needs exactly one entry for its hook");
-        }
-        const { name } = capability.site;
-        if (adapters.has(name)) return refuse("defines a hook site twice");
-        adapters.add(name);
+      const contracted = capability.contract != null;
+      if (contracted && trustedEntries.length !== 1) {
+        return refuse("needs exactly one entry for its hook");
       }
+      // A contracted site's name is a C symbol that any source could link
+      // to, so not even a bare site elsewhere may share it.
+      const { name } = capability.site;
+      const earlier = siteNames.get(name);
+      if (earlier != null && (earlier || contracted)) {
+        return refuse("shares a contracted hook site's name");
+      }
+      siteNames.set(name, contracted);
     }
   }
   return undefined;
