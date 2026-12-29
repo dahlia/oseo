@@ -332,7 +332,7 @@ test("Linux weights match the three-run median case sums", async () => {
     Object.values(registeredCosts).toSorted((a, b) => a - b)[
       Math.floor(Object.keys(registeredCosts).length / 2)
     ],
-    417,
+    415,
   );
   // Added after the three source runs; they keep their earlier weights.
   // The module, with-var and module driver files use one candidate run
