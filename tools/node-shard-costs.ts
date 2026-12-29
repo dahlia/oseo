@@ -59,6 +59,8 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-limbs.test.ts": 90,
     "tests/runtime-ffi-bigint-probe.test.ts": 120,
     "tests/property/ffi-bigint-probe.property.test.ts": 60,
+    "tests/runtime-ffi-decimal-probe.test.ts": 120,
+    "tests/property/ffi-decimal-probe.property.test.ts": 60,
     "tests/runtime-private-realm.test.ts": 90,
     "tests/verified-native-inputs.test.ts": 90,
     // Provisional: estimated from loaded local runs, pending CI.
@@ -229,6 +231,8 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-limbs.test.ts": 90,
     "tests/runtime-ffi-bigint-probe.test.ts": 120,
     "tests/property/ffi-bigint-probe.property.test.ts": 60,
+    "tests/runtime-ffi-decimal-probe.test.ts": 120,
+    "tests/property/ffi-decimal-probe.property.test.ts": 60,
     "tests/runtime-private-realm.test.ts": 90,
     "tests/verified-native-inputs.test.ts": 90,
     // Provisional: the Linux estimates, pending CI.

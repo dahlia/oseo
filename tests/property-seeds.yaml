@@ -726,3 +726,7 @@ families:
     owner: tests/property/ffi-bigint-probe.property.test.ts
     start: 0x6000b800
     end: 0x6000b8ff
+  - family: ffi-decimal-probe
+    owner: tests/property/ffi-decimal-probe.property.test.ts
+    start: 0x6000b900
+    end: 0x6000b9ff
