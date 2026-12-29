@@ -29,6 +29,7 @@ import {
 } from "@oseo/compiler";
 import { emittedCNotice } from "../emitted-c.ts";
 import { outputFrame, outputSlot, structuredResult } from "./outputs.ts";
+import { cstringCall } from "./cstring.ts";
 import { leaseRange } from "./lease.ts";
 import { byteRange } from "./bytes.ts";
 import {
@@ -102,7 +103,11 @@ function adapterSource(name: string, binding: FfiBinding): string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(symbol)) {
     throw new Error("Invalid C function identifier.");
   }
-  const types = parameters.map((p) => emitter(p).cType(p)).join(", ") || "void";
+  const special =
+    binding.call?.kind === "cstring" ? cstringCall(binding, name) : undefined;
+  const types =
+    special?.types ??
+    (parameters.map((p) => emitter(p).cType(p)).join(", ") || "void");
   const bounds = parameters.some((p) => emitters[p.kind].rangeError);
   const output = resultEmitter(result);
   const returnType = output.cType(result);
@@ -154,21 +159,25 @@ function adapterSource(name: string, binding: FfiBinding): string {
     "    oseo_roots_push(context, &frame);",
     "    if (context->collect_every_safepoint) oseo_collect(context);",
   );
-  const preamble = parameters.flatMap((p) => emitters[p.kind].preamble ?? []);
-  lines.push(...new Set(preamble));
-  for (const [slot, parameter] of parameters.entries()) {
-    lines.push(...emitter(parameter).check(parameter, slot));
-  }
-  for (const [slot, parameter] of parameters.entries()) {
-    lines.push(...emitter(parameter).bound(parameter, slot));
-  }
-  const args = parameters.map((p, slot) => emitter(p).argument(p, slot));
-  const call = `${name}_target(${args.join(", ")})`;
-  if (slots.length) lines.push(...structuredResult(binding, returnType, call));
-  else lines.push(...output.convert(result, call));
-  for (const [slot, parameter] of parameters.entries()) {
-    const after = emitter(parameter).after?.(parameter, slot);
-    if (after != null) lines.push(...after);
+  if (special) lines.push(...special.lines);
+  else {
+    const preamble = parameters.flatMap((p) => emitters[p.kind].preamble ?? []);
+    lines.push(...new Set(preamble));
+    for (const [slot, parameter] of parameters.entries()) {
+      lines.push(...emitter(parameter).check(parameter, slot));
+    }
+    for (const [slot, parameter] of parameters.entries()) {
+      lines.push(...emitter(parameter).bound(parameter, slot));
+    }
+    const args = parameters.map((p, slot) => emitter(p).argument(p, slot));
+    const call = `${name}_target(${args.join(", ")})`;
+    if (slots.length)
+      lines.push(...structuredResult(binding, returnType, call));
+    else lines.push(...output.convert(result, call));
+    for (const [slot, parameter] of parameters.entries()) {
+      const after = emitter(parameter).after?.(parameter, slot);
+      if (after != null) lines.push(...after);
+    }
   }
   if (hasInputs) {
     lines.push(

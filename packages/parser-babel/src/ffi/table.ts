@@ -32,6 +32,7 @@ import {
   sourceRange,
 } from "../locations.ts";
 import { isOutput, matchesResult, parseOutput } from "./outputs.ts";
+import { parseCString } from "./cstring.ts";
 import { leaseRanges, validLeaseResult } from "./lease.ts";
 import { byteRanges } from "./bytes.ts";
 import {
@@ -219,16 +220,21 @@ function parseDeclaration(
         statement.start,
       );
     }
+    const formals = nodes(declaration.params);
+    const special =
+      version === 2 && result.kind === "double"
+        ? parseCString(abi[1]!, formals)
+        : undefined;
     const parameters = parameterDescriptors(
-      abi[1]!,
-      nodes(declaration.params),
+      special?.signature ?? abi[1]!,
+      formals,
       descriptors,
       version,
     );
     const returnType = node(node(declaration.returnType)?.typeAnnotation);
     if (
       parameters == null ||
-      !validLeaseResult(parameters, result) ||
+      (!special && !validLeaseResult(parameters, result)) ||
       !matchesResult(returnType, result, parameters, status)
     ) {
       return fail("FFI signature and declaration disagree.", statement.start);
@@ -237,6 +243,7 @@ function parseDeclaration(
       name,
       symbol,
       parameters,
+      ...(special && { call: special.call }),
       result: result.kind,
       sourceId: input.sourceId,
       range: sourceRange(index, statement),

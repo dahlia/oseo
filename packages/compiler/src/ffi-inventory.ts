@@ -164,6 +164,26 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
       },
     ],
     [
+      "stdlib.h",
+      {
+        include: "stdlib.h",
+        featureMacros: [],
+        provider: { kind: "system", library: target.string },
+        typedefs: new Map(),
+        prototypes: new Map([["strtod", "double(cstring ascii,out end)"]]),
+      },
+    ],
+    [
+      "cstring_probe.h",
+      {
+        include: "cstring_probe.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "cstring_probe.c" },
+        typedefs: new Map(),
+        prototypes: new Map([["scan_probe", "double(cstring ascii,out end)"]]),
+      },
+    ],
+    [
       "lease_probe.h",
       {
         include: "lease_probe.h",
@@ -221,6 +241,11 @@ export function admitsFfiBinding(
   binding: FfiBinding,
 ): boolean {
   const { result } = binding;
+  if (binding.call?.kind === "cstring") {
+    return (
+      header.prototypes.get(binding.symbol) === "double(cstring ascii,out end)"
+    );
+  }
   const returnType =
     result === "void" || result === "int" || result === "double"
       ? result

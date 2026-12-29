@@ -84,6 +84,11 @@ export interface FfiBinding {
   readonly name: string;
   readonly symbol: string;
   readonly parameters: readonly FfiParameter[];
+  /** Special calls reuse checked inputs but have a distinct C prototype. */
+  readonly call?: {
+    readonly kind: "cstring";
+    readonly termination: "verify" | "append";
+  };
   readonly result: "int" | "double" | "void" | FfiInteger;
   /** A nonzero int return suppresses all output reads. */
   readonly success?: "zero";

@@ -31,6 +31,8 @@ boundary changes.
     scratch borrows and validate output lengths. The runtime sources
     *runtime\_ffi\_lease.c* and *runtime\_private\_lease.h* under
     *packages/runtime-c/native/* carry the MIT notice.
+ -  The fixed C templates in *packages/backend-c/src/ffi/cstring.ts*
+    validate bounded ASCII strings and convert end pointers to offsets.
 
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in
