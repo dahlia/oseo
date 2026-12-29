@@ -39,6 +39,8 @@
  */
 export const nodeShardCosts = {
   "linux-x86_64-gnu": {
+    // Provisional: loaded Linux case sum scaled by the residual ratio.
+    "tests/package-rung-1a.test.ts": 232,
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
     "tests/runtime-ffi-capabilities.test.ts": 90,
@@ -226,6 +228,8 @@ export const nodeShardCosts = {
     "tests/using-declarations-native.test.ts": 74,
   },
   "macos-aarch64": {
+    // Provisional: twelve of the eighteen builds in the Linux case sum.
+    "tests/package-rung-1a.test.ts": 60,
     // Provisional placement pending CI measurements.
     "tests/ffi-combinations.test.ts": 330,
     "tests/user-ffi-root.test.ts": 180,
