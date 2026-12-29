@@ -229,8 +229,11 @@ The contract is:
     token's table slot, and the roots. The first two roots are a pending
     promise without reactions and the fallback rejection. It marks the
     promise as owned. `oseo_internal_ffi_operation_abandon()` undoes it before
-    publication. `oseo_internal_ffi_operation_publish()` cannot fail and
-    allocates nothing.
+    publication. A promise that gained no reaction meanwhile is ordinary
+    again, and another operation can be prepared around it. One that gained
+    a reaction keeps the reserved jobs and can only be settled.
+    `oseo_internal_ffi_operation_publish()` cannot fail and allocates
+    nothing.
  -  A trusted entry reaches the same steps through `oseo:private/operation`.
     `offerOperation(promise, fallback, state)` prepares an operation without
     a class and returns its token. The bridge that the entry then calls

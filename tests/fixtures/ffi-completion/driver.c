@@ -689,16 +689,31 @@ static void check_failures(bool collect) {
     }
 }
 
-/* A start the bridge refuses publishes nothing and rejects once. */
-static void check_refused_start(void) {
+/*
+ * A start the bridge refuses publishes nothing and rejects once. With
+ * `claimed`, the one-call start refuses after it claimed the offer, so the
+ * wrapper's withdrawal is what frees the job, through `finish`.
+ */
+static void check_refused_start(bool claimed) {
     World world;
     world_open(&world, true, collecting);
+    DeterministicCompletionCounts before, after;
+    deterministic_completion_counts(&before);
     DeterministicCompletionPlan plan = plan_of(
         DETERMINISTIC_COMPLETION_ON_WAIT, OSEO_COMPLETION_OK);
-    plan.reserve_status = 9;
+    if (claimed) {
+        plan.claim_status = 9;
+    } else {
+        plan.reserve_status = 9;
+    }
     start(&world, &plan);
     assert(started.status == 9 && started.token == 0u);
     expect_counts(&world, 0u, 0u);
+    deterministic_completion_counts(&after);
+    assert(after.reserved - before.reserved == (claimed ? 1u : 0u));
+    assert(after.finished - before.finished == (claimed ? 1u : 0u));
+    assert(after.published == before.published);
+    assert(after.jobs_live == before.jobs_live);
     assert(oseo_promise_state(live[PROMISE]) == OSEO_PROMISE_REJECTED);
     react(&world.context, true);
     react(&world.context, false);
@@ -708,6 +723,8 @@ static void check_refused_start(void) {
         OSEO_INTRINSIC_ERROR_PROTOTYPE, "The native operation failed: 9.");
     world_close(&world);
 }
+
+static void expect_diagnostic(OseoContext *context, OseoResult result);
 
 /* A request, then whichever terminal state the producer commits. */
 static void check_cancellation(bool cancel_wins) {
@@ -825,14 +842,31 @@ static void check_refused_posts(void) {
     expect_counts(&world, 1u, 0u);
     oseo_internal_ffi_operation_abandon(context, operation);
     expect_counts(&world, 0u, 0u);
+    /* Its owner may prepare another operation around the same promise. */
+    event_count = 0u;
+    assert(promise_object(live[PROMISE])->native_settlement ==
+        OSEO_PROMISE_NATIVE_NONE);
+    require_normal(oseo_internal_ffi_operation_prepare(context,
+        &deterministic_completion_class, roots, 2u, &operation));
+    expect_counts(&world, 1u, 0u);
+    /* A reaction attached meanwhile reserved its job, and stays so. */
+    react(context, true);
+    oseo_internal_ffi_operation_abandon(context, operation);
+    expect_counts(&world, 0u, 0u);
+    assert(promise_object(live[PROMISE])->native_settlement ==
+        OSEO_PROMISE_NATIVE_RELEASED);
+    expect_diagnostic(context, oseo_internal_ffi_operation_prepare(context,
+        &deterministic_completion_class, roots, 2u, &operation));
+    assert(operation == NULL);
     /* The abandoned promise is free for its owner to settle. */
     require_normal(oseo_private_realm_reject_promise(context, live[PROMISE],
         live[REASON]));
-    react(context, true);
     require_normal(oseo_jobs_drain(context));
+    assert(event_count == 1u && event_codes[0] == REJECTED_A);
+    event_count = 0u;
     oseo_roots_pop(context, &world.frame);
     oseo_context_destroy(context);
-    assert(!oseo_ffi_completion_post(queue, token + 2u, OSEO_COMPLETION_OK, 0,
+    assert(!oseo_ffi_completion_post(queue, token + 3u, OSEO_COMPLETION_OK, 0,
         NULL, 0u, 0u));
     deterministic_completion_close();
     assert(oseo_ffi_completion_live_queues() == 1u);
@@ -1883,6 +1917,12 @@ static void check_offers(void) {
     expect_counts(&world, 0u, 0u);
     assert(hook_finishes == 0u);
     assert(oseo_internal_ffi_operation_claim(&hooked, NULL) == NULL);
+    /* The same promise can be offered again after a withdrawal. */
+    require_normal(oseo_private_operation_offer(context, &outer,
+        live[PROMISE], live[FALLBACK], live[REASON]));
+    expect_counts(&world, 1u, 0u);
+    require_normal(oseo_private_operation_withdraw(context, &outer));
+    expect_counts(&world, 0u, 0u);
     require_normal(oseo_private_realm_reject_promise(context, live[PROMISE],
         live[REASON]));
     assert(oseo_promise_state(live[PROMISE]) == OSEO_PROMISE_REJECTED);
@@ -2027,7 +2067,9 @@ static void check_path(const Path *selected) {
         check_result_allocation(1u, collecting);
         check_result_allocation(2u, collecting);
         check_thenable();
-        check_refused_start();
+        check_refused_start(false);
+        /* Only the one-call start claims before it can refuse. */
+        if (path->begin != NULL) check_refused_start(true);
         check_cancellation(true);
         check_cancellation(false);
         check_refused_posts();

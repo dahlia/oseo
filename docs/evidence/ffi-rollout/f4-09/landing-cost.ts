@@ -211,7 +211,7 @@ const emitted = await runNativeCli(
   host,
 );
 assert.equal(emitted.exitStatus, 0, emitted.stderr);
-console.log("target", target.name, "toolchain", nativeToolchain.name);
+console.log("target", target.name, "toolchain", nativeToolchain.adapter);
 for (const configuration of ["checked", "optimized"] as const) {
   // eslint-disable-next-line no-await-in-loop -- Print in a fixed order.
   await measure("base", base.cRuntimeProvider, configuration, emitted.stdout);

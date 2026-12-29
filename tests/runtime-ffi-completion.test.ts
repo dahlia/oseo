@@ -313,10 +313,18 @@ test(
       assert.match(cold.stdout, /^wrapper: allocations while collecting: /mu);
       assert.match(cold.stdout, /^ffi completion ok$/mu);
       if (nativeTarget!.operatingSystem === "linux") {
-        /* How many of them failed depends on the schedule of the host. */
-        assert.match(
+        /*
+         * How many of them failed depends on the schedule of the host. A
+         * host whose clock uses no eventfd, or that hides its descriptors,
+         * makes no observation, and the driver says so.
+         */
+        const observed =
+          /^swapped wakeup descriptor: \d of 6 posts failed to wake, /mu;
+        const unobserved =
+          /^swapped wakeup descriptor: no eventfd of the clock found$/mu;
+        assert.ok(
+          observed.test(cold.stdout) || unobserved.test(cold.stdout),
           cold.stdout,
-          /^swapped wakeup descriptor: \d of 6 posts failed to wake, /mu,
         );
       }
       t.diagnostic(cold.stdout.trim());

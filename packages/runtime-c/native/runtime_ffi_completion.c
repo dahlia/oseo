@@ -592,9 +592,18 @@ void oseo_internal_ffi_operation_abandon(
     offer_detach(operation);
     table_unlink(table, operation);
     table->counts.prepared -= 1u;
-    /* The promise keeps reserving jobs; any trusted code may settle it. */
-    promise_object(operation->roots[OSEO_OPERATION_ROOT_PROMISE])
-        ->native_settlement = OSEO_PROMISE_NATIVE_RELEASED;
+    /*
+     * A reaction attached while the operation was prepared reserved its
+     * job, so that promise keeps reserving and any trusted code may settle
+     * it. A promise without reactions is ordinary again, and its owner may
+     * prepare another operation around it.
+     */
+    OseoPromise *promise =
+        promise_object(operation->roots[OSEO_OPERATION_ROOT_PROMISE]);
+    promise->native_settlement =
+        tag_of(promise->reaction_head) == OSEO_TAG_UNDEFINED
+            ? OSEO_PROMISE_NATIVE_NONE
+            : OSEO_PROMISE_NATIVE_RELEASED;
     operation_finish(operation);
     free(operation);
 }
