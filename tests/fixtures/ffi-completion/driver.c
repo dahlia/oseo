@@ -15,6 +15,7 @@
 #include <assert.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -69,7 +70,11 @@ enum {
     THENABLE_THEN,
     SET_TIMER,
     TIMER_START,
+    SWAP_TIMER,
 };
+
+/* Milliseconds between the deadlines of the swapped-descriptor check. */
+enum { SWAP_DEADLINE = 150 };
 
 /* Rooted values. */
 enum {
@@ -120,6 +125,9 @@ static OseoValue require_normal(OseoResult result) {
 
 /* The scheduler clock when the last reaction of a completion ran. */
 static uint64_t settled_at;
+/* Set by the producer of the swapped-descriptor check after its post. */
+static atomic_bool swap_posted;
+static size_t swap_timers;
 
 static void record(int code, OseoValue value) {
     assert(event_count < (size_t)(EVENT_LIMIT - EVENT_BASE));
@@ -175,6 +183,25 @@ static OseoResult dispatch(
     case TIMER_START:
         record(TIMER_START, oseo_undefined());
         return start_in_timer(context);
+    case SWAP_TIMER: {
+        /*
+         * A post whose wakeup failed is delivered at the next deadline, so
+         * the loop keeps one until the producer has posted. A producer
+         * that the host delays past a deadline cannot leave the owner in a
+         * wait that nothing ends.
+         */
+        swap_timers += 1u;
+        if (atomic_load(&swap_posted)) return result;
+        OseoValue timer[2] = {
+            function(context, SWAP_TIMER),
+            oseo_number((double)SWAP_DEADLINE),
+        };
+        OseoRootFrame frame = {NULL, timer, 2u};
+        oseo_roots_push(context, &frame);
+        result = oseo_set_timeout(context, 2u, timer);
+        oseo_roots_pop(context, &frame);
+        return (OseoResult){result.status, oseo_undefined()};
+    }
     case THEN_GETTER:
         then_reads += 1u;
         if (then_queues_job) {
@@ -1817,13 +1844,16 @@ static void check_failed_wakeup(bool refuse, bool timer) {
  * wakeup only after its descriptor stopped being its own. Another thread
  * puts a read-only descriptor in the eventfd's place while the owner
  * blocks, so the write of the wakeup fails, and then posts. The owner
- * still blocks on the eventfd itself and returns at the timer's deadline.
+ * still blocks on the eventfd itself and returns at a timer's deadline.
+ * The timer sets itself again until the producer has posted, because a
+ * producer that ran after the only deadline would leave nothing to end the
+ * owner's wait.
  *
  * The outcome depends on whether the owner blocked before the swap, which
  * no test can arrange, so this reports what it saw and asserts only what
- * holds either way: one delivery, and the timer.
+ * holds either way: one delivery, and at least one timer.
  */
-enum { SWAP_ROUNDS = 6, SWAP_DEADLINE = 150, DESCRIPTOR_LIMIT = 1024 };
+enum { SWAP_ROUNDS = 6, DESCRIPTOR_LIMIT = 1024 };
 
 typedef struct {
     int descriptor;
@@ -1850,6 +1880,7 @@ static void *swap_then_post(void *argument) {
     assert(dup3(null, swap->descriptor, O_CLOEXEC) == swap->descriptor);
     (void)close(null);
     swap->posted = deterministic_completion_post_held(swap->token);
+    atomic_store(&swap_posted, true);
     return NULL;
 }
 
@@ -1880,23 +1911,26 @@ static void check_swapped_wakeup(void) {
             puts("swapped wakeup descriptor: no eventfd of the clock found");
             return;
         }
-        live[ARGUMENT_0] = function(context, TIMER_A);
+        live[ARGUMENT_0] = function(context, SWAP_TIMER);
         live[ARGUMENT_1] = oseo_number((double)SWAP_DEADLINE);
         require_normal(oseo_set_timeout(context, 2u, &live[ARGUMENT_0]));
+        atomic_store(&swap_posted, false);
+        swap_timers = 0u;
         pthread_t thread;
         assert(pthread_create(&thread, NULL, swap_then_post, &swap) == 0);
         run_loop(&world);
         assert(pthread_join(thread, NULL) == 0);
         OseoOperationCounts counts;
         oseo_internal_ffi_operation_counts(context, &counts);
-        assert(swap.posted && counts.delivered == 1u && event_count == 3u);
+        assert(swap.posted && counts.delivered == 1u && event_count == 2u);
+        assert(swap_timers >= 1u);
         assert(counts.failed_wakeups <= 1u);
         failed += (size_t)counts.failed_wakeups;
         if (settled_at >= (uint64_t)SWAP_DEADLINE) late += 1u;
         world_close(&world);
     }
     printf("swapped wakeup descriptor: %zu of %d posts failed to wake, "
-        "%zu of %d deliveries waited for the %d ms timer\n", failed,
+        "%zu of %d deliveries waited for a %d ms timer\n", failed,
         SWAP_ROUNDS, late, SWAP_ROUNDS, SWAP_DEADLINE);
 }
 #endif
