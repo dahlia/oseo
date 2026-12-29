@@ -52,13 +52,15 @@ const skip = nativeTarget == null ? "requires a supported native host" : false;
 
 const entrySource = `
 import {
-  defineArray, writeField, readField, publishArena,
+  defineArray, reserveNext, writeField, readField, publishArena,
 } from "oseo:private/arena";
 
 export function build(mode, n, value) {
   if (mode === -1) return 0;
   defineArray(0, n, 2);
   if (mode === 13) return defineArray(1, value, 1);
+  if (mode === 14) return reserveNext(value);
+  if (mode === 15) return reserveNext(false);
   defineArray(1, 8, 1);
   if (mode === 1) return readField(0, 0, 0);
   if (mode === 2) return writeField(0, 1, 0, 1);
@@ -82,6 +84,7 @@ export function build(mode, n, value) {
   writeField(1, 0, 0, readField(0, 0, 1));
   writeField(1, 1, 0, readField(0, 0, 0));
   writeField(1, 1, 0, -9007199254740991);
+  if (mode === 16) return reserveNext(0);
   if (mode === 6) throw value;
   if (mode === 7) return writeField(1, 0, 0, 9007199254740992);
   if (mode === 8) return readField(1, 0, 1);
@@ -90,6 +93,7 @@ export function build(mode, n, value) {
   if (mode === 10) return publishArena();
   if (mode === 11) return readField(0, 0, 0);
   if (mode === 12) return writeField(0, 0, 0, 0);
+  if (mode === 17) return reserveNext(1);
   return artifact;
 }
 `;
@@ -281,6 +285,22 @@ int main(void) {
         assert(bad.status == OSEO_STATUS_THROW && !ctx.has_diagnostic);
         if (mode == 6) assert(bad.value == oseo_number(42));
     }
+    /* Undefined array, invalid indexes, zero bound, full and consumed. */
+    OseoResult range = oseo_intrinsic(
+        &ctx, OSEO_INTRINSIC_RANGE_ERROR_PROTOTYPE);
+    assert(range.status == OSEO_STATUS_NORMAL);
+    const struct { int mode, bound, value; } refused[] = {
+        {14, 5, 1}, {14, 5, -1}, {14, 5, 2}, {15, 5, 0},
+        {14, 0, 0}, {16, 5, 42}, {17, 5, 42}
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof *refused; ++i) {
+        OseoResult bad = build(
+            &ctx, refused[i].mode, refused[i].bound, refused[i].value);
+        assert(bad.status == OSEO_STATUS_THROW && !ctx.has_diagnostic);
+        OseoResult proto = oseo_internal_get_prototype(&ctx, bad.value);
+        assert(proto.status == OSEO_STATUS_NORMAL);
+        assert(proto.value == range.value);
+    }
     /* The byte cap binds first for frames, the row cap for registers. */
     assert(build(&ctx, 13, 2796202, 4194304).status == OSEO_STATUS_NORMAL);
     assert(build(&ctx, 13, 2796203, 4194304).status == OSEO_STATUS_THROW);
@@ -293,7 +313,7 @@ int main(void) {
     assert(build(&ctx, 0, 5, 0x1p32).status == OSEO_STATUS_THROW);
     assert(build(&ctx, 0, 5, -1).status == OSEO_STATUS_THROW);
     oseo_context_destroy(&ctx);
-    assert(releases == 4);
+    assert(releases == 5);
     puts("arena ok");
 }
 `;
