@@ -189,4 +189,22 @@ export function ${exportName}(x) { ${body} }`,
   await assert.rejects(merge("return f(x);", "int64_t as safe"), ScalarError);
   await assert.rejects(merge("return f(x);", "size_t"), ScalarError);
   assert.doesNotMatch(await merge("return f(x) >>> 0;", "int16_t"), generic);
+  for (const symbol of ["oseo_scalar_signed", "oseo_scalar", "main"]) {
+    // eslint-disable-next-line no-await-in-loop -- Identify each name.
+    await assert.rejects(
+      compileMergedScalars([
+        {
+          exportName: "entry",
+          input: {
+            sourceId,
+            source: "export function entry(x) { return x; }",
+          },
+          signature,
+          symbol,
+        },
+      ]),
+      /unique scalar entry symbol/u,
+      symbol,
+    );
+  }
 });

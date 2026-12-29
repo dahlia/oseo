@@ -35,6 +35,7 @@ def load(selection, gc):
         points = [p for row in rows.values() for p, _, _ in row]
         assert sum(p.startswith("generated_c_") for p in points) == 54, name
         assert points.count("peak") == 135, name
+        assert points.count(provider) == 52, name
         runs.append(rows)
     merged = {}
     for dispatch, points in runs[0].items():

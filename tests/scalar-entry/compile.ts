@@ -106,7 +106,8 @@ export async function compileMergedScalars(
 ): Promise<string> {
   const headers = new Set<string>();
   const bodies: string[] = [];
-  const symbols = new Set<string>();
+  // The signed-word helper already has a name in the same namespace.
+  const symbols = new Set(["oseo_scalar_signed"]);
   for (const { input, exportName, symbol, signature } of entries) {
     if (!/^oseo_scalar_[a-z][a-z0-9_]*$/u.test(symbol) || symbols.has(symbol)) {
       throw new Error("Expected a unique scalar entry symbol.");

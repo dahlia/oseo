@@ -2,6 +2,7 @@
 #include "runtime_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static OseoValue require_normal(OseoResult result) {
     if (result.status != OSEO_STATUS_NORMAL) abort();
@@ -36,12 +37,14 @@ static void inject(OseoContext *context, const char *name, int hooks,
             if (result.status == OSEO_STATUS_NORMAL) {
                 if (context->has_diagnostic ||
                     result.value != oseo_number(expected[hook - 1])) abort();
-                if (reached) abort();
+                /* Every hooked call allocates, so the first one must fail. */
+                if (reached || attempt == 1) abort();
                 printf("%s %d %zu not reached\n", name, hook, attempt);
                 break;
             }
             if (result.status != OSEO_STATUS_THROW ||
-                !context->has_diagnostic) abort();
+                !context->has_diagnostic ||
+                strcmp(context->error_code, "OSEO2001") != 0) abort();
             printf("%s %d %zu %s %s\n", name, hook, attempt,
                 context->error_code, context->error_message);
             oseo_context_clear_language_error(context);
