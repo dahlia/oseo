@@ -61,10 +61,20 @@ files *scalar-entry.property.test.ts* and *m5-math-namespace.property.test.ts*
 passed as well. All 31 reviewed test262 entries gave the observations in the
 manifest.
 
-Two scripts changed after the freeze, before they produced a result.
-*test262.sh* had counted the entries by line and missed the 754 paths that the
-subset wraps, so it asked for the wrong shards and stopped. *time.py* no longer
-leaves a bytecode cache in the checkout.
+Some scripts changed after the freeze. No limit changed, and the resource
+scripts, whose first run counts, are as frozen.
+
+ -  *test262.sh* had counted the entries by line and missed the 754 paths that
+    the subset wraps, so it asked for the wrong shards and stopped before it
+    gave a result.
+ -  Review found two checks in *gate.ts* that could not fail: its unprepared
+    build used the preparation, and its snapshot check linked a cached archive.
+    Both now build from an empty cache. The three builds passed again.
+ -  The unit's comparison now also runs the control without specialization.
+ -  *time.py* checks the inputs, the archives, and the sample counts of a
+    result, computes every figure from the raw samples, and judges each limit
+    alone. An eligible failure stands even if a repetition passes. No
+    comparison had run.
 
 
 Replay

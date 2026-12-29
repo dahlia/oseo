@@ -14,7 +14,6 @@ Exit status: 0 pass, 1 fail, 2 unresolved, 3 not run, 4 error.
 import contextlib
 import copy
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -22,25 +21,27 @@ from pathlib import Path
 import platform
 import resource
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
 import time
 import traceback
+import types
 
-# A bytecode cache next to the runner would make the checkout dirty.
-sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 RUNNER = ROOT / "docs/evidence/uri-encode-c-baseline/measure.py"
 RUNNER_SHA256 = (
     "d79707ca7ca3786bbbd99b37d8ebc7fb2d8753b9ac5e2e7b0a1a0000e3419e01")
+# Calls that each input makes to the four functions. The runner divides by it.
 ITERATIONS = {
     "primitive": 1_000_001,
     "coercion": 1_000_001,
     "error": 500_001,
-    "mixed": 100_001,
+    "mixed": 833_344,
 }
+BUILD_PAIRS, CALL_SAMPLES = 3, 7
 # Limits on candidate/C, and on median absolute deviation/median.
 CALL_LIMIT, COLD_LIMIT, WARM_LIMIT, SIZE_LIMIT = 1.10, 1.15, 1.10, 1.01
 CALL_NOISE, BUILD_NOISE = 0.05, 0.10
@@ -89,13 +90,21 @@ def wait_until_idle():
             return False
 
 
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def load_runner(root):
     """The frozen runner, with this unit's inputs and one staged CLI."""
-    if hashlib.sha256(RUNNER.read_bytes()).hexdigest() != RUNNER_SHA256:
+    # Run the bytes that were checked, not a bytecode cache of others.
+    text = RUNNER.read_bytes()
+    if sha256(text) != RUNNER_SHA256:
         raise RuntimeError("the frozen runner has changed")
-    spec = importlib.util.spec_from_file_location("runner", RUNNER)
-    runner = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(runner)
+    runner = types.ModuleType("runner")
+    runner.__file__ = str(RUNNER)
+    exec(compile(text, str(RUNNER), "exec"), runner.__dict__)
+    if (runner.BUILD_PAIRS, runner.CALL_SAMPLES) != (BUILD_PAIRS, CALL_SAMPLES):
+        raise RuntimeError("the runner takes other sample counts")
     runner.INPUTS = HERE
     runner.ROOT = root
     runner.ITERATIONS = ITERATIONS
@@ -115,13 +124,56 @@ def attempt(stage, rehearse):
             runner.main()
         result[side] = json.loads(output.getvalue())
         result[side]["foreign_cpus"] = foreign.read()
-    c, ts = result["c"], result["ts"]
-    for key in ("input_sha256", "runner_sha256", "revision", "iterations"):
-        if c[key] != ts[key]:
-            raise RuntimeError(f"the two sides differ in {key}")
-    if set(c["archive_sha256"]) & set(ts["archive_sha256"]):
-        raise RuntimeError("both sides linked the same archive")
+    counts = (1, 1) if rehearse else (BUILD_PAIRS, CALL_SAMPLES)
+    validate(result, *counts)
     return result
+
+
+def expect(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def validate(result, builds=BUILD_PAIRS, calls=CALL_SAMPLES):
+    """Refuse a result that this protocol did not produce."""
+    c, ts = result["c"], result["ts"]
+    for key in ("revision", "cpu_model", "logical_cpu", "kernel"):
+        expect(c[key] == ts[key], f"the two sides differ in {key}")
+    inputs = {role: sha256((HERE / f"{role}.js").read_bytes())
+              for role in ITERATIONS}
+    protocol = sha256((HERE / "PROTOCOL.md").read_bytes())
+    for side in (c, ts):
+        expect(side["runner_sha256"] == RUNNER_SHA256, "another runner")
+        expect(side["protocol_sha256"] == protocol, "another protocol")
+        expect(side["input_sha256"] == inputs, "other inputs")
+        expect(side["iterations"] == ITERATIONS, "other call counts")
+        expect(side["foreign_cpus"] >= 0, "no load figure")
+        expect(set(side["build_ns"]) == {"cold_build_ns", "warm_build_ns"},
+               "missing build series")
+        expect(set(side["call_ns"]) == set(ITERATIONS), "missing call series")
+        expect(set(side["executable_bytes"]) == set(ITERATIONS),
+               "missing sizes")
+        for series, count in ((side["build_ns"], builds),
+                              (side["call_ns"], calls)):
+            for values in series.values():
+                expect(len(values) == count and min(values) > 0,
+                       "incomplete samples")
+        expect(min(side["executable_bytes"].values()) > 0, "missing sizes")
+        expect(len(set(side["archive_sha256"])) == 1,
+               "one side linked different archives")
+    expect(not set(c["archive_sha256"]) & set(ts["archive_sha256"]),
+           "both sides linked the same archive")
+
+
+def compare(c, ts):
+    """Ratio of the medians, and the larger relative deviation."""
+    medians, noise = [], []
+    for values in (c, ts):
+        median = statistics.median(values)
+        medians.append(median)
+        noise.append(statistics.median(
+            abs(value - median) for value in values) / median)
+    return medians[1] / medians[0], max(noise)
 
 
 def criteria(result):
@@ -129,15 +181,13 @@ def criteria(result):
     c, ts = result["c"], result["ts"]
     quiet = max(c["foreign_cpus"], ts["foreign_cpus"]) <= FOREIGN_CPUS
     for role in ITERATIONS:
-        costs = [s["median_ns_per_call"][role] for s in (c, ts)]
-        noise = max(s["call_mad_ratio"][role] for s in (c, ts))
-        yield (f"{role} call", costs[1] / costs[0], CALL_LIMIT,
+        ratio, noise = compare(c["call_ns"][role], ts["call_ns"][role])
+        yield (f"{role} call", ratio, CALL_LIMIT,
                quiet and noise <= CALL_NOISE)
     for name, limit in (("cold", COLD_LIMIT), ("warm", WARM_LIMIT)):
         key = f"{name}_build_ns"
-        costs = [s["median_build_ns"][key] for s in (c, ts)]
-        noise = max(s["build_mad_ratio"][key] for s in (c, ts))
-        yield (f"{name} build", costs[1] / costs[0], limit,
+        ratio, noise = compare(c["build_ns"][key], ts["build_ns"][key])
+        yield (f"{name} build", ratio, limit,
                quiet and noise <= BUILD_NOISE)
     for role in ITERATIONS:
         sizes = [s["executable_bytes"][role] for s in (c, ts)]
@@ -149,68 +199,126 @@ def eligible(result):
 
 
 def judge(attempts):
-    """Judge the first eligible attempt, or else the last one."""
-    chosen = next((a for a in attempts if eligible(a)), attempts[-1])
-    status = PASS
-    print(f"attempt {attempts.index(chosen) + 1} of {len(attempts)}")
-    for name, ratio, limit, usable in criteria(chosen):
-        if not usable:
+    """Judge every criterion alone, by its worst eligible measurement.
+
+    A repetition replaces a noisy series. It cannot replace a failure that an
+    eligible series showed.
+    """
+    expect(1 <= len(attempts) <= 2, "expected one or two attempts")
+    for result in attempts:
+        validate(result)
+    expect(len(attempts) == 1 or not eligible(attempts[0]),
+           "an eligible attempt was repeated")
+    verdicts = set()
+    for rows in zip(*map(criteria, attempts)):
+        name, _, limit, _ = rows[0]
+        ratios = [ratio for _, ratio, _, usable in rows if usable]
+        if not ratios:
             verdict = "UNRESOLVED"
-            status = status or UNRESOLVED
-        elif ratio <= limit:
+        elif max(ratios) <= limit:
             verdict = "pass"
         else:
             verdict = "FAIL"
-            status = FAIL
-        print(f"{name:16} {ratio:8.4f}  limit {limit:.2f}  {verdict}")
+        verdicts.add(verdict)
+        shown = max(ratios or [ratio for _, ratio, _, _ in rows])
+        print(f"{name:16} {shown:8.4f}  limit {limit:.2f}  {verdict}")
+    if "FAIL" in verdicts:
+        status = FAIL
+    elif "UNRESOLVED" in verdicts:
+        status = UNRESOLVED
+    else:
+        status = PASS
+    print("attempts:", len(attempts))
     print("VERDICT:", ("PASS", "FAIL", "UNRESOLVED")[status])
     return status
 
 
 def self_test():
-    side = {
-        "foreign_cpus": 0.0,
-        "median_ns_per_call": dict.fromkeys(ITERATIONS, 100.0),
-        "call_mad_ratio": dict.fromkeys(ITERATIONS, 0.05),
-        "median_build_ns": {"cold_build_ns": 100, "warm_build_ns": 100},
-        "build_mad_ratio": {"cold_build_ns": 0.1, "warm_build_ns": 0.1},
-        "executable_bytes": dict.fromkeys(ITERATIONS, 10_000),
-    }
+    base = 100_000_000
 
-    def made(*path, value=None):
-        result = {"c": copy.deepcopy(side), "ts": copy.deepcopy(side)}
-        if path:
+    def series(count, value=base, noise=0):
+        """Samples with this median and this median absolute deviation."""
+        low = [value - noise] * (count // 2)
+        return [*low, value, *[value + noise] * (count // 2)]
+
+    def side(name):
+        return {
+            "revision": "r", "cpu_model": "m", "logical_cpu": 0,
+            "kernel": "k", "foreign_cpus": 0.5,
+            "runner_sha256": RUNNER_SHA256,
+            "protocol_sha256": sha256((HERE / "PROTOCOL.md").read_bytes()),
+            "input_sha256": {
+                role: sha256((HERE / f"{role}.js").read_bytes())
+                for role in ITERATIONS},
+            "iterations": dict(ITERATIONS),
+            "archive_sha256": [name] * BUILD_PAIRS,
+            "build_ns": {
+                key: series(BUILD_PAIRS, noise=base // 10)
+                for key in ("cold_build_ns", "warm_build_ns")},
+            "call_ns": {
+                role: series(CALL_SAMPLES, noise=base // 20)
+                for role in ITERATIONS},
+            "executable_bytes": dict.fromkeys(ITERATIONS, 10_000),
+        }
+
+    def made(*changes):
+        result = {"c": side("c"), "ts": side("ts")}
+        for *path, last, value in changes:
             target = result["ts"]
-            for key in path[:-1]:
+            for key in path:
                 target = target[key]
-            target[path[-1]] = value
+            target[last] = value
         return result
 
+    def call(role, value=base, noise=0):
+        return "call_ns", role, series(CALL_SAMPLES, value, noise)
+
+    def build(key, value=base, noise=0):
+        return "build_ns", key, series(BUILD_PAIRS, value, noise)
+
     good = made()
-    noisy = made("call_mad_ratio", "mixed", value=0.051)
+    noise = call("mixed", noise=5_100_000)
+    noisy = made(noise)
     slow = [
-        made("median_ns_per_call", role, value=110.1) for role in ITERATIONS
-    ] + [
-        made("median_build_ns", "cold_build_ns", value=115.1),
-        made("median_build_ns", "warm_build_ns", value=110.1),
-        made("executable_bytes", "error", value=10_101),
+        *(made(call(role, 110_100_000)) for role in ITERATIONS),
+        made(build("cold_build_ns", 115_100_000)),
+        made(build("warm_build_ns", 110_100_000)),
+        made(("executable_bytes", "error", 10_101)),
     ]
-    edge = made("median_ns_per_call", "primitive", value=110.0)
-    both = copy.deepcopy(noisy)
-    both["ts"]["median_ns_per_call"]["error"] = 111.0
+    edge = made(call("primitive", 110_000_000),
+                build("cold_build_ns", 115_000_000),
+                ("executable_bytes", "error", 10_100))
+    busy = made(("foreign_cpus", 0.51))
+    # The repetition is quiet, but the first run had already failed a limit.
+    failed = made(noise, call("primitive", 112_000_000))
     cases = [
         ([good], PASS), ([edge], PASS), ([noisy, good], PASS),
-        ([noisy, noisy], UNRESOLVED), ([noisy, slow[0]], FAIL),
-        ([made("foreign_cpus", value=0.51)] * 2, UNRESOLVED),
-        ([made("build_mad_ratio", "cold_build_ns", value=0.11)] * 2,
-         UNRESOLVED),
-        ([both, both], FAIL), *(([one], FAIL) for one in slow),
+        ([busy, good], PASS), ([noisy], UNRESOLVED), ([busy], UNRESOLVED),
+        ([noisy, noisy], UNRESOLVED), ([busy, busy], UNRESOLVED),
+        ([noisy, busy], UNRESOLVED),
+        ([made(build("cold_build_ns", noise=11_000_000))] * 2, UNRESOLVED),
+        ([noisy, slow[0]], FAIL), ([failed, good], FAIL),
+        ([failed, failed], FAIL), *(([one], FAIL) for one in slow),
+        # Results that this protocol cannot have produced.
+        ([], ERROR), ([good, good], ERROR), ([noisy] * 3, ERROR),
+        ([made(("archive_sha256", ["c"] * BUILD_PAIRS))], ERROR),
+        ([made(("archive_sha256", ["ts", "ts", "x"]))], ERROR),
+        ([made(("revision", "other"))], ERROR),
+        ([made(("runner_sha256", "other"))], ERROR),
+        ([made(("protocol_sha256", "other"))], ERROR),
+        ([made(("input_sha256", "error", "other"))], ERROR),
+        ([made(("iterations", "mixed", 1))], ERROR),
+        ([made(("call_ns", "error", [base]))], ERROR),
+        ([made(("call_ns", {}))], ERROR),
     ]
-    for attempts, expected in cases:
+    for number, (attempts, expected) in enumerate(cases):
         with contextlib.redirect_stdout(io.StringIO()):
-            actual = judge(attempts)
-        if actual != expected:
-            raise RuntimeError(f"expected {expected}, but got {actual}")
+            try:
+                actual = judge(copy.deepcopy(attempts))
+            except RuntimeError:
+                actual = ERROR
+        expect(actual == expected,
+               f"case {number}: expected {expected}, but got {actual}")
     print("self-test passed:", len(cases), "cases")
     return PASS
 
@@ -273,10 +381,7 @@ def main(args):
             attempts.append(attempt(stage, False))
             # Keep a noisy attempt as well.
             output.write_text(json.dumps({
-                "protocol_sha256": hashlib.sha256(
-                    (HERE / "PROTOCOL.md").read_bytes()).hexdigest(),
-                "script_sha256": hashlib.sha256(
-                    Path(__file__).read_bytes()).hexdigest(),
+                "script_sha256": sha256(Path(__file__).read_bytes()),
                 "attempts": attempts,
             }, indent=2) + "\n")
             if eligible(attempts[-1]):

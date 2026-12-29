@@ -181,19 +181,21 @@ const target = compiler.targetForExecutionHost(original.executionHost!)!;
 const cache = original.cache!;
 const published: string[] = [];
 let consumed = false;
+// Another directory makes the next build cold.
+let cacheName = "cache";
 // One host for both runtimes. It also serves the control's source.
 const isolated: typeof original = {
   ...control.host,
   run(request) {
     // Only a link names the published archive among its inputs.
-    consumed ||= request.args.some((arg) => arg === published[0]);
+    consumed ||= request.args.some((arg) => arg === published.at(-1));
     return original.run(request);
   },
   cache: {
     acquireFileLock: cache.acquireFileLock,
     hasFile: cache.hasFile,
     async getDirectory(name: string) {
-      const path = join(copy, "cache", name);
+      const path = join(copy, cacheName, name);
       await mkdir(path, { recursive: true });
       return path;
     },
@@ -223,7 +225,7 @@ const emitted = await runNativeCli(
 );
 const link = (
   reuse: "enabled" | "disabled",
-  preparation: typeof prepared | undefined = prepared,
+  preparation: typeof prepared | undefined,
 ) =>
   runNativeUnits(
     {
@@ -234,21 +236,21 @@ const link = (
     isolated,
     nativeToolchain,
     reuse,
-    reuse === "enabled" ? preparation : undefined,
+    preparation,
     nativeBuildConfiguration,
     undefined,
     provider,
   );
-const cold = await link("enabled");
+const cold = await link("enabled", prepared);
 assert.equal(cold.exitStatus, 0, cold.stderr);
 assert.equal(published.length, 1);
 assert.ok(published[0]!.includes(prepared.archiveKey));
 consumed = false;
-assert.deepEqual(await link("enabled"), cold);
+assert.deepEqual(await link("enabled", prepared), cold);
 assert.equal(published.length, 1);
 assert.ok(consumed, "A warm link has to use the published archive.");
 consumed = false;
-assert.deepEqual(await link("disabled"), cold);
+assert.deepEqual(await link("disabled", undefined), cold);
 assert.equal(published.length, 1);
 assert.ok(!consumed);
 // An unprepared build of the packaged runtime takes the same archive.
@@ -256,28 +258,46 @@ consumed = false;
 assert.deepEqual(await link("enabled", undefined), cold);
 assert.equal(published.length, 1);
 assert.ok(consumed);
+// It also publishes and then consumes one of its own, under the same key.
+cacheName = "unprepared";
+assert.deepEqual(await link("enabled", undefined), cold);
+assert.equal(published.length, 2);
+assert.ok(published[1]!.includes(prepared.archiveKey));
+consumed = false;
+assert.deepEqual(await link("enabled", undefined), cold);
+assert.equal(published.length, 2);
+assert.ok(consumed);
 // A preparation of the other implementation never links.
-await assert.rejects(
-  link("enabled", other),
-  PreparedNativeRuntimeMismatchError,
-);
+if (shipped) {
+  await assert.rejects(
+    link("enabled", other),
+    PreparedNativeRuntimeMismatchError,
+  );
+}
 for (const name of ["runtime_math.c", generatedHeader]) {
   if (name === generatedHeader && !shipped) continue;
-  // An edit changes the next key. The old preparation keeps its snapshot.
+  // An edit changes the next key. The old preparation keeps its snapshot, and
+  // it has to compile it, because the cache is empty.
   const path = join(copy, "native", name);
+  const count = published.length;
   // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
   const text = await readFile(path, "utf8");
   // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
   await writeFile(path, text + "\n#error stale\n");
   // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
   assert.notEqual((await prepare()).archiveKey, prepared.archiveKey);
+  cacheName = `edited-${name}`;
   // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
-  assert.deepEqual(await link("enabled"), cold);
+  assert.deepEqual(await link("enabled", prepared), cold);
+  assert.equal(published.length, count + 1);
+  assert.ok(published.at(-1)!.includes(prepared.archiveKey));
+  // The edit is a compile error for a build without that preparation.
+  // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
+  assert.notEqual((await link("enabled", undefined)).exitStatus, 0);
   // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
   await writeFile(path, text);
 }
 assert.equal((await prepare()).archiveKey, prepared.archiveKey);
-assert.equal(published.length, 1);
 console.log("build", nativeBuildConfiguration, "passed");
 
 if (!hostCcLane && nativeBuildConfiguration === "optimized") {

@@ -71,8 +71,8 @@ async function execute(source: string, control?: Control): Promise<string> {
 }
 
 /**
- * Run one program on the host, on the default runtime under both
- * specialization policies, and on the C helpers.
+ * Run one program on the host, and under both specialization policies on the
+ * default runtime and on the C helpers.
  */
 export async function compareMathScalar(
   pairs: readonly (readonly [number, number])[],
@@ -88,14 +88,15 @@ export async function compareMathScalar(
     const expected = `${lines.join("\n")}\n`;
     const file = join(directory, "math.js");
     await writeFile(file, script);
-    const source = await emit(file);
-    assert.equal(await execute(source), expected);
-    assert.equal(
-      await execute(await emit(file, "--no-specialization")),
-      expected,
-    );
     const control = await selectMathControl(createHost());
-    assert.equal(await execute(source, control), expected);
+    for (const options of [[], ["--no-specialization"]]) {
+      // eslint-disable-next-line no-await-in-loop -- Bound native work.
+      const source = await emit(file, ...options);
+      // eslint-disable-next-line no-await-in-loop -- Bound native work.
+      assert.equal(await execute(source), expected);
+      // eslint-disable-next-line no-await-in-loop -- Bound native work.
+      assert.equal(await execute(source, control), expected);
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
