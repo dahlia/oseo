@@ -864,6 +864,43 @@ async function discoverModules(
     } while (outdated && findings.length === 0);
   };
 
+  /**
+   * Files below a package's root carry its instance, whichever was found
+   * first. Assign it to the modules that no lookup attributed to a root, and
+   * compare it with any part of a package that a lookup did report.
+   */
+  const assignContainingPackages = (): void => {
+    for (const canonicalId of loadedSources.keys()) {
+      if (recorder.facts(canonicalId)?.package?.rootUrl != null) continue;
+      const rootUrl = recorder.packageRoot(canonicalId);
+      if (rootUrl == null) continue;
+      const conflict = recorder.observe(canonicalId, { package: { rootUrl } });
+      if (conflict == null) continue;
+      const origin = origins.get(canonicalId);
+      const site = originSites.get(canonicalId);
+      report(
+        contradictionDiagnostic(
+          origin?.referrer.id ?? canonicalId,
+          origin?.specifier ?? moduleStart,
+          conflict,
+        ),
+        compilerFindings.contradictoryObservation,
+        {
+          canonicalId,
+          notes:
+            origin == null
+              ? undefined
+              : importerChainNotes(origins, origin.referrer, origin.edgeKind),
+          observation: site?.observation,
+          origin,
+          ...includePropertiesWhen(() =>
+            site == null ? undefined : { request: site.traceIndex },
+          ),
+        },
+      );
+    }
+  };
+
   const visit = async (
     canonicalId: string,
     request?: PendingRequest,
@@ -1265,6 +1302,7 @@ async function discoverModules(
   }
   // A failed build is refused already, and its lookups may be incomplete.
   if (findings.length === 0) await repeatOutdatedLookups();
+  assignContainingPackages();
 
   const requests: ModuleRequestRecord[] = [];
   const siteIndices = new Map<ResolvedSite, number>();

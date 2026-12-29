@@ -82,7 +82,6 @@ import {
   canonicalizeFileModuleUrl,
   createDenoHost,
   createExecutablePublisher,
-  fileModuleUrl,
   resolveFileModule,
 } from "@oseo/host";
 import {
@@ -110,6 +109,7 @@ import { renderModuleDiagnostic } from "./diagnostics.ts";
 import {
   entryLoader,
   entryObservation,
+  filelessUrl,
   openModuleFiles,
   sourceReadLocation,
   suppliedEntry,
@@ -566,16 +566,17 @@ function privateVirtualPaths(runtime: RuntimeInput): ReadonlySet<string> {
  * the URL that the request spells, and its loader still judges the importer.
  */
 function resolveVirtualModules(
+  host: CompilerHost,
   resolver: ModuleResolver,
   runtime: RuntimeInput,
   entry: EntryIdentity,
   ffi?: UserFfi,
 ): ModuleResolver {
   const privatePaths = privateVirtualPaths(runtime);
-  const virtualId = (
+  const virtualId = async (
     importerId: string,
     specifier: SyntaxModuleSpecifier,
-  ): string | undefined => {
+  ): Promise<string | undefined> => {
     const binding = ffi?.bindingId(importerId, specifier);
     if (binding != null) return binding;
     if (!entry.fileless && privatePaths.size === 0) return undefined;
@@ -584,11 +585,11 @@ function resolveVirtualModules(
     if (entry.fileless && canonicalId === entry.canonicalId) return canonicalId;
     try {
       const url = new URL(canonicalId);
-      // An entry that stands in for a file is identified by a path, as a file
-      // is, whatever escapes, query, or fragment a request has.
+      // An entry that stands in for a file is identified as a file is, whatever
+      // link, escapes, query, or fragment a request goes through.
       if (
         entry.fileless &&
-        fileModuleUrl(fileURLToPath(url)) === entry.canonicalId
+        (await filelessUrl(host, url.href)) === entry.canonicalId
       ) {
         return entry.canonicalId;
       }
@@ -606,7 +607,7 @@ function resolveVirtualModules(
         : { activeConditions: resolver.activeConditions },
     ),
     async resolve(importerId, specifier) {
-      const canonicalId = virtualId(importerId, specifier);
+      const canonicalId = await virtualId(importerId, specifier);
       if (canonicalId != null) return { canonicalId, diagnostics: [] };
       const result = await resolver.resolve(importerId, specifier);
       // A module that imports the entry gets the goal that the CLI chose.
@@ -896,7 +897,7 @@ async function compileCliModuleGraph(
       ? userFfiFrontend(ffi, defaultComponents.moduleFrontend)
       : defaultComponents.moduleFrontend,
     ffi ? userFfiLoader(ffi, loader) : loader,
-    resolveVirtualModules(files.resolver, runtime, identity, ffi),
+    resolveVirtualModules(host, files.resolver, runtime, identity, ffi),
     entryId,
     { root: identity.root },
   );
@@ -982,7 +983,7 @@ async function discoverCliScriptRequests(
   const result = await buildScriptRequests(
     defaultComponents.moduleFrontend,
     guardPrivateRuntimeEntries(host, files.loader, runtime),
-    resolveVirtualModules(files.resolver, runtime, {
+    resolveVirtualModules(host, files.resolver, runtime, {
       ...identity,
       // A Script is not a module, so no request can reach its supplied text.
       fileless: false,

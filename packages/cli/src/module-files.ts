@@ -164,10 +164,10 @@ function isSameFile(
  * Name a file that does not exist through the real path of its nearest
  * existing directory, as the modules beside it are named.
  */
-async function filelessUrl(
+export async function filelessUrl(
   host: CompilerHost,
   path: string,
-  url: string,
+  url: string = path,
 ): Promise<string> {
   // A URL drops a link before ".." and a control character at the end, so
   // the search starts from the path as it was written.

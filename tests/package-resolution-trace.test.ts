@@ -386,6 +386,14 @@ test("supplied text keeps the path that it was written with", async () => {
       "main.mjs": "export {};\n",
     },
     async (root) => {
+      await symlink("actual", join(root, "alias"), "dir");
+      const aliased = await build(join(root, "alias/absent.mjs"), {
+        source: 'import "../alias/absent.mjs";\nexport {};\n',
+      });
+      assert.equal(aliased.stderr, "");
+      assert.deepEqual(targets(aliased.traces[0]), [
+        ["../alias/absent.mjs", fileId(root, "actual/absent.mjs")],
+      ]);
       await symlink("actual/nested", join(root, "link"), "dir");
       const linked = await build(`${root}/link/../absent.mjs`, {
         source: 'import "./value.js";\n',

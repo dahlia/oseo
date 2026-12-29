@@ -640,22 +640,9 @@ export function createModuleTraceRecorder(
     return innermost;
   };
 
-  /**
-   * A module's package, which a lookup reported or whose directory contains
-   * the module. A lookup can find that directory after the module was visited.
-   */
-  const modulePackage = (
-    canonicalId: string,
-  ): ModulePackageObservation | undefined => {
-    const reported = facts.get(canonicalId)?.package;
-    if (reported != null) return reported;
-    const rootUrl = packageRoot(canonicalId);
-    return rootUrl == null ? undefined : { rootUrl };
-  };
-
   const moduleFacts: ModuleTraceRecorder["facts"] = (canonicalId) => {
     const module = facts.get(canonicalId);
-    const instance = completePackage(modulePackage(canonicalId));
+    const instance = completePackage(module?.package);
     return instance == null ? module : { ...module, package: instance };
   };
 
@@ -802,7 +789,7 @@ export function createModuleTraceRecorder(
         index,
         kind: visit.kind,
         outcome: visit.outcome,
-        ...traceFacts(moduleFacts(visit.canonicalId), visit.canonicalId),
+        ...traceFacts(facts.get(visit.canonicalId)),
         ...known({
           sourceDigest: facts.get(visit.canonicalId)?.sourceDigest,
           sourceHash: visit.sourceHash,

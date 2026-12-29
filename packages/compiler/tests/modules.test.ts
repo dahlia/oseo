@@ -3173,6 +3173,50 @@ test("repeats lookups that a late package assignment outdates", async () => {
   }
 });
 
+test("completes a partial package from the root around a module", async () => {
+  const early = `${libraryRoot}/early.js`;
+  const index = `${libraryRoot}/index.js`;
+  const build = (version: string, order: readonly string[]) =>
+    buildTrace({
+      modules: { [traceEntry]: order.map((value) => ({ value })) },
+      resolutions: {
+        "./library/early.js": {
+          canonicalId: early,
+          diagnostics: [],
+          observation: { package: { version } },
+        },
+        library: {
+          canonicalId: index,
+          diagnostics: [],
+          observation: { package: libraryPackage },
+        },
+      },
+    });
+  for (const order of [
+    ["./library/early.js", "library"],
+    ["library", "./library/early.js"],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const matching = await build(libraryPackage.version, order);
+    assert.deepEqual(matching.diagnostics, []);
+    assert.equal(matching.trace.packages.length, 1);
+    assert.deepEqual(
+      matching.trace.requests.map((request) => request.package),
+      [0, 0],
+    );
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const conflicting = await build("2.0.0", order);
+    assert.equal(conflicting.graph, undefined);
+    assert.deepEqual(
+      conflicting.diagnostics.map(({ message, sourceId }) => [
+        sourceId,
+        message,
+      ]),
+      contradictory("package version").map((message) => [traceEntry, message]),
+    );
+  }
+});
+
 test("rejects a lookup that a late assignment changes", async () => {
   const changed = {
     canonicalId: "file:///app/other.js",
