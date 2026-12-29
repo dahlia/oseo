@@ -334,3 +334,35 @@ test("a late workspace lookup cannot change the Script goal", async () => {
     assert.equal(module.exitStatus, 0, module.stderr);
   });
 });
+
+test("supplied text keeps the installed entry policy", async () => {
+  await withInstall(async (_root, pkg) => {
+    const entry = join(pkg, "entry.js");
+    const source = "console.log(this);";
+    const request = {
+      args: ["build", "--dump-mir", entry],
+      source,
+      version: "test",
+    };
+    const fileless = await runNativeCli(request, host);
+    assert.equal(fileless.exitStatus, 0, fileless.stderr);
+    await writeFile(entry, "not the supplied source!");
+    const refused = await runNativeCli(request, host);
+    assert.equal(refused.exitStatus, 1);
+    assert.match(refused.stderr, /commonjs-entry/u);
+    const exempt = await runNativeCli(request, host, undefined, undefined, {
+      projectRootUrl: pathToFileURL(pkg).href,
+    });
+    assert.equal(exempt.exitStatus, 0, exempt.stderr);
+    assert.equal(exempt.stdout, fileless.stdout);
+    await writeFile(join(pkg, "package.json"), '{"type":"module"}');
+    const traces: ModuleResolutionTrace[] = [];
+    const result = await runNativeCli(request, host, undefined, undefined, {
+      observeModuleResolution(trace) {
+        traces.push(trace);
+      },
+    });
+    assert.equal(result.exitStatus, 0, result.stderr);
+    assert.equal(traces[0]?.visits[0]?.format, "esm");
+  });
+});

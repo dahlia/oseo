@@ -56,7 +56,9 @@ Behavior changes
     `oseo build --conditions bun --conditions development app.mjs` adds two.
     The CLI and the resolver reject `types`. The trace sorts and deduplicates
     the set. Manifest key order still determines selection.
- -  Installed entries use module goal. Static JSON imports still need
+ -  Installed entries use module goal even when an in-process caller
+    supplies text for an existing entry. Text with no file still works.
+    Static JSON imports still need
     `with { type: "json" }`. The format findings distinguish CommonJS entries,
     internal CommonJS dependencies, declaration files and unknown extensions.
     Native addons give a native dependency finding. Only a matched key with
@@ -83,9 +85,17 @@ Oseo enables `oseo` and `import` with unconditional `default`. Host and native
 target add no conditions. No host resolver, builtin table, package manager
 or runtime loader participates in installed lookup. Closed snapshots keep
 their existing URL-only resolver. Literal `import()` discovers its target
-during compilation. A boolean or number in `exports` has no root key.
-Oseo reports `not-exported` for this non-null map. The pinned reference
-reported a missing module for a peer with no index. Both stop the array.
+during compilation.
+
+PKG-3B found two differences in the package map comparison.
+
+ -  For an external `imports` target with a dot or *node\_modules*
+    segment in its subpath, Oseo rejects the request before lookup.
+    Node.js may first encounter an invalid target in the dependency.
+    That failure can let Node.js continue in the enclosing array.
+ -  A top-level boolean or number in `exports` has no root key. Oseo
+    reports `not-exported` for this non-null field. Node.js tries the
+    legacy entry.
 
 The walk skips *node\_modules/node\_modules/* and bounds scope at installed
 roots, including linked workspaces. Oseo validates names and subpaths before

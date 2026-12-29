@@ -82,6 +82,7 @@ import {
   canonicalizeFileModuleUrl,
   createDenoHost,
   createExecutablePublisher,
+  readsLocalFiles,
   resolveFileModule,
 } from "@oseo/host";
 import {
@@ -2860,6 +2861,14 @@ export async function executeCliInvocation(
       return moduleDiagnosticResult(opened.diagnostics);
     }
     entry = opened;
+    // Supplied bytes keep the format of the file they stand in for.
+    // Identify it before a Script without import() can skip discovery.
+    if (request.source != null && readsLocalFiles(host)) {
+      const identity = await files.identifyEntry(parsed.value.sourceId);
+      if ("diagnostics" in identity)
+        return moduleDiagnosticResult(identity.diagnostics);
+      entry = { ...opened, identity };
+    }
   } catch {
     return diagnosticResult(
       hostDiagnostic(sourceId, "The source file could not be read."),
