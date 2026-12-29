@@ -19,6 +19,8 @@
 import {
   type CompilerHost,
   type Diagnostic,
+  type FileFingerprint,
+  type LoadedJsonModule,
   type LoadedModuleSource,
   type ModuleFileObservation,
   type ModuleLoader,
@@ -128,11 +130,34 @@ async function locateEntry(
     host.describeFile(path),
     host.describeFile(fileURLToPath(url)),
   ]);
-  if (written == null) return { opens: false, url };
-  if (written.realPath === normalized?.realPath) return { opens: true, url };
+  if (written == null) {
+    // Deno cannot name a real path that is not valid UTF-8, but opens it.
+    if (await opensRegularFile(path)) {
+      throw new Error("The host cannot identify the entry.");
+    }
+    return { opens: false, url };
+  }
+  if (isSameFile(written, normalized)) return { opens: true, url };
   const opened = fileModuleUrl(written.realPath);
-  if (opened == null) throw new Error("No file URL names the entry.");
+  // A real path that is not valid UTF-8 can read as the path of another file.
+  if (
+    opened == null ||
+    !isSameFile(written, await host.describeFile(written.realPath))
+  ) {
+    throw new Error("No file URL names the entry.");
+  }
   return { opens: true, url: opened };
+}
+
+function isSameFile(
+  left: FileFingerprint,
+  right: FileFingerprint | undefined,
+): boolean {
+  return (
+    left.realPath === right?.realPath &&
+    left.device === right.device &&
+    left.inode === right.inode
+  );
 }
 
 /**
@@ -207,9 +232,21 @@ function indexedFiles(
   host: CompilerHost,
   runtimeAbiVersion: string,
 ): ModuleFiles {
-  const files = createFileModuleResolution(createPackageIndex(), {
-    runtimeAbiVersion,
-  });
+  const index = createPackageIndex();
+  const files = createFileModuleResolution(index, { runtimeAbiVersion });
+  /**
+   * The text of an indexed entry. The loader strips a byte order mark from a
+   * JSON module, but an entry with a JSON name is still JavaScript.
+   */
+  const entryText = async (
+    canonicalId: string,
+    loaded: LoadedModuleSource | LoadedJsonModule,
+  ): Promise<string> => {
+    if (loaded.kind !== "json") return loaded.source;
+    const file = await index.read(canonicalId);
+    if (file.kind !== "file") throw new Error("The entry was not read.");
+    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(file.bytes);
+  };
   return {
     loader: files.loader,
     resolver: files.resolver,
@@ -255,7 +292,8 @@ function indexedFiles(
       }
       const loaded = await files.loader.load(canonicalId);
       if (loaded.source == null) throw new Error("The entry was not read.");
-      if (verified != null && verified !== loaded.source.source) {
+      const source = await entryText(canonicalId, loaded.source);
+      if (verified != null && verified !== source) {
         throw new Error("The entry changed while it was being read.");
       }
       return {
@@ -270,7 +308,7 @@ function indexedFiles(
             writtenPath: path,
           },
         },
-        source: loaded.source.source,
+        source,
         sourceHash: loaded.source.sourceHash,
       };
     },

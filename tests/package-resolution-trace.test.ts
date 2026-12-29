@@ -18,6 +18,7 @@
 
 /* eslint-disable no-await-in-loop -- Builds and mutations must be ordered. */
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdir,
@@ -32,6 +33,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { chdir, cwd, platform } from "node:process";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import {
   printModuleResolutionTrace,
@@ -322,6 +324,73 @@ test("a module entry with a JSON name can import itself", async () => {
       ]);
     },
   );
+});
+
+test(
+  "an entry never stands for another file with a similar name",
+  { skip: platform === "linux" ? false : "requires names that are not UTF-8" },
+  async () => {
+    await tree(
+      { "actual/\uFFFD/main.mjs": "export const replacement = true;\n" },
+      async (root) => {
+        // Deno cannot create a name that is not valid UTF-8.
+        await promisify(execFile)("node", [
+          "-e",
+          `const { mkdirSync, symlinkSync, writeFileSync } = require("node:fs");
+          const root = process.argv[1];
+          const parent = Buffer.concat([
+            Buffer.from(root + "/actual/"),
+            Buffer.from([0xff]),
+          ]);
+          const nested = Buffer.concat([parent, Buffer.from("/nested")]);
+          mkdirSync(nested, { recursive: true });
+          writeFileSync(
+            Buffer.concat([parent, Buffer.from("/main.mjs")]),
+            "export const original = true;",
+          );
+          symlinkSync(nested, root + "/link");`,
+          root,
+        ]);
+        for (const each of hosts) {
+          const { exitStatus, traces } = await build(
+            `${root}/link/../main.mjs`,
+            { host: each },
+          );
+          assert.equal(exitStatus, 1);
+          assert.deepEqual(traces, []);
+        }
+      },
+    );
+  },
+);
+
+test("an entry with a JSON name keeps its byte order mark", async () => {
+  await tree({ "main.json": "\uFEFFexport const x = ;\n" }, async (root) => {
+    for (const each of hosts) {
+      const { exitStatus, stderr } = await build(join(root, "main.json"), {
+        args: ["--module"],
+        host: each,
+      });
+      assert.equal(exitStatus, 1);
+      // The mark takes the first column, as it does in the file.
+      assert.match(stderr, /main\.json:1:19: error\[OSEO0001\]/u);
+    }
+  });
+});
+
+test("a cycle through supplied text ignores a query", async () => {
+  await tree({}, async (root) => {
+    for (const suffix of ["?x", "#x"]) {
+      const { stderr, traces } = await build(
+        `${fileId(root, "absent.mjs")}${suffix}`,
+        { source: `import "./absent.mjs${suffix}";\nexport {};\n` },
+      );
+      assert.equal(stderr, "");
+      assert.deepEqual(targets(traces[0]), [
+        [`./absent.mjs${suffix}`, fileId(root, "absent.mjs")],
+      ]);
+    }
+  });
 });
 
 test("supplied text belongs to the path it was given for", async () => {

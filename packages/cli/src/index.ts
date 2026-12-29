@@ -583,6 +583,11 @@ function resolveVirtualModules(
     if (entry.fileless && canonicalId === entry.canonicalId) return canonicalId;
     try {
       const url = new URL(canonicalId);
+      // An indexed file has no query or fragment in its identity, and neither
+      // has an entry that stands in for one.
+      url.search = "";
+      url.hash = "";
+      if (entry.fileless && url.href === entry.canonicalId) return url.href;
       return url.protocol === "file:" && privatePaths.has(fileUrlPath(url))
         ? canonicalId
         : undefined;
