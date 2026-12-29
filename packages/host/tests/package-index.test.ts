@@ -124,6 +124,8 @@ test("distinguishes misses, directories, symlink loops and hard links", () =>
       canonicalUrl: directory.href,
     });
     assert.equal((await index.read(directory.href)).kind, "io-error");
+    assert.equal((await index.probe(directory.href + "/")).kind, "directory");
+    assert.equal((await index.probe(target.href + "/")).kind, "missing");
 
     const resolution = createFileModuleResolution(index);
     const results = await Promise.all([
@@ -228,8 +230,9 @@ test("a pinned alias cannot become a second canonical path", () =>
     await symlink("target.mjs", first, "file");
     const index = createPackageIndex();
     const resolution = createFileModuleResolution(index);
+    const doubled = first.href.replace("/first.mjs", "//first.mjs");
     assert.equal(
-      (await resolution.resolveEntry(first.href)).canonicalId,
+      (await resolution.resolveEntry(doubled)).canonicalId,
       target.href,
     );
 
@@ -417,4 +420,61 @@ test("checks lexical ancestor conflicts even for a cached real target", () =>
     await rm(directory, { recursive: true });
     await writeFile(directory, "");
     assert.equal((await childFirst.probe(directory.href)).kind, "io-error");
+  }));
+
+test("rejects descendants of a redirected observed directory alias", () =>
+  temporaryTree(async (file) => {
+    const first = file("original");
+    const second = file("original/other");
+    const alias = file("link");
+    const ancestor = file("original/child.mjs");
+    await mkdir(first);
+    await mkdir(second);
+    await writeFile(ancestor, "export const source = 'first';");
+    await writeFile(
+      file("original/other/child.mjs"),
+      "export const source = 'second';",
+    );
+    await symlink("original", alias, "dir");
+
+    const index = createPackageIndex();
+    const pinned = await index.probe(alias.href + "/");
+    assert.deepEqual(pinned, { kind: "directory", canonicalUrl: first.href });
+    assert.equal((await index.probe(ancestor.href)).kind, "file");
+    await rm(alias);
+    await symlink("original/other", alias, "dir");
+
+    const child = file("link/child.mjs");
+    const result = await createFileModuleResolution(index).resolveEntry(
+      child.href,
+    );
+    assert.equal(result.canonicalId, undefined);
+    assert.match(result.diagnostics[0]?.notes?.[0] ?? "", /was redirected/u);
+    assert.equal(
+      (await index.probe(file("link/missing.mjs").href)).kind,
+      "io-error",
+    );
+    assert.deepEqual(await index.probe(alias.href), pinned);
+  }));
+
+test("an ancestor becoming a file prevents manifest fallback", () =>
+  temporaryTree(async (file) => {
+    const directory = file("sub");
+    const entry = file("sub/entry.mjs");
+    const manifest = file("sub/package.json");
+    await mkdir(directory);
+    await writeFile(entry, "export {};");
+    await writeFile(file("package.json"), '{"name":"parent"}');
+
+    const index = createPackageIndex();
+    assert.equal((await index.read(entry.href)).kind, "file");
+    await rm(directory, { recursive: true });
+    await writeFile(directory, "");
+    const result = await createFileModuleResolution(index).resolveEntry(
+      entry.href,
+    );
+    assert.equal(result.canonicalId, undefined);
+    assert.deepEqual(result.observation?.manifests, [
+      { observedUrl: manifest.href, outcome: "unreadable" },
+    ]);
   }));

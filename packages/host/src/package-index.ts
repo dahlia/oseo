@@ -18,7 +18,7 @@
 
 import { type BigIntStats, constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** An expected failure observing a path in the package index. */
@@ -217,26 +217,93 @@ export function createPackageIndexWithPathAccess(
     return ancestors;
   }
 
-  function recordPath(path: string, observed: ObservedPath): PathObservation {
+  function expectedDirectory(path: string): string | undefined {
+    const known = paths.get(path);
+    if (known?.kind === "directory") return known.path;
+    return realDirectories.has(path) ? path : undefined;
+  }
+
+  async function verifyDirectoryAliases(
+    canonicalPath: string,
+    ancestors: readonly string[],
+  ): Promise<PackageIndexFailure | undefined> {
+    for (const ancestor of ancestors) {
+      const expected = expectedDirectory(ancestor);
+      if (expected == null) continue;
+      const prefix = expected.endsWith(sep) ? expected : expected + sep;
+      if (
+        expected === ancestor &&
+        (canonicalPath === expected || canonicalPath.startsWith(prefix))
+      ) {
+        continue;
+      }
+      // A child can have its own symlink. Check its parent before concluding
+      // that the directory itself moved.
+      try {
+        // eslint-disable-next-line no-await-in-loop -- Verify in path order.
+        if ((await access.realpath(ancestor)) === expected) continue;
+      } catch {
+        return ioError("An observed ancestor directory could not be verified.");
+      }
+      return ioError("An observed ancestor directory was redirected.");
+    }
+    return undefined;
+  }
+
+  async function missingPath(path: string): Promise<PackageIndexFailure> {
+    if (requiresDirectory(path)) {
+      return ioError("An observed ancestor directory disappeared.");
+    }
+    let child = path;
+    let parent = dirname(child);
+    while (parent !== child) {
+      const known = paths.get(parent);
+      if (known?.kind === "file" || known?.kind === "missing") break;
+      if (known?.kind === "directory" || requiresDirectory(parent)) {
+        const expected = expectedDirectory(parent);
+        try {
+          // eslint-disable-next-line no-await-in-loop -- Check the closest.
+          const actual = await access.realpath(parent);
+          if (expected != null && expected !== actual) {
+            return ioError("An observed ancestor directory was redirected.");
+          }
+          // eslint-disable-next-line no-await-in-loop -- Check the closest.
+          if ((await access.stat(actual)).isDirectory()) break;
+        } catch {
+          return ioError(
+            "An observed ancestor directory could not be verified.",
+          );
+        }
+        return ioError("An observed ancestor path is no longer a directory.");
+      }
+      child = parent;
+      parent = dirname(child);
+    }
+    return { kind: "missing" };
+  }
+
+  async function recordPath(
+    path: string,
+    observed: ObservedPath,
+  ): Promise<PathObservation> {
     const canonicalPath = observed.path;
-    const lexicalPath = resolve(path);
-    if (realDirectories.has(lexicalPath) && lexicalPath !== canonicalPath) {
+    if (realDirectories.has(path) && path !== canonicalPath) {
       return ioError("A directory in an observed real path was redirected.");
     }
     if (
       observed.kind === "file" &&
-      (requiresDirectory(lexicalPath) || requiresDirectory(canonicalPath))
+      (requiresDirectory(path) || requiresDirectory(canonicalPath))
     ) {
       return ioError("The file path was already observed as a directory.");
     }
     const real = ancestorDirectories(canonicalPath, "real");
     const lexical =
-      lexicalPath === canonicalPath
-        ? real
-        : ancestorDirectories(lexicalPath, "lexical");
+      path === canonicalPath ? real : ancestorDirectories(path, "lexical");
     if (real == null || lexical == null) {
       return ioError("An ancestor directory changed during the build.");
     }
+    const redirected = await verifyDirectoryAliases(canonicalPath, lexical);
+    if (redirected != null) return redirected;
     for (const ancestor of real) realDirectories.add(ancestor);
     for (const ancestor of lexical) lexicalDirectories.add(ancestor);
     paths.set(canonicalPath, observed);
@@ -259,7 +326,7 @@ export function createPackageIndexWithPathAccess(
             "The canonical path was observed at another real path.",
           );
         }
-        return "path" in prior ? recordPath(path, prior) : prior;
+        return "path" in prior ? await recordPath(path, prior) : prior;
       }
       const status = await access.stat(canonicalPath);
       const kind = status.isFile()
@@ -280,7 +347,7 @@ export function createPackageIndexWithPathAccess(
         paths.set(canonicalPath, failure);
         return failure;
       }
-      return recordPath(path, {
+      return await recordPath(path, {
         kind,
         canonicalUrl,
         path: canonicalPath,
@@ -289,9 +356,7 @@ export function createPackageIndexWithPathAccess(
     } catch (cause) {
       const failure = pathFailure(cause instanceof Error ? cause : new Error());
       if (canonicalPath == null) {
-        return failure.kind === "missing" && requiresDirectory(resolve(path))
-          ? ioError("An observed ancestor directory disappeared.")
-          : failure;
+        return failure.kind === "missing" ? await missingPath(path) : failure;
       }
 
       const result =
@@ -303,17 +368,7 @@ export function createPackageIndexWithPathAccess(
     }
   }
 
-  function observe(url: string): Promise<PathObservation> {
-    const parsed = localFileUrl(url);
-    if (parsed == null) {
-      return Promise.resolve(ioError("Invalid local file URL."));
-    }
-    let path: string;
-    try {
-      path = fileURLToPath(parsed);
-    } catch {
-      return Promise.resolve(ioError("Invalid local file URL for this host."));
-    }
+  function observePath(path: string): Promise<PathObservation> {
     const observed = paths.get(path);
     if (observed != null) return Promise.resolve(observed);
     const pending = pendingPaths.get(path);
@@ -328,6 +383,22 @@ export function createPackageIndexWithPathAccess(
     pendingPaths.set(path, next);
     probeQueue = next.then(() => undefined);
     return next;
+  }
+
+  async function observe(url: string): Promise<PathObservation> {
+    const parsed = localFileUrl(url);
+    if (parsed == null) return ioError("Invalid local file URL.");
+    let path: string;
+    try {
+      path = fileURLToPath(parsed);
+    } catch {
+      return ioError("Invalid local file URL for this host.");
+    }
+    const result = await observePath(resolve(path));
+    // Trailing separators share the path observation but require a directory.
+    return path.endsWith(sep) && result.kind === "file"
+      ? { kind: "missing" }
+      : result;
   }
 
   return {
