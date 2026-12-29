@@ -97,24 +97,29 @@ Replay
 ------
 
 The revision that holds this record still generates the measured C and has the
-tightened harness, so replay from it. These are the SHA-256 digests of the
-generated *scalar.h* and the routed *runtime\_math.c*:
+tightened harness, so replay from it. The first digest is SHA-256 over the
+generated *scalar.h* without its first line, a stamp that covers absolute paths.
+The second is over the routed *runtime\_math.c*:
 
 ~~~~ text
-f524e21d6b44ffa812106d272bd442f7d6e450c8e8f81cde318b26df0f316435
+8bb717b837faa1b8e94efeffbf13bf1f28ba16cd07de39a99c7e82ba1be1ffc2
 a0d82e02517b023f5c7db570c11beafa3e93221c9d9980aa3e7ff72ef7b0ee8f
 ~~~~
 
 ~~~~ sh
-mise run build
-systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 \
-  mise exec -- bash docs/evidence/scalar-math/replay.sh "$TMPDIR/result"
-source docs/evidence/scalar-math/env.sh
-for build in optimized checked gcc; do
-  configure "$build"
+(
+  set -e
+  mise run build
   systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 \
-    mise exec -- node docs/evidence/scalar-math/gate.ts "$TMPDIR/gate/$build"
-done
+    mise exec -- bash docs/evidence/scalar-math/replay.sh "$TMPDIR/result"
+  source docs/evidence/scalar-math/env.sh
+  for build in optimized checked gcc; do
+    configure "$build"
+    systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 \
+      mise exec -- node docs/evidence/scalar-math/gate.ts \
+      "$TMPDIR/gate/$build"
+  done
+)
 ~~~~
 
 [*replay.sh*](./replay.sh) applies the resource limits.

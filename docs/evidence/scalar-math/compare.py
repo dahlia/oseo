@@ -31,6 +31,10 @@ def load(selection, gc):
                 points = rows.setdefault(int(dispatch), [])
                 nest = 0 if point == "peak" else int(extra)
                 points.append((point, int(figure), nest))
+        assert set(rows) == set(range(1, 136)), name
+        points = [p for row in rows.values() for p, _, _ in row]
+        assert sum(p.startswith("generated_c_") for p in points) == 54, name
+        assert points.count("peak") == 135, name
         runs.append(rows)
     merged = {}
     for dispatch, points in runs[0].items():
@@ -80,6 +84,7 @@ for gc in ("ordinary", "forced"):
             name = f"{selection}-math-{gc}-{run}.out"
             with open(os.path.join(directory, name)) as file:
                 texts.append(file.read())
+            assert len(texts[-1].splitlines()) == 108, name
         if texts[0] != texts[1]:
             failures += 1
             print("FAIL", gc, run, "slot-ceiling or depth-ceiling")
