@@ -122,6 +122,15 @@ import {
   snapshotSdk,
   type PreparedProviderSdk,
 } from "./native-inputs.ts";
+import {
+  checkLinkedSymbols,
+  checkRuntimeArchive,
+  collectFfiBindings,
+  NativeSymbolError,
+  type NativeFfiBinding,
+  type NativeSymbolProvider,
+  type RuntimeReferences,
+} from "./native-symbols.ts";
 import { cRuntimeProvider, createNodeHost } from "./cli-assets.ts";
 import { unicodeMatcherData } from "./regexp-unicode.ts";
 import {
@@ -146,6 +155,8 @@ import type {
 } from "./private-runtime.ts";
 
 export type { GeneratedRuntimeProvenance } from "./private-runtime.ts";
+export { NativeSymbolError };
+export type { NativeFfiBinding, NativeSymbolProvider };
 
 export {
   caseEquivalenceClasses,
@@ -224,6 +235,12 @@ export interface CliResult {
    */
   readonly executed?: true;
   readonly exitStatus: number;
+  /**
+   * Which library, bundled source, or SDK archive supplied each linked
+   * native symbol. Present only after a build whose runtime registers FFI
+   * adapters or a provider SDK.
+   */
+  readonly nativeSymbols?: readonly NativeSymbolProvider[];
   readonly stderr: string;
   readonly stdout: string;
 }
@@ -1149,6 +1166,12 @@ export interface PreparedRuntimeAsset {
 export interface PreparedNativeRuntime {
   /** The approved provider SDK and its verified staging operations. */
   readonly providerSdk?: PreparedProviderSdk;
+  /**
+   * C symbols that the generated adapters call, with the provider recorded
+   * for each. Every build compares them with its runtime archive and its
+   * executable. Absent means the runtime registered no adapter.
+   */
+  readonly ffiBindings?: readonly NativeFfiBinding[];
   readonly buildConfiguration: NativeBuildConfiguration;
   readonly archiveKey: string;
   readonly assetDigest: string;
@@ -1626,6 +1649,12 @@ export async function prepareNativeRuntime(
     preparedTarget.name,
     bundled,
   );
+  const ffiBindings = await collectFfiBindings(
+    host,
+    runtime,
+    preparedTarget.name,
+    generatedAssets,
+  );
   const assets: readonly PreparedRuntimeAsset[] = [
     ...registeredAssets,
     ...generatedAssets.map(preparedGeneratedAsset),
@@ -1774,6 +1803,9 @@ export async function prepareNativeRuntime(
   });
   const prepared: PreparedNativeRuntime = {
     ...includePropertiesWhen(() => providerSdk && { providerSdk }),
+    ...includePropertiesWhen(() =>
+      ffiBindings.length === 0 ? undefined : { ffiBindings },
+    ),
     buildConfiguration,
     archiveKey,
     assetDigest: await sha256Hex(
@@ -2082,6 +2114,7 @@ async function executeNativeWorkflow(
   // one; otherwise they are generated here, from one read of each input,
   // before any key is derived or any runtime source is staged.
   let generatedAssets: readonly StagedRuntimeAsset[] = [];
+  let ffiBindings = prepared?.ffiBindings ?? [];
   let bundled:
     | Awaited<ReturnType<typeof captureBundledRuntimeInputs>>
     | undefined;
@@ -2099,15 +2132,20 @@ async function executeNativeWorkflow(
   ) {
     try {
       bundled = await captureBundledRuntimeInputs(host, runtime);
-      generatedAssets = (
-        await generateRuntimeAssets(
-          host,
-          defaultComponents.frontend,
-          runtime,
-          target.name,
-          bundled,
-        )
-      ).map((asset) => ({
+      const generated = await generateRuntimeAssets(
+        host,
+        defaultComponents.frontend,
+        runtime,
+        target.name,
+        bundled,
+      );
+      ffiBindings = await collectFfiBindings(
+        host,
+        runtime,
+        target.name,
+        generated,
+      );
+      generatedAssets = generated.map((asset) => ({
         asset: { kind: asset.kind, name: asset.name },
         contents: asset.contents,
       }));
@@ -2246,6 +2284,7 @@ async function executeNativeWorkflow(
     );
   }
   let executablePath: string | undefined;
+  let nativeSymbols: readonly NativeSymbolProvider[] | undefined;
   try {
     const buildInput = {
       buildConfiguration,
@@ -2301,7 +2340,11 @@ async function executeNativeWorkflow(
       await requirePinnedToolchain(prepared, host);
       await requirePreparedGeneratedInputs(prepared, host);
     }
-    for (const processRequest of plan.requests) {
+    const sdkSymbols = providerSdk?.symbols ?? new Map();
+    const checksSymbols = providerSdk != null || ffiBindings.length > 0;
+    const linkedArchivePath = cachedArchivePath ?? plan.runtimeArchivePath;
+    let runtimeReferences: RuntimeReferences | undefined;
+    for (const [step, processRequest] of plan.requests.entries()) {
       // A generated input edited while an earlier step ran must not reach
       // a later compile, the archive, or the link under the old snapshot.
       if (prepared != null) {
@@ -2310,6 +2353,18 @@ async function executeNativeWorkflow(
       }
       // eslint-disable-next-line no-await-in-loop -- Check both SDK copies.
       if (providerSdk) await verifySdk(providerSdk, directory);
+      // The last request links the archive that the others produced.
+      if (checksSymbols && step === plan.requests.length - 1) {
+        if (linkedArchivePath == null)
+          throw new Error("The native build plan names no runtime archive.");
+        // eslint-disable-next-line no-await-in-loop -- Precedes the link.
+        runtimeReferences = await checkRuntimeArchive(
+          target,
+          linkedArchivePath,
+          sdkSymbols,
+          ffiBindings,
+        );
+      }
       // eslint-disable-next-line no-await-in-loop -- Native steps are ordered.
       const attempt = await observeProcess(host, processRequest);
       if ("failure" in attempt) {
@@ -2339,6 +2394,15 @@ async function executeNativeWorkflow(
       await requirePreparedGeneratedInputs(prepared, host);
     }
     if (providerSdk) await verifySdk(providerSdk, directory);
+    if (runtimeReferences != null) {
+      nativeSymbols = await checkLinkedSymbols(
+        target,
+        plan.executablePath,
+        sdkSymbols,
+        ffiBindings,
+        runtimeReferences,
+      );
+    }
     if (
       publishArchivePath != null &&
       plan.runtimeArchivePath != null &&
@@ -2363,7 +2427,12 @@ async function executeNativeWorkflow(
       executablePath,
       publication.destination,
     );
-    return { exitStatus: 0, stderr: "", stdout: "" };
+    return {
+      exitStatus: 0,
+      stderr: "",
+      stdout: "",
+      ...includePropertiesWhen(() => nativeSymbols && { nativeSymbols }),
+    };
   }
   if (providerSdk) await checkSdkEnvironment(host, execution?.environment);
   const attempt = await observeProcess(host, {
@@ -2381,6 +2450,7 @@ async function executeNativeWorkflow(
     exitStatus: observation.exitStatus,
     stderr: observation.stderr,
     stdout: observation.stdout,
+    ...includePropertiesWhen(() => nativeSymbols && { nativeSymbols }),
     ...includePropertiesWhen(() => {
       if (observation.stdoutBytes == null) return undefined;
       return { stdoutBytes: observation.stdoutBytes };
@@ -2868,7 +2938,12 @@ export async function runNativeUnits(
   } catch (error) {
     if (error instanceof PreparedNativeRuntimeMismatchError) mismatch = error;
     result = diagnosticResult(
-      hostDiagnostic(sourceId, "The native host workflow failed."),
+      hostDiagnostic(
+        sourceId,
+        error instanceof NativeSymbolError
+          ? error.message
+          : "The native host workflow failed.",
+      ),
     );
   }
   try {

@@ -128,6 +128,11 @@ The private runtime units own these parts:
     *packages/backend-c/src/ffi/record.ts* emits the layout that binds a record
     to its one trusted entry, and *runtime\_private\_record.h* declares the
     view that the entry releases on exit.
+ -  *packages/cli/src/native-symbols.ts* checks the names that a provider
+    archive defines against the runtime archive, generated names, and the
+    target's system libraries. It then reports which providers the linker chose
+    for linked symbols. It reserves the `oseo_` prefix and `main` in provider
+    archives, and it adds no runtime assets or identifiers.
 
 
 Component ownership after extraction
