@@ -35,7 +35,7 @@
          oseo_private_lease_release(context->ffi_lease);
 --- a/packages/runtime-c/native/runtime_event_loop.c
 +++ b/packages/runtime-c/native/runtime_event_loop.c
-@@ -537,6 +537,55 @@
+@@ -537,6 +537,61 @@
          : result;
  }
  
@@ -85,13 +85,19 @@
 +    if (result.status == OSEO_STATUS_NORMAL) {
 +        result = oseo_rejection_checkpoint(context);
 +    }
++    /*
++     * The end of the task is on the owning agent, outside collection and
++     * outside any provider call, so the resources of handles a collection
++     * found unreachable are released here and not only at teardown.
++     */
++    oseo_internal_ffi_handles_drain(context);
 +    return result;
 +}
 +
  static OseoResult entry_promise_completion(
      OseoContext *context,
      OseoValue entry_promise
-@@ -629,9 +678,14 @@
+@@ -629,9 +684,14 @@
      while (result.status == OSEO_STATUS_NORMAL && !finished) {
          result = run_agent_turn(context, frame.slots[0], &finished);
      }

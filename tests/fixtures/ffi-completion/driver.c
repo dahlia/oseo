@@ -1077,6 +1077,43 @@ static void check_unhandled_attachment(void) {
     }
 }
 
+static size_t released_resources;
+
+static void release_probe(void *address) {
+    (void)address;
+    released_resources += 1u;
+}
+
+static const OseoNativeResourceType probe_resource = {release_probe};
+
+/*
+ * The end of a delivery task releases the resource of a handle that a
+ * collection found unreachable (unit F4-07), before teardown would.
+ */
+static void check_handle_drain(void) {
+    static int resource;
+    World world;
+    world_open(&world, true, collecting);
+    OseoContext *context = &world.context;
+    DeterministicCompletionPlan plan = plan_of(
+        DETERMINISTIC_COMPLETION_ON_WAIT, OSEO_COMPLETION_OK);
+    start(&world, &plan);
+    react(context, true);
+    react(context, false);
+    /* Nothing roots the handle, so the collection queues its resource. */
+    oseo_internal_ffi_handle_adopt(require_normal(
+        oseo_internal_ffi_handle_prepare(context, &probe_resource)),
+        &resource);
+    released_resources = 0u;
+    oseo_collect(context);
+    assert(released_resources == 0u);
+    run_loop(&world);
+    assert(released_resources == 1u);
+    expect_events(FULFILLED_A, FULFILLED_B);
+    world_close(&world);
+    assert(released_resources == 1u);
+}
+
 /* Every scenario runs without and then with forced collection. */
 static void check_path(const Path *selected) {
     path = selected;
@@ -1099,6 +1136,7 @@ static void check_path(const Path *selected) {
         check_misuse();
         check_reservation_failure();
         check_unhandled_attachment();
+        check_handle_drain();
         for (size_t i = 0; i < 20u; ++i) check_blocking(i % 2u == 0u);
         const size_t cancelled = check_cancellation_race(40u);
         printf("%s: %zu of 40 raced cancellations won%s\n", path->name,
