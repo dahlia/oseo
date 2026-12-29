@@ -409,9 +409,7 @@ Delivery order
 1.  Freeze the platform-neutral operation, completion, cancellation, buffer,
     clock, wakeup, and liveness model with a deterministic test adapter. The
     clock, wakeup, and timer liveness part is frozen by ADR 0025 with the
-    deterministic adapter in *tests/native-io/deterministic-clock.c*; the
-    operation, completion, cancellation, buffer, and referenced-operation
-    liveness parts remain open.
+    deterministic adapter in *tests/native-io/deterministic-clock.c*.
     [ADR 0039](./docs/adr/0039-native-operation-completion.md), accepted on
     2026-12-29, freezes the operation, completion, cancellation, and
     referenced-operation liveness parts. The default runtime contains them

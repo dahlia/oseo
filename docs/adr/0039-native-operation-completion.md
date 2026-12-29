@@ -198,7 +198,9 @@ All runs are on Linux AMD64. macOS has not run any of this.
 
  -  Every scenario passes through the C mapping, through compiled entries
     with C glue, and through a compiled wrapper without glue. Each path runs
-    with and without a collection at every safepoint.
+    with and without a collection at every safepoint. The Linux check that
+    replaces the clock's descriptor runs once, on the first path, and the
+    refusal after a claim runs only through the wrapper.
  -  ThreadSanitizer, through `zig cc -fsanitize=thread`, reports nothing for
     the whole composed program. With the lock removed from the post in a
     scratch copy of the candidate, it reported the race there.
