@@ -248,9 +248,9 @@ Scheduling and coverage
 partition, as it removes `dedicatedMacosNodeFiles` on macOS.
 *tests/node-shard.test.ts* checks against the real tree that each host's shards
 and its dedicated jobs run Node's discovered inventory exactly once, and that
-every modeled shard still ends within 40 minutes. The file has no shard weight,
-so the six macOS shard walls in *tools/macos-job-costs.ts*, which are derived
-from that model, stay as they are.
+every modeled shard still ends within 40 minutes. The file had no shard
+weight when it moved. The macOS lane estimates were refreshed when
+[the seventh shard](../node-shards/README.md#seventh-macos-shard) was added.
 
 The jobs are `RegExp literals exhaustive (ubuntu-latest, node)` and
 `RegExp literals exhaustive (macos-latest, node)`. Both run

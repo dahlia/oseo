@@ -988,7 +988,7 @@ export function readsLocalFiles(host: CompilerHost): boolean {
  */
 export function createFileModuleLoader(
   host: CompilerHost,
-  runtimeAbiVersion = "m5-171",
+  runtimeAbiVersion = "m5-172",
 ): ModuleLoader {
   return {
     async load(canonicalId, referrer) {

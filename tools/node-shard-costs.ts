@@ -39,6 +39,11 @@
  */
 export const nodeShardCosts = {
   "linux-x86_64-gnu": {
+    // Provisional: 47.5 seconds in a local run at a load average of 15 to 20,
+    // scaled by the ratio above, pending CI.
+    "tests/runtime-scalar-entry.test.ts": 122,
+    // It runs for less than 0.1 seconds, far below the fallback.
+    "packages/cli/tests/generate-math-scalar.test.ts": 1,
     // Provisional: loaded Linux case sum scaled by the residual ratio.
     "tests/package-rung-1a.test.ts": 232,
     // Provisional placement pending CI measurements.
@@ -228,6 +233,11 @@ export const nodeShardCosts = {
     "tests/using-declarations-native.test.ts": 74,
   },
   "macos-aarch64": {
+    // Provisional: 47.5 seconds in a local run at a load average of 15 to 20,
+    // scaled by the ratio above, pending CI.
+    "tests/runtime-scalar-entry.test.ts": 94,
+    // It runs for less than 0.1 seconds, far below the fallback.
+    "packages/cli/tests/generate-math-scalar.test.ts": 1,
     // Provisional: twelve of the eighteen builds in the Linux case sum.
     "tests/package-rung-1a.test.ts": 60,
     // Provisional placement pending CI measurements.

@@ -1,6 +1,9 @@
 // Save one executable for the observer. From the repository root:
 //
-//   node docs/evidence/scalar-math/build.ts DIRECTORY c|ts screen|math
+//   node docs/evidence/scalar-math/build.ts DIRECTORY c|ts PROGRAM
+//
+// PROGRAM is screen, math, or mixed. c is the C control, and ts is the default
+// runtime.
 import assert from "node:assert/strict";
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,24 +14,29 @@ import {
   nativeBuildConfiguration,
   nativeToolchain,
 } from "../../../tests/native-toolchain.ts";
+import { selectMathControl } from "../../../tests/scalar-entry/math/control.ts";
 
 const [, , directory, selection, program] = process.argv;
 assert.ok(directory);
 assert.ok(selection === "c" || selection === "ts");
-assert.ok(program === "screen" || program === "math");
+assert.ok(program && ["screen", "math", "mixed"].includes(program));
 assert.equal(process.platform, "linux");
 assert.equal(process.arch, "x64");
 const original = createNodeHost();
 const text = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
-// The candidate lands after PROTOCOL.md, so this import is not a literal.
-const { candidate }: { candidate?: typeof import("./candidate.ts").candidate } =
-  selection === "ts"
-    ? await import(new URL("candidate.ts", import.meta.url).href)
-    : {};
-const selected = await candidate?.(original);
-const host = selected?.host ?? original;
+const control =
+  selection === "c" ? await selectMathControl(original) : undefined;
+const host = control?.host ?? original;
 
-let script = await text("screen.js");
+let script = await text(
+  program === "mixed" ? "adoption/mixed.js" : "screen.js",
+);
+if (program === "mixed") {
+  // Each dispatch is stepped one instruction at a time, so run few rounds.
+  script = script
+    .replace("100_001", "8")
+    .replace(/digest === "[^"]*"/u, "digest");
+}
 let driver = "";
 if (program === "math") {
   const edges = await text("../pow-ffi/edges.js");
@@ -69,7 +77,7 @@ const result = await runNativeUnits(
   undefined,
   nativeBuildConfiguration,
   { args: ["save-executable"] },
-  selected?.runtime,
+  control?.runtime,
 );
 assert.equal(result.exitStatus, 0, result.stderr);
 assert.equal(result.stderr, "");

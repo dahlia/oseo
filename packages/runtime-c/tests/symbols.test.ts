@@ -167,6 +167,7 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_regexp.c"],
       ["source", "runtime_regexp_matcher.c"],
       ["source", "runtime_regexp_symbol.c"],
+      ["header", "runtime_math_scalar.generated.h"],
       ["source", "runtime_math.c"],
       ["source", "runtime_uri.c"],
       ["source", "runtime_reflect.c"],
@@ -245,6 +246,9 @@ test("keeps the internal header out of the generated-code boundary", () => {
     if (source.name === "runtime_string.c") {
       expected.push("runtime_unicode_tables.h");
       expected.push("runtime_unicode_table_views.h");
+    }
+    if (source.name === "runtime_math.c") {
+      expected.push("runtime_math_scalar.generated.h");
     }
     if (source.name === "runtime_uri.c") {
       expected.push("runtime_uri_scan.generated.h");

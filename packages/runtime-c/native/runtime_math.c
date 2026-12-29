@@ -180,48 +180,7 @@ static double math_round_to_format(double value, bool half) {
     return value < 0.0 ? -magnitude : magnitude;
 }
 
-/*
- * Math.round, 21.3.2.28. The specification rounds to the closest
- * integral Number and breaks a tie toward positive infinity, which is
- * not what C `round` does for a negative tie, and it keeps a negative
- * operand above -0.5 at -0. Comparing the fractional part against one
- * half decides both, and an operand whose magnitude is at least 2**52
- * is already integral, so its fractional part is exactly zero.
- */
-static double math_round(double value) {
-    if (isnan(value) || isinf(value) || value == 0.0) return value;
-    if (value > 0.0 && value < 0.5) return 0.0;
-    if (value < 0.0 && value >= -0.5) return -0.0;
-    double lower = floor(value);
-    return value - lower < 0.5 ? lower : lower + 1.0;
-}
-
-/* Math.sign, 21.3.2.29, which preserves both signed zeroes and NaN. */
-static double math_sign(double value) {
-    if (isnan(value) || value == 0.0) return value;
-    return value < 0.0 ? -1.0 : 1.0;
-}
-
-/* Math.clz32, 21.3.2.11, over the operand's ToUint32 bit pattern. */
-static double math_clz32(double value) {
-    uint32_t bits = oseo_internal_number_to_uint32(value);
-    if (bits == 0u) return 32.0;
-    int count = 0;
-    while ((bits & UINT32_C(0x80000000)) == 0u) {
-        bits <<= 1u;
-        count += 1;
-    }
-    return (double)count;
-}
-
-/* Math.imul, 21.3.2.20: the signed reading of a wrapped 32-bit product. */
-static double math_imul(double left, double right) {
-    uint32_t product = oseo_internal_number_to_uint32(left) *
-        oseo_internal_number_to_uint32(right);
-    return product >= UINT32_C(0x80000000)
-        ? (double)((int64_t)product - INT64_C(4294967296))
-        : (double)product;
-}
+#include "runtime_math_scalar.generated.h"
 
 /*
  * The realm's xorshift128+ draw. The state is the two words the context
@@ -244,6 +203,7 @@ static double math_random(OseoContext *context) {
 
 /* Every Math function property whose result needs one operand only. */
 static double math_unary_value(size_t operation, double value) {
+    double selector;
     switch ((OseoMathOperation)operation) {
         case OSEO_MATH_ABS: return fabs(value);
         case OSEO_MATH_ACOS: return acos(value);
@@ -254,7 +214,7 @@ static double math_unary_value(size_t operation, double value) {
         case OSEO_MATH_ATANH: return atanh(value);
         case OSEO_MATH_CBRT: return cbrt(value);
         case OSEO_MATH_CEIL: return ceil(value);
-        case OSEO_MATH_CLZ32: return math_clz32(value);
+        case OSEO_MATH_CLZ32: selector = 2.0; break;
         case OSEO_MATH_COS: return cos(value);
         case OSEO_MATH_COSH: return cosh(value);
         case OSEO_MATH_EXP: return exp(value);
@@ -266,8 +226,8 @@ static double math_unary_value(size_t operation, double value) {
         case OSEO_MATH_LOG1P: return log1p(value);
         case OSEO_MATH_LOG10: return log10(value);
         case OSEO_MATH_LOG2: return log2(value);
-        case OSEO_MATH_ROUND: return math_round(value);
-        case OSEO_MATH_SIGN: return math_sign(value);
+        case OSEO_MATH_ROUND: selector = 0.0; break;
+        case OSEO_MATH_SIGN: selector = 1.0; break;
         case OSEO_MATH_SIN: return sin(value);
         case OSEO_MATH_SINH: return sinh(value);
         case OSEO_MATH_SQRT: return sqrt(value);
@@ -276,6 +236,7 @@ static double math_unary_value(size_t operation, double value) {
         case OSEO_MATH_TRUNC: return trunc(value);
         default: return NAN;
     }
+    return oseo_scalar_unary(selector, value);
 }
 
 static bool math_is_unary(size_t operation) {
@@ -722,7 +683,7 @@ static OseoResult math_call(
         return normal(oseo_number(atan2(first, second)));
     }
     if (operation == OSEO_MATH_IMUL) {
-        return normal(oseo_number(math_imul(first, second)));
+        return normal(oseo_number(oseo_scalar_product(first, second)));
     }
     return normal(
         oseo_number(oseo_internal_number_exponentiate(first, second))

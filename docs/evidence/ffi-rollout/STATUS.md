@@ -48,9 +48,11 @@ The stage 1 qualification attempt
 The [`math-scalar` candidate](../scalar-math/README.md) is the first built-in to
 meet the frozen limits through a generated adapter on `linux-x86_64-gnu`. Its
 two scalar entries charge no slot, and its binding uses the `uint32_t` result of
-[F4-03](./F4-03.md). It exists only as a test selection. `G-STAGE1` still needs
-its `macos-aarch64` execution, the timing limits on an exclusive host, and the
-full test gates.
+[F4-03](./F4-03.md). The runtime package has used the bodies since runtime ABI
+`m5-172`, under an [adoption protocol](../scalar-math/adoption/README.md) whose
+remaining limits this host cannot judge. `G-STAGE1` still needs the unit's
+`macos-aarch64` execution, the timing limits on an exclusive host, and the full
+test gates. If a limit fails, the C helpers return.
 
 
 Maintainer decisions of 2026-12-29

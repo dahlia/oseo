@@ -49,6 +49,18 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-172`
+--------------------
+
+`Math.round()`, `Math.sign()`, `Math.clz32()`, and `Math.imul()` compute their
+results in TypeScript. *runtime\_math.c* keeps the dispatch and the operand
+conversions, and includes *runtime\_math\_scalar.generated.h* for the rest.
+`mise run runtime:math-scalar:update` generates that header from
+*runtime-src/math-unary.ts.txt*, *math-product.ts.txt*, and
+*math-word.ffi.d.ts.txt*, and `check:math-scalar` compares the two. No type or
+exported function changes.
+
+
 Runtime ABI `m5-171`
 --------------------
 

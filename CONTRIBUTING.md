@@ -707,13 +707,14 @@ the runner described in the [Avrea pilot](docs/self-hosted-mac.md#avrea-pilot).
 `native` requires both jobs. See
 [*ordinary exhaustive RegExp placement*](docs/evidence/regexp-exhaustive-node/README.md).
 
-The ordinary Node.js gate runs in five Linux and six macOS shards through
+The ordinary Node.js gate runs in five Linux and seven macOS shards through
 `mise run test:node:shard --shard INDEX/TOTAL`; Windows still runs it unsharded
 through `mise run test:node`. *tools/node-shard.ts* reproduces Node 24's
 default discovery, removes `dedicatedNodeFiles` on both hosts and
 `dedicatedMacosNodeFiles` on macOS, and passes each shard's files to Node
 without `--test-shard`. The shards on each host, with that host's dedicated
-jobs, execute the inventory exactly once.
+jobs, execute the inventory exactly once. The `native` aggregate requires
+every ordinary Node.js shard on both hosts.
 
 Files are assigned by the weights in *tools/node-shard-costs.ts*: heaviest
 first, ties in path order, each to the shard whose modeled run ends earliest

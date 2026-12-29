@@ -100,17 +100,12 @@
  *     measured beside eleven other files and a busy partner lane, so it
  *     is not a one-lane wall. See
  *     *docs/evidence/regexp-literal-exhaustive/README.md*.
- *  -  Six entries marked `derived` are the weighted ordinary Node shards
- *     that replaced the four positional ones, four of the seven U40
- *     entries above. CI has not run them yet. Each is the modeled wall of
- *     its shard: the per-file sums of *docs/evidence/node-shards/*, the
- *     median of three runs, replayed in Node's sorted order on two
- *     workers, plus one minute of setup. The four positional entries they
- *     replace summed to 4,055 seconds, against 5,717 to 7,788 for the
- *     same four jobs in those runs. The same model reproduced every
- *     positional macOS shard of those runs within 0.9 minutes but one, a
- *     runner that finished 7.2 minutes early. The first run that places
- *     them replaces the estimates.
+ *  -  Seven entries marked `derived` are the weighted ordinary Node
+ *     shards. Each replays the median per-file sums from
+ *     *docs/evidence/node-shards/*, using checked-in weights or the
+ *     fallback for unmeasured files. Files run in Node's sorted order on
+ *     two workers with one minute of setup. The seven-shard placement
+ *     has no hosted observations yet.
  *
  * The refreshed entries rose against their retained neighbours, so the
  * table is likely to understate the retained ones and to place them on a
@@ -170,16 +165,17 @@ export const macosJobCosts: MacosJobCosts = {
   // Scheduling allowance only: four unchanged 600-second interrupts plus
   // setup; see docs/evidence/regexp-exhaustive-node/README.md.
   "RegExp literals exhaustive (macos-latest, node)": 2460,
-  // Derived, not observed: modeled walls of the six weighted shards; see
+  // Derived, not observed: modeled walls of the seven weighted shards; see
   // docs/evidence/node-shards/README.md.
-  "test (macos-latest, node, 1/6)": 1622, // derived
-  "test (macos-latest, node, 5/6)": 1387, // derived
-  "test (macos-latest, node, 2/6)": 1339, // derived
+  "test (macos-latest, node, 1/7)": 1850, // derived
+  "test (macos-latest, node, 2/7)": 1812, // derived
+  "test (macos-latest, node, 3/7)": 1791, // derived
+  "test (macos-latest, node, 4/7)": 1751, // derived
+  "test (macos-latest, node, 5/7)": 1752, // derived
+  "test (macos-latest, node, 6/7)": 1848, // derived
+  "test (macos-latest, node, 7/7)": 1867, // derived
   "native support (macos-aarch64, 3/12)": 1293, // 5 hosted since b59ac914
-  "test (macos-latest, node, 3/6)": 1273, // derived
-  "test (macos-latest, node, 4/6)": 1254, // derived
   "native (macos-aarch64, 1/3)": 1236, // 6 hosted since b59ac914
-  "test (macos-latest, node, 6/6)": 1224, // derived
   "native (macos-aarch64, 2/3)": 1162, // 3 hosted since b59ac914
   "native (macos-aarch64, 3/3)": 1160, // 2 hosted since b59ac914
   "own-key cases (macos-aarch64, 2/3)": 995, // retained

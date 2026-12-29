@@ -6,6 +6,8 @@ Version 0.2.0
 
 To be released.
 
+ -  `Math.round()`, `Math.sign()`, `Math.clz32()`, and `Math.imul()` compute
+    their results in TypeScript that is generated into the bundled C runtime.
  -  The CLI identifies module files by real path. Links to one file are one
     module, and a query on an import no longer creates another instance.
  -  `run` and `build` report every failure in a module graph, with notes on

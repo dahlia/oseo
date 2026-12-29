@@ -58,11 +58,11 @@ const avreaMacJobs = new Map([
   ["test_regexp_exhaustive_macos_macos_node", "four"],
   ["test_sanitizer_macos_macos_native_1", "four"],
   ["test_node_shard_macos_1", "four"],
-  ["test_node_shard_macos_5", "four"],
+  ["test_node_shard_macos_6", "four"],
   ["test_node_shard_macos_2", "eight"],
   ["test_node_shard_macos_3", "eight"],
   ["test_node_shard_macos_4", "eight"],
-  ["test_node_shard_macos_6", "eight"],
+  ["test_node_shard_macos_5", "eight"],
 ]);
 
 function avreaRunsOn(
@@ -121,6 +121,8 @@ const avreaImageCheck = [
  */
 export const macosSanitizerNativeShards = 2;
 
+const macosNodeShards = 7;
+
 /** Enumerate every macOS matrix entry without changing its workload. */
 export function macosJobs(): readonly MacosLaneJob[] {
   const jobs: MacosLaneJob[] = [];
@@ -168,12 +170,12 @@ export function macosJobs(): readonly MacosLaneJob[] {
     { os: "macos-latest", runtime: "deno" },
     "macos-latest",
   );
-  for (let shard = 1; shard <= 6; shard++) {
+  for (let shard = 1; shard <= macosNodeShards; shard++) {
     add(
       "test_node_shard",
       String(shard),
-      `test (macos-latest, node, ${shard}/6)`,
-      { shard, total: 6 },
+      `test (macos-latest, node, ${shard}/${macosNodeShards})`,
+      { shard, total: macosNodeShards },
       "macos-latest",
     );
   }
@@ -975,6 +977,7 @@ export function generateMacosWorkflow(
   const required = [
     ...nativeIds.filter(
       (id) =>
+        id !== "test_node_shard" &&
         id !== "test_array_constructor_macos" &&
         id !== "test_regexp_exhaustive_macos" &&
         id !== "test_sanitizer_macos",
@@ -990,7 +993,7 @@ export function generateMacosWorkflow(
   ];
   const aggregateSteps = [
     "    steps:",
-    "      - name: Require every native and test262 shard",
+    "      - name: Require every listed job",
     "        env:",
     "          RESULTS: ${{ toJSON(needs.*.result) }}",
     "        run: |",

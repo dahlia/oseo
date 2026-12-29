@@ -249,7 +249,7 @@ jobs:
 
   # macOS. The wrapper reproduces Node's default discovery, removes the
   # dedicated Array and exhaustive RegExp literal files, and assigns the
-  # rest to six shards by measured file weights; see
+  # rest to seven shards by measured file weights; see
   # docs/evidence/node-shards/README.md.
   test_node_shard_linux:
     name: >-
@@ -928,7 +928,15 @@ jobs:
       - test_regexp_exhaustive_case
       - test_array_constructor
       - test_regexp_exhaustive_linux
+      - test_node_shard_linux
       - test_test262
+      - test_node_shard_macos_1
+      - test_node_shard_macos_2
+      - test_node_shard_macos_3
+      - test_node_shard_macos_4
+      - test_node_shard_macos_5
+      - test_node_shard_macos_6
+      - test_node_shard_macos_7
       - test_array_constructor_macos_macos_node
       - test_regexp_exhaustive_macos_macos_node
       - test_native_macos_1
@@ -977,7 +985,7 @@ jobs:
       - test_property_case_macos_3
     runs-on: ubuntu-latest
     steps:
-      - name: Require every native and test262 shard
+      - name: Require every listed job
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
@@ -1170,6 +1178,7 @@ jobs:
       - test_node_shard_macos_4
       - test_node_shard_macos_5
       - test_node_shard_macos_6
+      - test_node_shard_macos_7
       - test_array_constructor_macos_macos_node
       - test_regexp_exhaustive_macos_macos_node
       - test_native_macos_1
@@ -1559,16 +1568,9 @@ jobs:
   # The weights, the model and its modeled maxima are in
   # docs/evidence/node-shards/README.md.
 
-  test_node_shard_macos_4:
-    name: test (macos-latest, node, 4/6)
-    runs-on: >-
-      ${{ github.repository == 'dahlia/oseo' &&
-          github.ref_type == 'branch' &&
-          github.ref != 'refs/heads/release-rehearsal' &&
-          (github.event_name == 'push' ||
-           github.event_name == 'workflow_dispatch') &&
-          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
-          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
+  test_node_shard_macos_7:
+    name: test (macos-latest, node, 7/7)
+    runs-on: macos-latest
     if: >-
       !(github.event_name == 'push' &&
         github.repository == 'dahlia/oseo' &&
@@ -1577,14 +1579,6 @@ jobs:
     steps:
       - name: Record macOS host version
         run: sw_vers -productVersion
-      - name: Verify Avrea macOS image
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          version="$(sw_vers -productVersion)"
-          arch="$(uname -m)"
-          printf "macOS %s (%s)\n" "$version" "$arch"
-          [[ "$version" == 26.* && "$arch" == arm64 ]]
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -1594,10 +1588,197 @@ jobs:
       - uses: ./.github/actions/runtime-archive-cache
       - run: >-
           mise run test:node:shard
-          --shard=4/6
+          --shard=7/7
 
   # Hosted macos-latest, like the ordinary Node shards. No time scaling.
   # The generator places this on one of the same five hosted capacity lanes.
+
+  test_array_constructor_macos_macos_node:
+    name: Array constructor (macos-latest, node)
+    runs-on: macos-latest
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_node_shard_macos_7
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+      - run: >-
+          mise run test:node --test-concurrency=1
+          tests/property/m5-array-constructor.property.test.ts
+
+  # Beside other file workers this file's plain properties reached their
+  # 600-second interrupt, so it leaves the ordinary shards on both hosts;
+  # see docs/evidence/regexp-exhaustive-node/README.md. Hosted macos-latest,
+  # one file worker, no time scaling. The generator places this on one of
+  # the same five hosted capacity lanes.
+
+  test_macos_deno:
+    name: test (macos-latest, deno)
+    runs-on: macos-latest
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_array_constructor_macos_macos_node
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - name: Discover profiling tools (read-only)
+        run: >-
+          node tools/perf-profile.ts discover
+          "${{ runner.temp }}/oseo-profiler-discovery"
+      - name: Retain profiling tool discovery
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: profiler-tool-discovery-macos-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/oseo-profiler-discovery
+          if-no-files-found: error
+      - uses: ./.github/actions/runtime-archive-cache
+        if: runner.os != 'Windows'
+      - run: mise run test:deno
+      - name: Build performance correctness artifacts
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/oseo-perf-correctness"
+          mkdir "$root"
+          {
+            git rev-parse HEAD 'HEAD^{tree}'
+            node -p 'JSON.stringify({platform:process.platform,
+              arch:process.arch,node:process.version,
+              runId:process.env.GITHUB_RUN_ID,
+              attempt:process.env.GITHUB_RUN_ATTEMPT,
+              job:process.env.GITHUB_JOB,runner:process.env.RUNNER_NAME})'
+            shasum -a 256 mise.toml pnpm-lock.yaml
+            deno --version
+            bun --version
+            zig version
+            mise ls --current --json npm:postject
+          } > "$root/source-host.txt" 2>&1
+          node -e 'if (process.platform !== "darwin" ||
+            process.arch !== "arm64") process.exit(1)'
+          OSEO_PERF_DIRECTORY="$root/build" \
+            mise run perf:build 2>&1 | tee "$root/build.log"
+      - name: Check performance artifact correctness
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/oseo-perf-correctness"
+          OSEO_PERF_DIRECTORY="$root/build" \
+          OSEO_PERF_RESULTS="$root/correctness" \
+            mise run perf:correctness 2>&1 | tee "$root/correctness.log"
+      - name: Archive performance correctness artifacts
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/oseo-perf-correctness"
+          test -s "$root/source-host.txt"
+          # Keep absolute path mappings and executable modes, including
+          # resolved engine files outside the fresh build directory.
+          node --input-type=module - "$root" <<'JS'
+          import { appendFileSync, existsSync, lstatSync,
+            readFileSync, writeFileSync } from 'node:fs';
+          const root = process.argv[2];
+          const manifest = root + '/build/built.json';
+          const paths = new Set([root]);
+          const problem = (error) => {
+            appendFileSync(root + '/archive-diagnostics.jsonl',
+              JSON.stringify({ error: String(error) }) + '\n');
+            writeFileSync(root + '/archive-incomplete', 'incomplete\n');
+          };
+          if (existsSync(manifest)) {
+            try {
+              const forms = JSON.parse(readFileSync(manifest)).forms;
+              if (!Array.isArray(forms)) throw Error('Missing form list');
+              for (const form of forms) {
+                if (!form.run.command.startsWith(root + '/')) {
+                  paths.add(form.run.command);
+                }
+                for (const file of form.identities) {
+                  if (!file.path.startsWith(root + '/')) paths.add(file.path);
+                }
+              }
+            } catch (error) { problem(error); }
+          } else { problem(Error('Build manifest unavailable')); }
+          const available = [];
+          for (const path of paths) {
+            try { lstatSync(path); available.push(path); }
+            catch (error) { problem(error); }
+          }
+          writeFileSync(root + '/archive-paths',
+            available.join('\0') + '\0');
+          JS
+          archive_status=0
+          tar --null -czpPf "$RUNNER_TEMP/oseo-perf-correctness.tar.gz" \
+            -T "$root/archive-paths" \
+            2> "$RUNNER_TEMP/oseo-perf-correctness-tar.stderr" \
+            || archive_status=$?
+          cp "$RUNNER_TEMP/oseo-perf-correctness-tar.stderr" \
+            "$root/archive.stderr"
+          printf '%s\n' "$archive_status" > "$root/archive-tar.status"
+          shasum -a 256 "$RUNNER_TEMP/oseo-perf-correctness.tar.gz" \
+            > "$RUNNER_TEMP/oseo-perf-correctness.tar.gz.sha256"
+          test "$archive_status" -eq 0
+          test ! -e "$root/archive-incomplete"
+      - name: Upload performance correctness raw records
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: >-
+            perf-correctness-raw-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/oseo-perf-correctness/
+          if-no-files-found: error
+      - name: Upload performance correctness archive
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: >-
+            perf-correctness-tar-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/oseo-perf-correctness.tar.gz
+            ${{ runner.temp }}/oseo-perf-correctness.tar.gz.sha256
+          if-no-files-found: error
+      - name: Capture synthetic native profiling probe
+        run: |
+          mise run perf:profile:smoke "$RUNNER_TEMP/oseo-profiler-capture"
+      - name: Archive profiling capture with executable modes
+        if: always() && runner.os == 'macOS'
+        run: >-
+          tar -czf "$RUNNER_TEMP/oseo-profiler-capture.tar.gz"
+          -C "$RUNNER_TEMP/oseo-profiler-capture" .
+      - name: Retain native profiling capture
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: profiler-native-capture-macos-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/oseo-profiler-capture
+            ${{ runner.temp }}/oseo-profiler-capture.tar.gz
+          if-no-files-found: error
+
+  # macOS. The wrapper reproduces Node's default discovery, removes the
+  # dedicated Array and exhaustive RegExp literal files, and assigns the
+  # rest to seven shards by measured file weights; see
+  # docs/evidence/node-shards/README.md.
 
   # macOS lane 2, longest jobs first.
   test_sanitizer_macos_macos_property:
@@ -1832,8 +2013,8 @@ jobs:
           if-no-files-found: warn
 
   # macOS lane 4, longest jobs first.
-  test_node_shard_macos_1:
-    name: test (macos-latest, node, 1/6)
+  test_node_shard_macos_6:
+    name: test (macos-latest, node, 6/7)
     runs-on: >-
       ${{ github.repository == 'dahlia/oseo' &&
           github.ref_type == 'branch' &&
@@ -1872,286 +2053,13 @@ jobs:
       - uses: ./.github/actions/runtime-archive-cache
       - run: >-
           mise run test:node:shard
-          --shard=1/6
-
-  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
-  # The generator places this on one of the same five hosted capacity lanes.
-
-  test_node_shard_macos_3:
-    name: test (macos-latest, node, 3/6)
-    runs-on: >-
-      ${{ github.repository == 'dahlia/oseo' &&
-          github.ref_type == 'branch' &&
-          github.ref != 'refs/heads/release-rehearsal' &&
-          (github.event_name == 'push' ||
-           github.event_name == 'workflow_dispatch') &&
-          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
-          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_node_shard_macos_1
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - name: Verify Avrea macOS image
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          version="$(sw_vers -productVersion)"
-          arch="$(uname -m)"
-          printf "macOS %s (%s)\n" "$version" "$arch"
-          [[ "$version" == 26.* && "$arch" == arm64 ]]
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-      - run: >-
-          mise run test:node:shard
-          --shard=3/6
-
-  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
-  # The generator places this on one of the same five hosted capacity lanes.
-
-  test_array_constructor_macos_macos_node:
-    name: Array constructor (macos-latest, node)
-    runs-on: macos-latest
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_node_shard_macos_3
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-      - run: >-
-          mise run test:node --test-concurrency=1
-          tests/property/m5-array-constructor.property.test.ts
-
-  # Beside other file workers this file's plain properties reached their
-  # 600-second interrupt, so it leaves the ordinary shards on both hosts;
-  # see docs/evidence/regexp-exhaustive-node/README.md. Hosted macos-latest,
-  # one file worker, no time scaling. The generator places this on one of
-  # the same five hosted capacity lanes.
-
-  test_macos_deno:
-    name: test (macos-latest, deno)
-    runs-on: macos-latest
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_array_constructor_macos_macos_node
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - name: Discover profiling tools (read-only)
-        run: >-
-          node tools/perf-profile.ts discover
-          "${{ runner.temp }}/oseo-profiler-discovery"
-      - name: Retain profiling tool discovery
-        if: always() && runner.os == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: profiler-tool-discovery-macos-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/oseo-profiler-discovery
-          if-no-files-found: error
-      - uses: ./.github/actions/runtime-archive-cache
-        if: runner.os != 'Windows'
-      - run: mise run test:deno
-      - name: Build performance correctness artifacts
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="$RUNNER_TEMP/oseo-perf-correctness"
-          mkdir "$root"
-          {
-            git rev-parse HEAD 'HEAD^{tree}'
-            node -p 'JSON.stringify({platform:process.platform,
-              arch:process.arch,node:process.version,
-              runId:process.env.GITHUB_RUN_ID,
-              attempt:process.env.GITHUB_RUN_ATTEMPT,
-              job:process.env.GITHUB_JOB,runner:process.env.RUNNER_NAME})'
-            shasum -a 256 mise.toml pnpm-lock.yaml
-            deno --version
-            bun --version
-            zig version
-            mise ls --current --json npm:postject
-          } > "$root/source-host.txt" 2>&1
-          node -e 'if (process.platform !== "darwin" ||
-            process.arch !== "arm64") process.exit(1)'
-          OSEO_PERF_DIRECTORY="$root/build" \
-            mise run perf:build 2>&1 | tee "$root/build.log"
-      - name: Check performance artifact correctness
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="$RUNNER_TEMP/oseo-perf-correctness"
-          OSEO_PERF_DIRECTORY="$root/build" \
-          OSEO_PERF_RESULTS="$root/correctness" \
-            mise run perf:correctness 2>&1 | tee "$root/correctness.log"
-      - name: Archive performance correctness artifacts
-        if: always() && runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="$RUNNER_TEMP/oseo-perf-correctness"
-          test -s "$root/source-host.txt"
-          # Keep absolute path mappings and executable modes, including
-          # resolved engine files outside the fresh build directory.
-          node --input-type=module - "$root" <<'JS'
-          import { appendFileSync, existsSync, lstatSync,
-            readFileSync, writeFileSync } from 'node:fs';
-          const root = process.argv[2];
-          const manifest = root + '/build/built.json';
-          const paths = new Set([root]);
-          const problem = (error) => {
-            appendFileSync(root + '/archive-diagnostics.jsonl',
-              JSON.stringify({ error: String(error) }) + '\n');
-            writeFileSync(root + '/archive-incomplete', 'incomplete\n');
-          };
-          if (existsSync(manifest)) {
-            try {
-              const forms = JSON.parse(readFileSync(manifest)).forms;
-              if (!Array.isArray(forms)) throw Error('Missing form list');
-              for (const form of forms) {
-                if (!form.run.command.startsWith(root + '/')) {
-                  paths.add(form.run.command);
-                }
-                for (const file of form.identities) {
-                  if (!file.path.startsWith(root + '/')) paths.add(file.path);
-                }
-              }
-            } catch (error) { problem(error); }
-          } else { problem(Error('Build manifest unavailable')); }
-          const available = [];
-          for (const path of paths) {
-            try { lstatSync(path); available.push(path); }
-            catch (error) { problem(error); }
-          }
-          writeFileSync(root + '/archive-paths',
-            available.join('\0') + '\0');
-          JS
-          archive_status=0
-          tar --null -czpPf "$RUNNER_TEMP/oseo-perf-correctness.tar.gz" \
-            -T "$root/archive-paths" \
-            2> "$RUNNER_TEMP/oseo-perf-correctness-tar.stderr" \
-            || archive_status=$?
-          cp "$RUNNER_TEMP/oseo-perf-correctness-tar.stderr" \
-            "$root/archive.stderr"
-          printf '%s\n' "$archive_status" > "$root/archive-tar.status"
-          shasum -a 256 "$RUNNER_TEMP/oseo-perf-correctness.tar.gz" \
-            > "$RUNNER_TEMP/oseo-perf-correctness.tar.gz.sha256"
-          test "$archive_status" -eq 0
-          test ! -e "$root/archive-incomplete"
-      - name: Upload performance correctness raw records
-        if: always() && runner.os == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: >-
-            perf-correctness-raw-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/oseo-perf-correctness/
-          if-no-files-found: error
-      - name: Upload performance correctness archive
-        if: always() && runner.os == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: >-
-            perf-correctness-tar-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/oseo-perf-correctness.tar.gz
-            ${{ runner.temp }}/oseo-perf-correctness.tar.gz.sha256
-          if-no-files-found: error
-      - name: Capture synthetic native profiling probe
-        run: |
-          mise run perf:profile:smoke "$RUNNER_TEMP/oseo-profiler-capture"
-      - name: Archive profiling capture with executable modes
-        if: always() && runner.os == 'macOS'
-        run: >-
-          tar -czf "$RUNNER_TEMP/oseo-profiler-capture.tar.gz"
-          -C "$RUNNER_TEMP/oseo-profiler-capture" .
-      - name: Retain native profiling capture
-        if: always() && runner.os == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: profiler-native-capture-macos-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/oseo-profiler-capture
-            ${{ runner.temp }}/oseo-profiler-capture.tar.gz
-          if-no-files-found: error
-
-  # macOS. The wrapper reproduces Node's default discovery, removes the
-  # dedicated Array and exhaustive RegExp literal files, and assigns the
-  # rest to six shards by measured file weights; see
-  # docs/evidence/node-shards/README.md.
-
-  # macOS lane 5, longest jobs first.
-  test_node_shard_macos_5:
-    name: test (macos-latest, node, 5/6)
-    runs-on: >-
-      ${{ github.repository == 'dahlia/oseo' &&
-          github.ref_type == 'branch' &&
-          github.ref != 'refs/heads/release-rehearsal' &&
-          (github.event_name == 'push' ||
-           github.event_name == 'workflow_dispatch') &&
-          (vars.OSEO_AVREA_MAC_MODE == 'four' ||
-           vars.OSEO_AVREA_MAC_MODE == 'eight' ||
-           (vars.OSEO_AVREA_MAC_MODE == 'auto' &&
-            github.event_name == 'push' &&
-            needs.mac_ready.outputs.avrea_overflow ==
-              'true')) &&
-          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: mac_ready
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - name: Verify Avrea macOS image
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          version="$(sw_vers -productVersion)"
-          arch="$(uname -m)"
-          printf "macOS %s (%s)\n" "$version" "$arch"
-          [[ "$version" == 26.* && "$arch" == arm64 ]]
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-      - run: >-
-          mise run test:node:shard
-          --shard=5/6
+          --shard=6/7
 
   # Hosted macos-latest, like the ordinary Node shards. No time scaling.
   # The generator places this on one of the same five hosted capacity lanes.
 
   test_node_shard_macos_2:
-    name: test (macos-latest, node, 2/6)
+    name: test (macos-latest, node, 2/7)
     runs-on: >-
       ${{ github.repository == 'dahlia/oseo' &&
           github.ref_type == 'branch' &&
@@ -2164,7 +2072,7 @@ jobs:
       !(github.event_name == 'push' &&
         github.repository == 'dahlia/oseo' &&
         github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_node_shard_macos_5
+    needs: test_node_shard_macos_6
     steps:
       - name: Record macOS host version
         run: sw_vers -productVersion
@@ -2185,13 +2093,13 @@ jobs:
       - uses: ./.github/actions/runtime-archive-cache
       - run: >-
           mise run test:node:shard
-          --shard=2/6
+          --shard=2/7
 
   # Hosted macos-latest, like the ordinary Node shards. No time scaling.
   # The generator places this on one of the same five hosted capacity lanes.
 
-  test_node_shard_macos_6:
-    name: test (macos-latest, node, 6/6)
+  test_node_shard_macos_4:
+    name: test (macos-latest, node, 4/7)
     runs-on: >-
       ${{ github.repository == 'dahlia/oseo' &&
           github.ref_type == 'branch' &&
@@ -2225,7 +2133,133 @@ jobs:
       - uses: ./.github/actions/runtime-archive-cache
       - run: >-
           mise run test:node:shard
-          --shard=6/6
+          --shard=4/7
+
+  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
+  # The generator places this on one of the same five hosted capacity lanes.
+
+  # macOS lane 5, longest jobs first.
+  test_node_shard_macos_1:
+    name: test (macos-latest, node, 1/7)
+    runs-on: >-
+      ${{ github.repository == 'dahlia/oseo' &&
+          github.ref_type == 'branch' &&
+          github.ref != 'refs/heads/release-rehearsal' &&
+          (github.event_name == 'push' ||
+           github.event_name == 'workflow_dispatch') &&
+          (vars.OSEO_AVREA_MAC_MODE == 'four' ||
+           vars.OSEO_AVREA_MAC_MODE == 'eight' ||
+           (vars.OSEO_AVREA_MAC_MODE == 'auto' &&
+            github.event_name == 'push' &&
+            needs.mac_ready.outputs.avrea_overflow ==
+              'true')) &&
+          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: mac_ready
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - name: Verify Avrea macOS image
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          printf "macOS %s (%s)\n" "$version" "$arch"
+          [[ "$version" == 26.* && "$arch" == arm64 ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+      - run: >-
+          mise run test:node:shard
+          --shard=1/7
+
+  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
+  # The generator places this on one of the same five hosted capacity lanes.
+
+  test_node_shard_macos_3:
+    name: test (macos-latest, node, 3/7)
+    runs-on: >-
+      ${{ github.repository == 'dahlia/oseo' &&
+          github.ref_type == 'branch' &&
+          github.ref != 'refs/heads/release-rehearsal' &&
+          (github.event_name == 'push' ||
+           github.event_name == 'workflow_dispatch') &&
+          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
+          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_node_shard_macos_1
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - name: Verify Avrea macOS image
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          printf "macOS %s (%s)\n" "$version" "$arch"
+          [[ "$version" == 26.* && "$arch" == arm64 ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+      - run: >-
+          mise run test:node:shard
+          --shard=3/7
+
+  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
+  # The generator places this on one of the same five hosted capacity lanes.
+
+  test_node_shard_macos_5:
+    name: test (macos-latest, node, 5/7)
+    runs-on: >-
+      ${{ github.repository == 'dahlia/oseo' &&
+          github.ref_type == 'branch' &&
+          github.ref != 'refs/heads/release-rehearsal' &&
+          (github.event_name == 'push' ||
+           github.event_name == 'workflow_dispatch') &&
+          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
+          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_node_shard_macos_3
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - name: Verify Avrea macOS image
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          printf "macOS %s (%s)\n" "$version" "$arch"
+          [[ "$version" == 26.* && "$arch" == arm64 ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+      - run: >-
+          mise run test:node:shard
+          --shard=5/7
 
   # Hosted macos-latest, like the ordinary Node shards. No time scaling.
   # The generator places this on one of the same five hosted capacity lanes.

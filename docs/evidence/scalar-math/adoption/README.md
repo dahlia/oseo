@@ -1,0 +1,158 @@
+Math-scalar adoption record
+===========================
+
+The packaged [`math-scalar` unit](../../runtime-type2/UNITS.md#math-scalar)
+meets every limit of the [adoption protocol](./PROTOCOL.md) that
+`linux-x86_64-gnu` can judge on a shared host. The default runtime therefore
+uses the TypeScript bodies from runtime ABI `m5-172`. The unit is not adopted
+yet. These items are open:
+
+ -  native execution on `macos-aarch64`, which CI supplies after the next push;
+ -  the call cost and the cold and warm build limits, which need an exclusive
+    host;
+ -  the full test gates, which the coordinator schedules.
+
+If one of the first two fails, the change is reverted and the C helpers return.
+
+
+What ships
+----------
+
+`mise run runtime:math-scalar:update` generates
+*runtime\_math\_scalar.generated.h* from the two bodies and the declaration in
+*packages/runtime-c/runtime-src/*, and `check:math-scalar` compares the
+checked-in bytes. The header's tokens equal those of the attempt's *scalar.h*,
+apart from the stamp and the adapter's name. *runtime\_math.c* equals the
+attempt's routed file, apart from the included name.
+
+| Judged file                         |  Bytes | SHA-256                                                            |
+| ----------------------------------- | -----: | ------------------------------------------------------------------ |
+| *runtime\_math\_scalar.generated.h* |  5,786 | `fee4f56df28672f8910a7e99163813162a6feb8919c61c7444ebad58171cd9ee` |
+| *runtime\_math.c*                   | 30,777 | `548b7ec53f8df164ba4038ab47d141ddfcefa8c09c148fa305a5711a7c015452` |
+
+*runtime\_math.c* had 32,304 bytes before. No other native asset changed.
+
+
+Result
+------
+
+| Criterion                       | Result on `linux-x86_64-gnu`                                  |
+| ------------------------------- | ------------------------------------------------------------- |
+| `half-moves`, `total-falls`     | 8 of 13 move; 12 handwritten operations remain                |
+| `slot-ceiling`, `depth-ceiling` | The 108 limit lines are identical in three builds             |
+| `callback-stack`                | 54 and 10 callbacks, none deeper than in C                    |
+| `peak-stack`                    | 135 and 94 dispatches, none higher than in C                  |
+| `frame-account`                 | No live-call count above C                                    |
+| `failure`, `memory`             | Same failures at the same points; no added allocation or root |
+| `behavior`                      | Passed in three builds; the unit's tests also pass in Deno    |
+| `build`                         | Passed in three builds, with the `linux-aarch64-musl` link    |
+| `cost`, executable size         | At most 1.0010 of the control's size                          |
+| `cost`, calls and builds        | Open                                                          |
+
+The three builds are Zig optimized, Zig checked, and GCC checked. The resource
+figures come from the first run of *replay.sh* against the packaged form, and
+none was repeated. The size limit also holds for the four inputs built by the
+staged public CLI.
+
+`behavior` covers the Math namespace property with specialization enabled and
+disabled, and the unit's own comparison of the host, the default runtime under
+both policies, and the C control. At ten times the case budget, the property
+files *scalar-entry.property.test.ts* and *m5-math-namespace.property.test.ts*
+passed as well. All 31 reviewed test262 entries gave the observations in the
+manifest.
+
+Some scripts changed after the freeze. No limit changed, and the resource
+scripts, whose first run counts, are as frozen.
+
+ -  *test262.sh* had counted the entries by line and missed the 754 paths that
+    the subset wraps, so it asked for the wrong shards and stopped before it
+    gave a result.
+ -  Review found two checks in *gate.ts* that could not fail: its unprepared
+    build used the preparation, and its snapshot check linked a cached archive.
+    Both now build from an empty cache. The three builds passed again.
+ -  The unit's comparison now also runs the control without specialization.
+ -  *time.py* checks which implementation, inputs, and archives a result comes
+    from, computes every figure from the raw samples, and judges each limit
+    alone. An eligible failure stands even if a repetition passes. No comparison
+    had been judged.
+
+
+Replay
+------
+
+~~~~ sh
+(
+  set -e
+  mise run build
+  limit="systemd-run --user --scope --quiet -p MemoryMax=8G"
+  limit="$limit -p MemorySwapMax=0"
+  $limit mise exec -- bash docs/evidence/scalar-math/replay.sh "$TMPDIR/result"
+  source docs/evidence/scalar-math/env.sh
+  for build in optimized checked gcc; do
+    configure "$build"
+    $limit mise exec -- node docs/evidence/scalar-math/gate.ts \
+      "$TMPDIR/gate/$build"
+  done
+  configure checked
+  mise exec -- docs/evidence/scalar-math/adoption/test262.sh
+)
+~~~~
+
+
+Run the timing comparison
+-------------------------
+
+The comparison needs a Linux x86-64 host that does nothing else. Stop other
+builds, agents, and virtual machines, and keep the power profile and clock
+policy fixed during the run. `strace` and `taskset` must be installed.
+
+1.  Check out the commit to judge, with no local changes, and run
+    `mise install`.
+
+2.  Check the setup. This command runs every step once, prints only executable
+    sizes, and discards the timings:
+
+    ~~~~ sh
+    mise exec -- python3 docs/evidence/scalar-math/adoption/time.py --rehearse
+    ~~~~
+
+3.  Run the comparison with a new result file outside the checkout:
+
+    ~~~~ sh
+    mise exec -- python3 docs/evidence/scalar-math/adoption/time.py \
+      "$HOME/math-scalar-timing.json"
+    ~~~~
+
+It needs no further input. It waits up to ten minutes for the host to become
+idle, repeats a noisy comparison once, and prints one line for each limit and a
+verdict. `OSEO_MATH_BENCHMARK_CPU` selects the CPU that runs the calls.
+
+| Exit status | Meaning                                                              |
+| ----------: | -------------------------------------------------------------------- |
+|           0 | Every limit passed                                                   |
+|           1 | A limit failed, so the C helpers return                              |
+|           2 | A series stayed noisy; the criterion is unresolved                   |
+|           3 | Nothing was measured: the host was busy or a requirement was missing |
+|           4 | An error stopped the run                                             |
+
+Commit the result file next to this record whatever the verdict is.
+`time.py --judge FILE` prints the verdict again.
+
+No timing from the shared development host is recorded here or was used.
+
+
+What adoption deletes
+---------------------
+
+After the open items pass, one commit removes what exists only for the control:
+
+ -  *control.ts* and *control.c.txt* in *tests/scalar-entry/math/*;
+ -  the control's side of *compare.ts*, and the limits test in
+    *tests/runtime-scalar-entry.test.ts* that compares with it;
+ -  *build.ts*, *replay.sh*, *env.sh*, *measure.py*, *compare.py*, *observe.c*,
+    *gate.ts*, and *failures.c* next to the [attempt's record](../README.md),
+    and *stage.ts* and *time.py* here. The records then name the last revision
+    that has them.
+
+The generator, its check, the comparison with the host under both
+specialization policies, and the records stay.
