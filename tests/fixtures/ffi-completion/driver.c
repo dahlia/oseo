@@ -1450,50 +1450,68 @@ static void check_job_order(void) {
 /*
  * A root after the first two can be replaced before publication, and
  * the operation then keeps the replacement alive and hands it to the
- * mapping. The promise and the fallback cannot be replaced.
+ * mapping. The promise and the fallback cannot be replaced: a failure
+ * under the default mapping still rejects with the original fallback.
  */
 static void check_replaced_root(void) {
     static const OseoOperationClass mapped = {
         0u, 0u, NULL, NULL, NULL, native_settle,
     };
-    World world;
-    world_open(&world, true, collecting);
-    OseoContext *context = &world.context;
-    OseoCompletionQueue *queue = NULL;
-    require_normal(
-        oseo_internal_ffi_completion_queue_acquire(context, &queue));
-    live[PROMISE] =
-        require_normal(oseo_private_realm_create_promise(context));
-    mark(context, live[REASON], 41.0);
-    live[ARGUMENT_2] =
-        require_normal(oseo_object_create(context, oseo_null()));
-    mark(context, live[ARGUMENT_2], 43.0);
-    const OseoValue roots[3] = {live[PROMISE], live[FALLBACK], live[REASON]};
-    OseoOperation *operation = NULL;
-    require_normal(oseo_internal_ffi_operation_prepare(context, &mapped,
-        roots, 3u, &operation));
-    oseo_internal_ffi_operation_set_root(operation,
-        OSEO_OPERATION_ROOT_PROMISE, live[ARGUMENT_2]);
-    oseo_internal_ffi_operation_set_root(operation,
-        OSEO_OPERATION_ROOT_FALLBACK, live[ARGUMENT_2]);
-    oseo_internal_ffi_operation_set_root(operation, 3u, live[ARGUMENT_2]);
-    oseo_internal_ffi_operation_set_root(operation, 2u, live[ARGUMENT_2]);
-    const uint64_t token =
-        oseo_internal_ffi_operation_publish(context, operation);
-    assert(oseo_internal_ffi_operation_request_cancel(context, token));
-    assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_CANCELLED,
-        0, NULL, 0u, 0u));
-    react(context, true);
-    react(context, false);
-    live[PROMISE] = oseo_undefined();
-    live[REASON] = oseo_undefined();
-    live[ARGUMENT_2] = oseo_undefined();
-    oseo_collect(context);
-    run_loop(&world);
-    expect_events(REJECTED_A, REJECTED_B);
-    assert(marked(context, live[EVENT_BASE], 43.0));
-    oseo_ffi_completion_queue_release(queue);
-    world_close(&world);
+    static const OseoOperationClass plain = {
+        0u, 0u, NULL, NULL, NULL, NULL,
+    };
+    for (int keeps_fallback = 0; keeps_fallback < 2; ++keeps_fallback) {
+        World world;
+        world_open(&world, true, collecting);
+        OseoContext *context = &world.context;
+        OseoCompletionQueue *queue = NULL;
+        require_normal(
+            oseo_internal_ffi_completion_queue_acquire(context, &queue));
+        live[PROMISE] =
+            require_normal(oseo_private_realm_create_promise(context));
+        mark(context, live[REASON], 41.0);
+        live[ARGUMENT_2] =
+            require_normal(oseo_object_create(context, oseo_null()));
+        mark(context, live[ARGUMENT_2], 43.0);
+        const OseoValue roots[3] = {
+            live[PROMISE], live[FALLBACK], live[REASON],
+        };
+        OseoOperation *operation = NULL;
+        require_normal(oseo_internal_ffi_operation_prepare(context,
+            keeps_fallback ? &plain : &mapped, roots, 3u, &operation));
+        oseo_internal_ffi_operation_set_root(operation,
+            OSEO_OPERATION_ROOT_PROMISE, live[ARGUMENT_2]);
+        oseo_internal_ffi_operation_set_root(operation,
+            OSEO_OPERATION_ROOT_FALLBACK, live[ARGUMENT_2]);
+        oseo_internal_ffi_operation_set_root(operation, 3u, live[ARGUMENT_2]);
+        oseo_internal_ffi_operation_set_root(operation, 2u, live[ARGUMENT_2]);
+        const uint64_t token =
+            oseo_internal_ffi_operation_publish(context, operation);
+        if (keeps_fallback) {
+            assert(oseo_ffi_completion_post(queue, token,
+                OSEO_COMPLETION_FAILED, 7, NULL, 0u, 0u));
+        } else {
+            assert(oseo_internal_ffi_operation_request_cancel(context,
+                token));
+            assert(oseo_ffi_completion_post(queue, token,
+                OSEO_COMPLETION_CANCELLED, 0, NULL, 0u, 0u));
+        }
+        react(context, true);
+        react(context, false);
+        live[PROMISE] = oseo_undefined();
+        live[REASON] = oseo_undefined();
+        live[ARGUMENT_2] = oseo_undefined();
+        oseo_collect(context);
+        run_loop(&world);
+        expect_events(REJECTED_A, REJECTED_B);
+        if (keeps_fallback) {
+            assert(live[EVENT_BASE] == live[FALLBACK]);
+        } else {
+            assert(marked(context, live[EVENT_BASE], 43.0));
+        }
+        oseo_ffi_completion_queue_release(queue);
+        world_close(&world);
+    }
 }
 
 /*
