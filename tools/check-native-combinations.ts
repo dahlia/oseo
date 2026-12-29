@@ -42,6 +42,7 @@ export interface PublishedCombination {
   readonly toolchain: string;
   readonly provider: string;
   readonly link: string;
+  readonly library: string;
   readonly configurations: readonly string[];
   readonly status: string;
   /** Link destinations in the last cell, without their fragments. */
@@ -59,8 +60,12 @@ const codeSpans = (cell: string): readonly string[] =>
     : [];
 
 const keyOf = (
-  row: Pick<PublishedCombination, "target" | "toolchain" | "provider" | "link">,
-): string => [row.target, row.toolchain, row.provider, row.link].join("/");
+  row: Pick<
+    PublishedCombination,
+    "target" | "toolchain" | "provider" | "link" | "library"
+  >,
+): string =>
+  [row.target, row.toolchain, row.provider, row.link, row.library].join("/");
 
 /** Whether a line is the rule under a first-level or second-level heading. */
 const headingRule = (line: string | undefined): boolean =>
@@ -72,6 +77,7 @@ const sharedHeader = [
   "Toolchain",
   "Provider kind",
   "Link kind",
+  "Library",
   "Build configurations",
   "Status",
   "Deployment dependency added",
@@ -113,7 +119,7 @@ const publishesStatus = (line: string): boolean =>
  * Hongdown writes as a text line over a rule of `=` or `-`.
  *
  * The check compares what a reader sees, so the table must have the shape
- * Hongdown gives it. Every row starts with `|`, the header names the eight
+ * Hongdown gives it. Every row starts with `|`, the header names the nine
  * columns in order, and no other line of the section holds a `|`: a second
  * table, or a row Markdown accepts without its leading `|`, would otherwise
  * be published without being compared. A comment delimiter is refused
@@ -164,11 +170,12 @@ function readSection(
       toolchain: single(1),
       provider: single(2),
       link: single(3),
-      configurations: codeSpans(cells[4] ?? ""),
-      status: single(5),
+      library: single(4),
+      configurations: codeSpans(cells[5] ?? ""),
+      status: single(6),
       // A link written inside a code span is text, not a link.
       evidence: [
-        ...(cells[7] ?? "")
+        ...(cells[8] ?? "")
           .replace(/`[^`]*`/gu, "")
           .matchAll(/\]\(([^)\s]+)\)/gu),
       ].map((match) => match[1]!.replace(/#.*$/u, "")),
@@ -195,9 +202,9 @@ function readSection(
 /**
  * The rows of the table in the section with this heading, or undefined when
  * the section or its table is missing. The columns are the target,
- * toolchain, provider kind, link kind, configurations, status, deployment
- * dependency, and records. Each of the first four and the status hold one
- * code span and nothing else.
+ * toolchain, provider kind, link kind, library, configurations, status,
+ * deployment dependency, and records. The first five cells and the status
+ * each hold one code span and nothing else.
  */
 export function parseCombinationTable(
   text: string,

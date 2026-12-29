@@ -141,6 +141,9 @@ The private runtime units own these parts:
     *runtime\_private\_operation.h* declares the offer behind the private
     module `oseo:private/operation`, which this unit added to the
     reservation. An operation uses no heap kind, code ID, or intrinsic slot.
+ -  *tests/ffi-probes/digest/* owns the private SHA-256 bridge, its provider
+    context, and the worker's input and result. It uses the existing handle
+    and completion contracts and adds no default asset or identifier.
  -  *packages/cli/src/native-symbols.ts* checks the names that a provider
     archive defines against the runtime archive, generated names, and the
     target's system libraries. It then reports which providers the linker chose

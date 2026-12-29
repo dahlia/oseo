@@ -79,6 +79,9 @@ export const nodeShardCosts = {
     // Provisional: one loaded local run each, pending CI.
     "tests/property/ffi-completion.property.test.ts": 40,
     "tests/runtime-ffi-completion.test.ts": 120,
+    // Provisional digest estimates pending CI measurements.
+    "tests/property/ffi-digest.property.test.ts": 45,
+    "tests/runtime-ffi-digest-probe.test.ts": 120,
     "packages/runtime-c/tests/dense-index.test.ts": 42,
     "tests/annex-b-mixed-core-native.test.ts": 49,
     "tests/annexb-function-declarations-native.test.ts": 56,
@@ -257,6 +260,9 @@ export const nodeShardCosts = {
     // Provisional: the Linux estimates, pending CI.
     "tests/property/ffi-completion.property.test.ts": 40,
     "tests/runtime-ffi-completion.test.ts": 120,
+    // Provisional digest estimates pending CI measurements.
+    "tests/property/ffi-digest.property.test.ts": 45,
+    "tests/runtime-ffi-digest-probe.test.ts": 120,
     "packages/runtime-c/tests/dense-index.test.ts": 54,
     "tests/annex-b-mixed-core-native.test.ts": 61,
     "tests/annexb-function-declarations-native.test.ts": 43,
