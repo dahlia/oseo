@@ -4,367 +4,288 @@ ADR 0033: Installed package resolution and real-path module identity
 Status
 ------
 
-Proposed, 2026-11-03, for the first delivery unit of
-[*PLAN-PKG.md*](../../PLAN-PKG.md). Until it is accepted, the file resolver
-in *packages/host/src/index.ts* stays the only resolver, and
-[ADR 0009](./0009-module-identity-and-linking.md) governs module identity
-unchanged.
-
-When accepted, this record amends ADR 0009's identity rule: the canonical
-identity of a file module becomes the `file:` URL of its resolved real path.
-ADR 0009's owned resolver boundary, one-instance rule, live cells, linking
-order, and deterministic graph evidence stay in force, as does its treatment
-of import attributes, JSON modules, `import.meta`, and export forms.
-[ADR 0016](./0016-dynamic-source-boundary.md) is unchanged: nothing here
-loads source after the executable starts.
+Proposed on 2026-11-03 for delivery step 1 of
+[*PLAN-PKG.md*](../../PLAN-PKG.md). Acceptance is a maintainer decision.
+This record amends the file identity rule in
+[ADR 0009](./0009-module-identity-and-linking.md) upon acceptance. The
+resolver and loader remain replaceable host policies. Linking order,
+live cells, export semantics, JSON modules, and import attributes retain
+their current contracts. [ADR 0016](./0016-dynamic-source-boundary.md)
+continues to govern source loading after startup.
 
 
 Context
 -------
 
-The M4 graph builder accepts `./` and `../` specifiers and rejects every
-other specifier with one diagnostic. A program cannot import a package that
-npm, pnpm, or Yarn installed into *node\_modules*, even when the package is
-published as ECMAScript modules and uses nothing outside the language.
+The file resolver accepts exact relative requests beginning with `./`
+or `../`. It also recognizes the existing source-free modules
+`node:process` and `node:fs` and registered private intrinsic IDs. It
+rejects absolute file specifiers and bare package names. Both compiler
+hosts normalize URL spelling without resolving symlinks. Graph discovery
+is asynchronous, but its resolver calls are synchronous. On failure the
+graph builder returns diagnostics without the observations it collected.
+`Diagnostic` exposes source locations and optional free-text notes.
 
-On 2026-11-02 the maintainer approved a package track that makes such
-packages importable before Node.js compatibility exists, and separated it
-from M7. The track's plan says the architecture decision that opens it
-freezes the resolution contract. This record is that decision.
-
-Four properties of the current implementation shape it:
-
- -  `ModuleResolver` is synchronous, although the graph builder that calls
-    it is asynchronous. A resolver that reads *package.json* files cannot
-    stay synchronous without reading the whole install tree first.
- -  `canonicalizeFileModuleUrl` normalizes the spelling of a `file:` URL and
-    does not resolve symbolic links. Because pnpm installs every package
-    once under *node\_modules/.pnpm/* and links it into place, the same file
-    would receive one identity per link, and a dependency placed beside the
-    real location would not be found from the link.
- -  `Diagnostic` carries a code, a source identifier, ranges, a message, and
-    free-text notes. A failure inside a dependency cannot say which package,
-    version, condition path, or importer chain led to it, and the
-    compatibility laboratory cannot aggregate free text.
- -  The graph builder returns no graph when any diagnostic exists. The
-    modules it resolved before the failure are discarded, so a scenario
-    record cannot say how far resolution reached.
-
-The audit of 48 pinned packages in
-[*docs/evidence/package-audit/README.md*](../evidence/package-audit/README.md)
-found 13 whose selected ESM graph needs only a resolver, 9 that also need an
-M6 web global, and 26 that reach CommonJS, `node:` modules, Node.js globals,
-`eval`, or a `Function` constructor. Three defects in the first version of
-that audit decide the contract below: a fixed condition preference order
-instead of manifest key order selected files that Node.js would not select;
-reading `type` from the package root instead of the nearest *package.json*
-classified the ESM build of `yaml` as CommonJS; and a `Function` alias such as
-`const F = Function` escaped the dynamic-source check in `zod` 4 and `eta`.
-
-The [static-specifier import design](../static-specifier-import-design.md)
-turns a literal `import()` into a static edge served by the same injected
-resolver and loader. Those edges will carry bare specifiers as soon as this
-resolver exists.
-
-
-Required contract
------------------
-
-The package track needs:
-
- -  one published algorithm for bare specifiers, `exports`, and `imports`,
-    with every deliberate difference listed, so that a package which works
-    under Node.js with the same conditions resolves to the same files;
- -  a fixed active condition set and a fixed rule for how conditions are
-    matched, because the selected file decides which implementation Oseo
-    compiles;
- -  a module format rule that never reports a format mismatch as a syntax
-    error, so that CommonJS findings are counted as M7 work rather than as
-    compiler failures;
- -  one identity per installed file under npm, pnpm, and Yarn layouts, with
-    no merging of distinct installations;
- -  a resolver boundary that the Node.js and Deno compiler hosts share, that
-    is testable without a file system, and that never consults the host
-    runtime's own resolver;
- -  structured provenance on every resolution and package diagnostic; and
- -  a record of what resolution visited, returned whether or not a graph is
-    returned, so that the laboratory can say where and how far a scenario
-    failed.
-
-
-Alternatives considered
------------------------
-
-### Resolution algorithm
-
-1.  **Delegate to the host runtime**, through `import.meta.resolve()` under
-    Node.js or the equivalent under Deno. Rejected. The host runtime's
-    version would decide which file Oseo compiles, the two hosts would
-    disagree, and neither exposes the condition path or the manifest it
-    read.
-2.  **Define an Oseo-specific convention**, such as resolving only through
-    an `oseo` field. Rejected. No installed package carries it, so nothing
-    would resolve on the first day, and authors would have to publish for
-    Oseo specifically.
-3.  **Reimplement the Node.js ECMAScript module resolution for the
-    constructs Oseo admits**, with a listed set of deliberate differences.
-    Selected.
-
-### Active conditions
-
-1.  **A priority list `oseo`, `import`, `default`.** Rejected. Node.js
-    matches `exports` conditions in the manifest's key order against a set
-    of active conditions. A priority list would select a different file than
-    Node.js from a manifest whose `import` key precedes `oseo`, and package
-    authors write manifests for the key-order rule.
-2.  **Also activate `node`.** Rejected. A `node` entry promises the Node.js
-    API surface, which is M7 work. Activating it because the compiler
-    happens to run under Node.js would select files that fail later for a
-    reason unrelated to the package.
-3.  **Also activate `bun` as a fallback for TypeScript-aware entries.**
-    Rejected for the same reason: a `bun` entry targets Bun's runtime, not
-    a TypeScript source policy.
-4.  **`oseo` and `import` active, `default` always matching, manifest key
-    order.** Selected. A project may add conditions through the
-    command-line surface that [*PLAN-CLI.md*](../../PLAN-CLI.md) defines.
-
-### Module format of an ambiguous `.js` file
-
-1.  **Adopt the syntax detection that Node.js applies** to a `.js` file in
-    a scope without `type`. Deferred. The audit found no early candidate
-    that needs it, and detection would make the format depend on a parse
-    whose result the user cannot see in a manifest.
-2.  **Classify it as CommonJS and report a package format finding.**
-    Selected. The first corpus checkpoint revisits this.
-
-### Module identity
-
-1.  **Keep the normalized URL spelling of ADR 0009.** Rejected by the pnpm
-    layout described above.
-2.  **Identify a package by name and version** and merge instances.
-    Rejected. Two installations of the same version may see different peer
-    dependencies, and a shared instance would run the wrong one.
-3.  **Identify every module by its resolved real path.** Selected. This is
-    the Node.js default.
-
-### Host boundary
-
-1.  **Keep the synchronous resolver and build a frozen index of the whole
-    install tree before resolution.** Rejected. It reads every manifest
-    under *node\_modules* for every build, it cannot be implemented by an
-    in-memory or remote host, and a tree that changes between the index and
-    the read is not detected.
-2.  **An asynchronous resolver that reads the file system directly.**
-    Rejected as the only layer. The resolution rules could then be tested
-    only against real directories.
-3.  **An asynchronous `ModuleResolver`, a package index that reads and
-    memoizes one package directory at a time, and a pure resolution core
-    over that index.** Selected. The core is tested against fixture indexes
-    without a file system, and the host index is tested against fixture
-    trees on disk.
-
-### Diagnostics
-
-1.  **Render provenance into the free-text notes.** Rejected. The
-    laboratory and a future multi-diagnostic printer would parse prose.
-2.  **A separate diagnostic type for package failures.** Rejected. Every
-    consumer of `Diagnostic` would branch on two types.
-3.  **One optional structured field on `Diagnostic`,** filled by resolution
-    and package diagnostics and ignored by every existing consumer.
-    Selected.
-
-### Observing a failed build
-
-1.  **Return a partial graph beside the diagnostics.** Rejected. A partial
-    graph could be compiled by mistake, and its shape would depend on the
-    order in which resolution failed.
-2.  **Return a resolution trace, a type distinct from the graph, whether or
-    not a graph is returned.** Selected.
-
-### Postponement
-
-Postponing this record was rejected. Without it the first implementation
-unit would fix the condition rule, the identity rule, and the `Diagnostic`
-shape by code, and the corpus records would be measured against an
-undocumented contract.
+The [package audit](../evidence/package-audit/README.md) found 13 of 48
+pinned packages whose selected ESM graph needs only a resolver. Reading
+condition keys in a fixed priority order selected the wrong files.
+Reading `type` only at the package root misclassified the ESM build
+of `yaml`. Both rules affect which source the compiler sees.
 
 
 Decision
 --------
 
-### Specifier classes
+### Specifiers and installed package lookup
 
- -  Relative and absolute `file:` specifiers keep their M4 behavior. They
-    name exact files; no extension is probed and no directory index is
-    assumed.
- -  A bare specifier names a package and an optional subpath. The package
-    directory is the first `node_modules/<name>` found while walking up
-    from the importer's directory after symbolic links are resolved. Scoped
-    names use two path segments.
- -  A specifier beginning with `#` resolves through the `imports` field of
-    the importer's package scope, the nearest enclosing *package.json*. A
-    root project's `imports` never applies inside a dependency.
- -  A package may import itself by name when its scope's `name` matches.
-    The self-reference resolves through that scope's `exports`, never
-    through an installed copy higher in the tree.
- -  `node:` specifiers are classified as a runtime API finding owned by M7,
-    not as a resolution failure. `data:`, `http:`, and `https:` specifiers
-    are rejected; [*PLAN-DYN.md*](../../PLAN-DYN.md) and M6 own remote
-    source.
+Use the [Node.js 24.22.3 ESM resolution algorithm][node-esm] for the
+admitted constructs, with its [resolver implementation][node-resolver]
+as the reference for legacy probes and details that the algorithm summary
+omits. Keep the differences in this record as part of the test oracle.
 
-The authoritative source for the admitted constructs is the resolution
-algorithm specification of the Node.js 24 `node:module` and ECMAScript
-modules documentation: `PACKAGE_RESOLVE`, `PACKAGE_SELF_RESOLVE`,
-`PACKAGE_EXPORTS_RESOLVE`, `PACKAGE_IMPORTS_RESOLVE`,
-`PACKAGE_TARGET_RESOLVE`, and `ESM_FILE_FORMAT`. The applying change records
-the exact documentation revision it implemented against.
+ -  Relative requests and local, absolute `file:` URLs name exact files.
+    Absolute `file:` requests are newly admitted. Plain absolute paths,
+    `data:`, `http:`, `https:`, and other URL schemes are outside this
+    file resolver. Reject encoded path separators and directory imports.
+ -  Keep the existing explicit built-in and private intrinsic dispatch.
+    Other `node:` requests produce a runtime API finding for M7. Bare
+    names go through package lookup even when Node.js reserves that name
+    for a built-in. The compiler host's module table plays no part.
+ -  A bare name has one segment, or two for `@scope/name`, and may be
+    followed by a subpath. Validate the name and subpath before probing.
+    Search ancestor directories from the real importer's directory for
+    the nearest *node\_modules/<name>*, skipping redundant
+    *node\_modules/node\_modules/* probes. Select the nearest existing
+    package directory. A missing export, bad manifest, unreadable input,
+    or missing target in that package fails there. A higher copy cannot
+    satisfy the request. npm, pnpm, and Yarn's node-modules linker fit
+    this walk. Yarn Plug'n'Play, package maps, and host resolver hooks
+    are outside it.
+ -  A package scope for `imports`, `type`, and self-reference is the
+    nearest enclosing *package.json* from the real path. Stop at a
+    *node\_modules/* boundary or the selected installed root, including
+    when a symlink puts that root elsewhere. A nested manifest can
+    define a narrower scope. The enclosing project's manifest cannot
+    supply a dependency's missing scope. A malformed manifest is a
+    package convention finding. An unreadable manifest is a resolution
+    finding with the I/O failure.
+ -  Self-reference takes precedence over the walk when the scope's
+    `name` matches and `exports` is present and non-null. A blocked or
+    missing self export fails there. A same-name scope without non-null
+    `exports` uses ordinary bare lookup.
+ -  A `#` request resolves through the importer's scope's `imports`.
+    Support exact keys and patterns. A local target follows the same
+    validation as `exports`. An external bare target uses the same
+    condition set and starts package lookup at the declaring scope.
+    Missing aliases and unsupported target schemes fail at the request.
 
-### Conditional exports
+Literal `import()` resolves through the same contract as a static
+request, including for a Script referrer. It remains a discovery edge,
+with evaluation deferred to the call as described by the
+[static-specifier import design](../static-specifier-import-design.md).
+Both forms use the same compiled module instance.
 
- -  The active condition set for executable source is `oseo` and `import`.
-    `default` always matches. Keys are visited in the manifest's own order
-    and the first key that is active or `default` wins. Oseo does not
-    reorder `oseo` ahead of `import`; an author who wants Oseo to select a
-    different file writes the `oseo` key first.
- -  `types`, `node`, `browser`, `deno`, `bun`, `development`, and
-    `production` are never active by default. Running the compiler under
-    Node.js does not activate `node`. A project may add conditions
-    through the command-line surface of [*PLAN-CLI.md*](../../PLAN-CLI.md);
-    `types` is rejected there because a declaration file is not executable
-    source.
- -  Subpath keys match exactly first, then by pattern with the longest
-    matching prefix. A `null` target blocks the subpath. An array target is
-    tried in order, and an entry is skipped only when its target is
-    syntactically invalid, never because its file is missing.
- -  A target must begin with `./`, stay inside the package, and contain no
-    *node\_modules* segment. A manifest that mixes subpath keys and
-    condition keys at the same level is invalid and is reported as a package
-    convention finding.
- -  When a package has `exports`, a subpath it does not export is a
-    resolution failure. The resolver never falls back to `main` or to the
-    real file path.
- -  When a package has no `exports`, the root resolves through `main` with
-    the legacy probes that Node.js applies, and a deep import names an exact
-    file. The non-standard `module`, `browser`, and top-level `source`
-    fields are ignored.
- -  A selected target that fails to compile is reported. The resolver does
-    not retry another condition, because that would compile a different
-    implementation than the one the author selected.
+[node-esm]: https://github.com/nodejs/node/blob/v24.22.3/doc/api/esm.md#resolution-algorithm-specification
+[node-resolver]: https://github.com/nodejs/node/blob/v24.22.3/lib/internal/modules/esm/resolve.js
+
+### Package maps and conditions
+
+`oseo` and `import` are active for executable source. `default` always
+matches. Visit condition keys in manifest order. Descend into an active
+branch, and continue to the next eligible key only when the branch
+returns no match. A selected `null` or an invalid target terminates that
+condition object. The compiler's host and requested native target add
+no conditions. `node`, `node-addons`, `require`, `module-sync`,
+`browser`, `deno`, `bun`, `development`, `production`, and `types`
+are inactive by default. The future command-line surface may add
+conditions under [*PLAN-CLI.md*](../../PLAN-CLI.md). Reject `types` as
+an executable condition there and in the resolver's option validation.
+
+ -  Accept the root export shorthand and subpath maps. Reject a mixed
+    subpath and condition object and numeric condition keys. Match
+    exact keys before single-wildcard patterns. Compare pattern prefixes
+    before the wildcard by length, then the full key by length. A winning
+    key controls the request even when it blocks it.
+ -  In a target array, examine entries in order. Continue past unmatched
+    entries, invalid package targets, and `null` as in the pinned Node.js
+    algorithm. Return the first concrete target. If the array is
+    exhausted, return the last invalid-target error or `null` that it
+    recorded. A later `null` clears an earlier invalid-target error.
+    Return no match if every entry was unmatched. An empty array blocks
+    the request. A selected file's absence, format, or compile error
+    never causes a retry in a map or array.
+ -  A local map target must start with `./`. Reject `.`, `..`,
+    *node\_modules*, and encoded variants as path segments after that
+    prefix, including in wildcard substitution. Reject encoded path
+    separators. Check lexical containment and real-path containment.
+    Oseo rejects targets escaping through symlinks even where Node.js
+    permits them. The initial symlink to an installed package directory
+    is followed before this check.
+ -  With non-null `exports`, an unexported or blocked subpath fails.
+    Absent or top-level null `exports` permits the legacy root fallback.
+    Try string `main` exactly, then its *.js*, *.json*, and *.node*
+    variants, then the three index variants under `main`, then those
+    under the package root. Skip missing probe files. A deep request
+    names an exact file. Keep these paths inside the selected package in
+    both their lexical and real forms. Ignore the top-level `module`,
+    `browser`, and `source` fields. These probes select files even
+    when their formats are outside the profile.
+
+Record the manifest and matched map key, condition keys, and array indices
+that selected a target. An external `imports` mapping can add a second
+selection through another package's `exports` to the same path.
+Condition and array order govern selection before opening the target file.
 
 ### Module format
 
- -  `.mjs` is a module and `.cjs` is CommonJS. `.js` follows the `type`
-    field of the nearest enclosing *package.json*; a nested manifest
-    overrides the package root.
- -  A `.js` file whose scope has no `type` is CommonJS.
- -  A CommonJS entry, a CommonJS file reached by a static import, and a
-    `require`-only export branch are three distinct package format
-    findings. None is reported as a syntax error, and none is compiled.
- -  JSON modules keep the ADR 0009 contract: a `with { type: "json" }`
-    attribute, a default export, and module-kind validation.
- -  A `.ts` or `.mts` file is admitted as source when its syntax is within
-    the admitted profile. Until the TypeScript source unit of
-    [*PLAN-PKG.md*](../../PLAN-PKG.md) lands, a package that selects such a
-    file reports the first rejected construct with package provenance.
+Classify a file inside an installed package before it reaches the
+frontend. Outside that package policy, keep existing project entry goal
+selection and explicit local module and JSON behavior.
 
-### Identity
+ -  *.mjs* is ESM. *.cjs* is CommonJS. *.js* is ESM when the closest
+    package scope has `type: "module"`. Missing `type`, missing scope,
+    `type: "commonjs"`, and unrecognized `type` values classify an
+    installed *.js* file as CommonJS. Omit syntax detection.
+ -  Distinguish a CommonJS entry reached across a package boundary, a
+    CommonJS dependency reached from within its own package, and a
+    `require`-only package map. The last case applies when normal target
+    selection returns no match and
+    repeating selection for that key with `import` removed and `require`
+    added selects a concrete target through a `require` branch. Use this
+    check only for classification. A blocked key, invalid target, or
+    missing selected file keeps its own finding. None of these CommonJS
+    cases reaches the frontend.
+ -  *.json* keeps the `with { type: "json" }` attribute, default-only
+    export, and module-kind checks of ADR 0009 for static requests.
+    Literal `import()` retains its existing options and JSON limits.
+ -  *.ts* and *.mts* use the existing executable TypeScript profile as
+    ESM, with exact specifiers and no *.js* to *.ts* substitution. The
+    later TypeScript unit tests and measures installed source. Report
+    a rejected executable construct with package provenance. *.cts* is
+    a CommonJS format finding. Declaration files, native addons (*.node*),
+    and unknown extensions receive distinct findings before parsing.
+    Package FFI declarations require a later, explicit admission policy.
 
- -  The canonical identity of every file module, including the entry and
-    every relative import, is the `file:` URL of its resolved real path.
-    Canonical identity remains a URL, so in-memory and custom loaders keep
-    the ADR 0009 representation.
- -  The specifier as written and the symbolic link target are recorded in
-    the resolution trace. Diagnostics show the path the user wrote.
- -  Two package instances are never merged because their name, version, or
-    content match.
+### Identity and host boundary
 
-### Host boundary
+Every file module, including the entry, has the canonical `file:` URL
+of its resolved real path. Drop query and fragment from file identity.
+Node.js keeps these suffixes as instance selectors. Oseo records them
+on the written request and shares the instance and its canonical
+`import.meta.url`. Symlink aliases collapse. Distinct real paths
+stay distinct, including hard links and byte-identical copies. A package
+instance is the real directory selected by package lookup. Within that
+root, relative files carry its instance unless a nested dependency
+boundary intervenes. A file reached by a direct path can be attributed
+from its real installed directory. Keep ownership unassigned where it
+cannot be determined, and let a later lookup record the known instance
+without creating another module. Name, version, and hash are observations
+about an instance. Preserve the original
+specifier and the selected URL before real-path normalization for
+diagnostics. Custom and in-memory loaders continue to supply canonical
+URLs without a host filesystem lookup.
 
- -  `ModuleResolver.resolve()` returns a promise. The graph builder already
-    awaits each resolution.
- -  The host implementation is a package index plus a pure resolution core.
-    The index reads one package directory on demand, memoizes it, and
-    records the manifest digest and real path it read. The core takes the
-    index and a specifier and never touches the file system. Both compiler
-    hosts use the same core.
- -  The host never calls `require.resolve()`, `import.meta.resolve()`, or a
-    Deno equivalent.
+Make `ModuleResolver.resolve()` return a promise. Discovery awaits
+resolution in source order without changing evaluation order, and applies
+the existing trust checks on each relevant edge, including repeated
+requests. Canonicalize file entry and Script referrer paths through the
+same host boundary. Registered private entries still use their existing
+file-identity guard.
+
+The resolver result carries request observations on success and failure
+along with the existing canonical ID and diagnostics where available.
+The loader reports source and format observations for the selected ID.
+The graph builder associates those facts with the request occurrence
+and supplies its origin chain. The host does not need to know how the
+compiler reached the importer.
+
+Both compiler hosts share one deterministic resolution core over an
+injected, read-only index. Only the per-build host index performs filesystem
+operations. It looks up directories and manifests on demand. Keep missing
+entries distinct from I/O errors. Memoize observations, including misses,
+within one build. Record SHA-256 of the raw manifest and file source
+bytes used by the build. For a synthetic module, record the identity and
+digest supplied by its loader when available. A subsequent build starts
+with a fresh index. Contradictory
+observations in one build fail with a diagnostic. This is a record of
+observed inputs. It provides no atomic snapshot across unrelated files.
 
 ### Provenance and trace
 
- -  `Diagnostic` gains one optional field for package provenance: package
-    name and version, package directory, the condition path that selected
-    the file, and the importer chain from the entry. The first rendered line
-    does not change; the rendered notes gain the provenance. Only resolution
-    and package diagnostics fill the field at first.
- -  The graph builder returns a resolution trace whether or not it returns
-    a graph: every module visited, every edge with its specifier, selected
-    condition path, real path, and format, every manifest digest read, and
-    every failed edge with its diagnostic. The trace is a separate type from
-    the graph and cannot be compiled.
- -  The trace, the compiler version, the active conditions, the package
-    instances and versions, the manifest and source digests, and the
-    real-path map form the build's reproducibility record. The source hash
-    in the graph is a content identity, not an integrity proof. Oseo does
-    not read lockfiles; the laboratory records the install tool, its
-    version, and the lockfile digest beside the trace.
- -  Printing more than the first diagnostic is a command-line change under
-    [*PLAN-CLI.md*](../../PLAN-CLI.md).
+Add optional `packageProvenance` to `Diagnostic`. Populate it for
+package resolution, loading, parsing, linking, and compilation findings
+where the graph can associate the diagnostic with a package. Retain the
+diagnostic's code, range, and first-line format. Render structured
+provenance as notes. Preserve existing notes and unrelated diagnostics.
 
-### Literal `import()` requests
+| Provenance field | Contents                                                                                                                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `classification` | Stable category for resolution, format, convention, language, runtime API, or native dependency. Include a stable reason within the category.                                                             |
+| `package`        | Requested package name, observed manifest name and version, canonical instance directory, and root manifest reference where known. Distinguish the selected target's package from the importer's package. |
+| `selection`      | Ordered map steps giving manifest reference, map field, exact or pattern key, and path of condition keys and array indices. Empty when a map was unnecessary.                                             |
+| `importerChain`  | Ordered request sites from the module or Script root to the failure, with referrer kind and ID, specifier as written, request kind, and source and byte ranges.                                           |
 
-A literal `import()` edge that the static-specifier import design admits
-resolves through this contract exactly as a static `import` declaration
-does: same condition set, same identity, same provenance, same trace. The
-resolver receives the same request whichever syntactic form produced the
-edge, and nothing in this record admits loading after start.
+Omit facts that lookup could not establish, such as a missing package's
+version or real directory. When multiple paths reach a failed module,
+use the first discovery path for its module diagnostic. Edge diagnostics
+use their own request path. A local resolution failure can carry its
+classification and chain with no package.
 
+Return a versioned `ModuleResolutionTrace` beside the graph result
+and Script request result, including when discovery fails and no graph
+or closure is returned. Give it its own discriminant.
 
-Consequences
-------------
+| Trace records       | Contents                                                                                                                                                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Roots and policy    | Written entry and Script paths when available, their canonical IDs, and the active condition set. Record `default` separately as an unconditional match.                                                                           |
+| Module visits       | Canonical ID, file or synthetic kind, format, observed instance and scope if known, source digest when read, and load or parse outcome.                                                                                            |
+| Request occurrences | Ordered referrer, request kind, source and byte ranges, written specifier and attributes, package and map selection, selected URL and canonical destination when known, format, and outcome. Retain aliases and repeated requests. |
+| Manifest reads      | Observed URL, canonical URL, digest of bytes read, parse outcome, and name and version when available. Include nested scopes used solely to classify format.                                                                       |
+| Failures            | Diagnostic and a reference to its request or module visit when known. Include failures before lookup and failures of the selected target.                                                                                          |
 
-A package that works under Node.js 24 with the `import` condition resolves to
-the same files under Oseo unless it relies on a listed difference: an
-inactive `node` condition, an ignored `module` or `browser` field, syntax
-detection of an untyped `.js` file, or a `node:` specifier. Each difference
-is recorded in the trace. None of them silently selects a different file.
+Use stable discovery and source order, independent of I/O completion.
+Record consulted manifests and their outcomes even when a request has no
+canonical target. Distinguish observed facts from absent facts. Scope and
+instance references point to trace records, so a nested `type` manifest does
+not replace the package root's identity. Preserve both module-wide failures and
+their reachable request occurrences without duplicating diagnostics. The trace
+carries observations only. Native compilation still requires a complete,
+validated graph. Keep discovery evidence when later linking or compilation
+rejects the graph.
 
-The `oseo` condition exists from the first resolver release even though the
-TypeScript source unit that makes it useful comes later. An author who adds
-it before that unit lands selects a file that the frontend may reject, with
-provenance that names the condition.
-
-Every consumer of `Diagnostic` keeps working. The command line keeps
-printing the first diagnostic until [*PLAN-CLI.md*](../../PLAN-CLI.md)
-changes it, but the text it prints already carries the package and condition
-path.
-
-The compiler core can test package resolution against fixture indexes
-without a file system, as ADR 0009 already allows for graph semantics. The
-Node.js and Deno hosts must produce the same trace from the same tree, which
-the plan's verification section checks.
-
-Real-path identity changes the identity of every existing file module whose
-path contains a symbolic link. Existing alias, cycle, live-binding, and JSON
-tests must pass unchanged under the new rule before the first installed
-package is resolved.
+Record compiler version and target alongside the trace for scenario replay.
+The laboratory adds the install tool, version, and lockfile digest.
+Oseo reads the installed tree and does not parse lockfiles. The graph's
+existing source hash identifies content without attesting to installation
+integrity. The trace and its digests grant no FFI approval.
 
 
-Revisit triggers
-----------------
+Alternatives considered
+-----------------------
 
- -  A corpus result shows that an early package depends on Node.js syntax
-    detection of an untyped `.js` file. The format section is then
-    reconsidered with that record.
- -  M7 admits CommonJS. The format findings here become the input to its
-    loader, and the three CommonJS classifications may need to distinguish
-    more cases.
- -  A host policy, such as a remote or in-memory loader, cannot express its
-    identity as a URL. ADR 0009's replacement trigger already names this
-    case.
- -  The maintainer activates another condition by default or adds a project
-    manifest field for conditions. That changes the condition section and
-    the reproducibility record.
- -  A package manager layout that neither real paths nor the walk-up rule
-    describe appears in the corpus. Yarn Plug'n'Play is the known example
-    and is outside this record.
+| Alternative                                                     | Reason it was rejected or deferred                                                                                               |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Delegate to Node.js or Deno resolution                          | Host options and versions would determine selection and omit the manifest and condition path.                                    |
+| Require an Oseo-specific package entry                          | Existing packages would need to republish before the first checkpoint.                                                           |
+| Prioritize `oseo` over `import` or enable host conditions       | Reordering changes author-selected branches. Host conditions can select a runtime API surface Oseo lacks.                        |
+| Detect ESM syntax in ambiguous installed *.js*                  | This makes format depend on a parse. The first corpus can show whether the omission is material.                                 |
+| Keep lexical URL identity or merge on name and version          | Lexical identity splits symlink aliases and misplaces pnpm dependency lookup. Two copies of a version can see different peers.   |
+| Build a synchronous index of the entire install                 | It reads unrelated packages on every build. A lazy injected index supports file and fixture hosts with the same rules.           |
+| Put provenance only in rendered notes or return a partial graph | Notes force tools to parse prose. A partial graph could enter native compilation. A typed trace serves both success and failure. |
+
+
+Consequences and revisit triggers
+---------------------------------
+
+Compare package selection with the pinned Node.js reference on admitted
+inputs using equivalent conditions. The Node.js process supplies some
+default conditions itself, so differential cases must isolate those
+defaults or assert the documented divergence. Check both host adapters
+against the same tree and keep failures in the comparison.
+
+Revisit syntax detection when a first-checkpoint or subsequent corpus case
+depends on it. Revisit format categories when M7 can load CommonJS or
+native addons. A measured need for host-specific conditions, path-suffix
+instances, or an install layout outside the walk triggers a change to
+the contract and trace version where needed. Revisit the identity
+representation if an admitted host cannot express it as a canonical URL.
