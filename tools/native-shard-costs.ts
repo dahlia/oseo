@@ -197,6 +197,7 @@ export const nativeShardCosts = {
   "linux-x86_64-gnu": {
     // One fixture build plus short command sequences, pending CI.
     "tests/property/ffi-lease.property.test.ts": 90,
+    "tests/property/ffi-bigint-probe.property.test.ts": 90,
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 60,
     // Local extended run, tree 19dccac4: one registration, 81.403059 ms.
@@ -391,6 +392,7 @@ export const nativeShardCosts = {
   "macos-aarch64": {
     // One fixture build plus short command sequences, pending CI.
     "tests/property/ffi-lease.property.test.ts": 90,
+    "tests/property/ffi-bigint-probe.property.test.ts": 90,
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 60,
     "tests/property/ffi-completion.property.test.ts": 45,

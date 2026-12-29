@@ -96,6 +96,9 @@ The private runtime units own these parts:
     and canonical form of `RuntimeInput.ffiCapabilities`. It adds no runtime
     assets or identifiers; a unit that implements a capability registers data
     and owns its own native side.
+ -  The private limb view section of *runtime\_bigint.c* roots immutable
+    BigInt operands and publishes normalized results from a separate scratch
+    lease. *runtime\_private\_bigint.h* declares the scoped entry boundary.
  -  *runtime\_ffi\_lease.c* owns the exclusive scratch lease, the root for
     its token, and the initialized prefix. *runtime\_private\_lease.h*
     declares the activation that a generated entry releases on exit.
