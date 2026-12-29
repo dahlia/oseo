@@ -2981,3 +2981,51 @@ test("follows a manifest path that only a request resolved", async () => {
     );
   }
 });
+
+test("rejects contents of a manifest that was not read", async () => {
+  const [manifest] = widgetObservation.manifests;
+  const { canonicalUrl } = manifest;
+  const plain = { canonicalId: widgetId, diagnostics: [] };
+  const { manifestUrl, name, rootUrl } = widgetObservation.package;
+  for (const outcome of ["missing", "unreadable"] as const) {
+    const failed = { manifests: [{ observedUrl: canonicalUrl, outcome }] };
+    for (const [observation, field] of [
+      [{ manifests: [manifest] }, "manifest outcome"],
+      [{ package: { manifestUrl, name, rootUrl } }, "package outcome"],
+    ] as const) {
+      for (const [first, second, expected] of [
+        [failed, observation, field],
+        [observation, failed, "manifest outcome"],
+      ] as const) {
+        // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+        const result = await buildTrace({
+          modules: { [traceEntry]: [{ value: "first" }, { value: "second" }] },
+          resolutions: {
+            first: { ...plain, observation: first },
+            second: { ...plain, observation: second },
+          },
+        });
+        assert.deepEqual(
+          result.diagnostics.map(({ message }) => message),
+          contradictory(expected),
+        );
+      }
+    }
+
+    // Repeating the failure, or finding another file, is consistent.
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const consistent = await buildTrace({
+      modules: { [traceEntry]: [{ value: "first" }, { value: "second" }] },
+      resolutions: {
+        first: { ...plain, observation: failed },
+        second: {
+          ...plain,
+          observation: {
+            manifests: [...failed.manifests, widgetObservation.manifests[1]],
+          },
+        },
+      },
+    });
+    assert.deepEqual(consistent.diagnostics, []);
+  }
+});

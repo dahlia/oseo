@@ -440,10 +440,20 @@ export function createModuleTraceRecorder(
   ): string | undefined => {
     const observed = known({ digest, name, outcome, version });
     const earlier = canonicalFacts.get(canonicalUrl);
-    canonicalFacts.set(canonicalUrl, { ...observed, ...earlier });
-    return earlier == null
-      ? undefined
-      : contradiction<ManifestFacts>(earlier, observed, manifestFacts);
+    const merged: ManifestFacts = { ...observed, ...earlier };
+    canonicalFacts.set(canonicalUrl, merged);
+    const field =
+      earlier == null
+        ? undefined
+        : contradiction<ManifestFacts>(earlier, observed, manifestFacts);
+    if (field != null) return field;
+    // A file that could not be read has no contents to report.
+    const unread =
+      merged.outcome === "missing" || merged.outcome === "unreadable";
+    return unread &&
+      (merged.digest ?? merged.name ?? merged.version) !== undefined
+      ? "outcome"
+      : undefined;
   };
 
   /** Record one manifest lookup and return the first fact it contradicts. */
@@ -461,12 +471,11 @@ export function createModuleTraceRecorder(
       earlier == null
         ? undefined
         : contradiction(earlier, manifest, manifestFacts);
-    // A request may have established where this path leads.
-    const target = merged.canonicalUrl ?? destinations.get(observedUrl);
-    return (
-      field ??
-      (target == null ? undefined : observeCanonicalManifest(target, merged))
-    );
+    // A request may have established where this path leads. A failed lookup
+    // often cannot, and its path may itself be the canonical one.
+    const target =
+      merged.canonicalUrl ?? destinations.get(observedUrl) ?? observedUrl;
+    return field ?? observeCanonicalManifest(target, merged);
   };
 
   const observePackage = (
