@@ -45,6 +45,8 @@ interface FfiCapabilityEmitter {
 
 const emitters = {
   table: { module: "oseo:private/table", emit: emitFfiTables },
+  // The native header supplies all declarations. Require the per-entry grant.
+  "bigint-limb": { module: "oseo:private/bigint", emit: () => "" },
   hook: { emit: (grants, _assets, entry) => emitFfiHooks(grants, entry) },
 } satisfies Partial<Record<FfiCapability["kind"], FfiCapabilityEmitter>>;
 

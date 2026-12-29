@@ -102,6 +102,7 @@ export type FfiValueSlot = "key" | "value" | "callable";
 /** One trusted runtime extension that a runtime grants to named entries. */
 export type FfiCapability =
   | { readonly kind: "lease"; readonly width: FfiScalarBits }
+  | { readonly kind: "bigint-limb" }
   | { readonly kind: "arena"; readonly records: readonly FfiRecordLayout[] }
   | { readonly kind: "table"; readonly table: FfiTableLayout }
   | {
@@ -254,6 +255,8 @@ function copyContract(contract: FfiHookContract): FfiHookContract {
 
 function copyCapability(capability: FfiCapability): FfiCapability {
   switch (capability.kind) {
+    case "bigint-limb":
+      return Object.freeze({ kind: capability.kind });
     case "lease":
       return Object.freeze({ kind: capability.kind, width: capability.width });
     case "arena":
@@ -402,6 +405,8 @@ function capabilityFault(
   context: FfiCapabilityContext,
 ): string | undefined {
   switch (capability.kind) {
+    case "bigint-limb":
+      return undefined;
     case "lease":
       return scalarBits.has(capability.width)
         ? undefined
@@ -594,6 +599,8 @@ function contractRecord(
 
 function capabilityRecord(capability: FfiCapability): FfiCapabilityRecord {
   switch (capability.kind) {
+    case "bigint-limb":
+      return [capability.kind];
     case "lease":
       return [capability.kind, capability.width];
     case "arena":

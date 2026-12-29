@@ -353,6 +353,9 @@ deno test -A tests/runtime-ffi-scalars.test.ts \
   "deno test -A tests/runtime-ffi-cstring.test.ts",
   "deno test -A tests/runtime-ffi-format.test.ts",
   "deno test -A tests/runtime-ffi-handles.test.ts",
+  "deno test -A tests/runtime-ffi-limbs.test.ts",
+  "deno test -A tests/runtime-ffi-bigint-probe.test.ts",
+  "deno test -A tests/property/ffi-bigint-probe.property.test.ts",
   "deno test -A tests/runtime-ffi-hook.test.ts",
 ]
 

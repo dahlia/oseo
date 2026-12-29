@@ -92,6 +92,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_object.c`
  -  `runtime_object_builtin.c`
  -  `runtime_primitive.c`
+ -  `runtime_private_bigint.h`
  -  `runtime_private_realm.h`
  -  `runtime_private_string.h`
  -  `runtime_private_table.h`

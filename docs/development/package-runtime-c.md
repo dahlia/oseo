@@ -49,6 +49,14 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-167`
+--------------------
+
+Trusted entries can read rooted BigInt limbs and publish a normalized
+BigInt from a u32 scratch lease. *runtime\_private\_bigint.h* declares
+the view activation and the checked native publication entry.
+
+
 Runtime ABI `m5-166`
 --------------------
 
