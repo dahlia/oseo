@@ -117,6 +117,7 @@ depends = [
   "check:m5c-exclusion-audit",
   "check:m5c-graph",
   "check:m5c-observation-batches",
+  "check:native-combinations",
   "check:native-host-guards",
   "check:native-toolchains",
   "check:packages",
@@ -214,6 +215,13 @@ run = "node tools/m5c-graph.ts"
 [tasks."check:m5c-observation-batches"]
 description = "Validate the M5c observation batch plan and its owners"
 run = "node tools/m5c-observation-batches.ts"
+
+[tasks."check:native-combinations"]
+description = "Check the published native input combinations and evidence"
+run = '''
+node --test tests/native-combinations-check.test.ts
+node tools/check-native-combinations.ts
+'''
 
 [tasks."check:native-host-guards"]
 description = "Require unsupported-host skips throughout tests/"
@@ -375,6 +383,7 @@ deno test -A tests/runtime-ffi-decimal-probe.test.ts \
   tests/property/ffi-decimal-probe.property.test.ts
 """,
   "deno test -A tests/ffi-symbol-provenance.test.ts",
+  "deno test -A tests/ffi-combinations.test.ts",
 ]
 
 [tasks."test:native"]
