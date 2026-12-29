@@ -21,6 +21,7 @@ import {
   ffiAdapterName,
   resolveFfiHeader,
   type CompilerHost,
+  type FfiBinding,
   type RuntimeInput,
   type TargetDescription,
   type TargetName,
@@ -887,6 +888,11 @@ export interface NativeFfiBinding {
    * the compiler may remove its call.
    */
   readonly unreachable: boolean;
+  /**
+   * Set for the release function of an owned resource. Several headers can
+   * declare one resource, and any of their sources can define its release.
+   */
+  readonly release: boolean;
   readonly provider:
     | { readonly kind: "system"; readonly library: string }
     | {
@@ -910,6 +916,20 @@ function systemLibrary(target: TargetName, library: string): string {
   if (name == null)
     throw new NativeSymbolError(`${target} has no system library ${library}.`);
   return name;
+}
+
+/** Release functions that an adapter refers to through its resource types. */
+function releasesOf(binding: FfiBinding): ReadonlySet<string> {
+  const releases = new Set<string>();
+  const types = [
+    binding.result,
+    ...binding.parameters.map((p) => (p.kind === "output" ? p.scalar : p)),
+  ];
+  for (const type of types) {
+    if (type === "int" || type === "double" || type === "void") continue;
+    if (type.kind === "handle") releases.add(type.release);
+  }
+  return releases;
 }
 
 /** One generated translation unit, by the inputs that it came from. */
@@ -955,25 +975,29 @@ export async function collectFfiBindings(
       )
         throw new NativeSymbolError(`The FFI declaration changed: ${href}.`);
       const { provider } = header;
-      return parsed.declaration.bindings.map(
-        ({ parameters, symbol }, index): NativeFfiBinding => ({
+      const recorded: NativeFfiBinding["provider"] =
+        provider.kind === "system"
+          ? { kind: "system", library: systemLibrary(target, provider.library) }
+          : {
+              kind: "bundled",
+              source: provider.source,
+              index: sources.indexOf(provider.source),
+            };
+      return parsed.declaration.bindings.flatMap((binding, index) => {
+        const record = (symbol: string, release: boolean) => ({
           symbol,
           adapter: ffiAdapterName(runtime.abiVersion, input.moduleIndex, index),
           adapterIndex: sources.indexOf(input.name),
-          unreachable: parameters.filter((p) => p.kind === "lease").length > 1,
-          provider:
-            provider.kind === "system"
-              ? {
-                  kind: "system",
-                  library: systemLibrary(target, provider.library),
-                }
-              : {
-                  kind: "bundled",
-                  source: provider.source,
-                  index: sources.indexOf(provider.source),
-                },
-        }),
-      );
+          unreachable:
+            binding.parameters.filter((p) => p.kind === "lease").length > 1,
+          release,
+          provider: recorded,
+        });
+        const releases = [...releasesOf(binding)];
+        return [record(binding.symbol, false)].concat(
+          releases.map((symbol) => record(symbol, true)),
+        );
+      });
     }),
   );
   return bindings.flat();
@@ -988,6 +1012,8 @@ export interface RuntimeReferences {
   readonly names: ReadonlySet<string>;
   /** Adapters whose call the compiler removed as unreachable. */
   readonly uncalled: ReadonlySet<string>;
+  /** The bundled source that defines each bound symbol. */
+  readonly bundledSources: ReadonlyMap<string, string>;
 }
 
 /**
@@ -1008,6 +1034,7 @@ export async function checkRuntimeArchive(
   const problems: string[] = [];
   const references = new Set<string>();
   const uncalled = new Set<string>();
+  const bundledSources = new Map<string, string>();
   const definitions = new Map<string, number[]>();
   for (const [index, member] of members.entries()) {
     // An SDK header can add either one to a bundled source or an adapter.
@@ -1055,15 +1082,24 @@ export async function checkRuntimeArchive(
       else problems.push(`The adapter for ${symbol} does not refer to it.`);
     }
     const found = definitions.get(symbol) ?? [];
-    const expected = provider.kind === "bundled" ? [provider.index] : [];
-    if (found.join() !== expected.join())
+    const allowed = bindings
+      .filter(
+        (b) =>
+          b === binding ||
+          (binding.release && b.release && b.symbol === symbol),
+      )
+      .flatMap((b) => (b.provider.kind === "bundled" ? [b.provider] : []));
+    const source = allowed.find((b) => b.index === found[0]);
+    if (source != null && found.length === 1)
+      bundledSources.set(symbol, source.source);
+    else if (provider.kind === "bundled" || found.length > 0)
       problems.push(
         `${symbol} is not supplied only by its recorded provider, ` +
           `${recordedProvider(provider)}.`,
       );
   }
   refuse(problems);
-  return { names: references, uncalled };
+  return { names: references, uncalled, bundledSources };
 }
 
 /** The provider that supplied one admitted symbol to an executable. */
@@ -1139,11 +1175,12 @@ export async function checkLinkedSymbols(
     // The linker extracts an adapter only when the program needs it.
     if (references.uncalled.has(adapter) || !image.defined.has(adapter))
       continue;
+    const source = references.bundledSources.get(symbol);
     const found =
       provider.kind === "system"
         ? systemProvider(target, image, symbol, provider.library)
-        : image.defined.has(symbol)
-          ? { symbol, kind: "bundled" as const, source: provider.source }
+        : source != null && image.defined.has(symbol)
+          ? { symbol, kind: "bundled" as const, source }
           : undefined;
     if (found != null) providers.set(symbol, found);
     else

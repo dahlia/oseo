@@ -556,6 +556,7 @@ int oseo_ffi(void) { return smaller(); }
             adapter: "oseo_ffi",
             adapterIndex: 0,
             unreachable,
+            release: false,
             provider: { kind: "system", library: "unused" },
           },
         ]);
@@ -1136,6 +1137,7 @@ void free(void *value) { (void)value; }
         return checkLinkedSymbols(target, plan.executablePath, sdk, [], {
           names: new Set(),
           uncalled: new Set(),
+          bundledSources: new Map(),
         });
       };
       await assert.rejects(
@@ -1152,6 +1154,126 @@ void free(void *value) { (void)value; }
     });
   },
 );
+
+const handles = (name: string) =>
+  new URL(`fixtures/ffi-handles/${name}`, import.meta.url);
+
+const handleAsset = (name: string): RuntimeAsset => ({
+  kind: name.endsWith(".h") ? "header" : "source",
+  name,
+  url: handles(name),
+});
+
+test("reports the release function of a resource", { skip }, async () => {
+  const files = ["handles.h", "handles_other.h"];
+  const generatedInputs = ["handles", "other"].map((name, moduleIndex) => ({
+    kind: "ffi-adapter" as const,
+    moduleIndex,
+    name: `internal_ffi_${moduleIndex}.c`,
+    logicalHeader: files[moduleIndex]!,
+    header: files[moduleIndex]!,
+    provider: files[moduleIndex]!.replace(/h$/u, "c"),
+    url: handles(`${name}.ffi.d.ts`),
+    trustedEntries: [handles("entry.ts").href],
+  }));
+  const runtime: RuntimeInputProvider = {
+    getRuntimeInput: () => ({
+      ...original,
+      assets: [
+        ...original.assets,
+        ...files.map(handleAsset),
+        handleAsset("handles.c"),
+        handleAsset("handles_other.c"),
+      ],
+      generatedInputs: [
+        ...generatedInputs,
+        {
+          kind: "private-ffi-entry",
+          url: handles("entry.ts"),
+          name: "handles_entry.c",
+          exportName: "probe",
+          symbol: "oseo_private_entry_ffi_handles_probe",
+        },
+      ],
+    }),
+  };
+  const adapters = [0, 1]
+    .map((module) => ffiAdapterName(original.abiVersion, module, 0))
+    .join(", ");
+  const source = `#include "oseo_runtime.h"
+typedef OseoResult Adapter(OseoContext *, const OseoValue *, size_t);
+extern Adapter ${adapters};
+static Adapter *volatile kept[] = {${adapters}};
+int main(void) { return kept[0] != NULL && kept[1] != NULL ? 0 : 1; }
+`;
+  const result = await runNativeUnits(
+    {
+      sources: [{ source, sourceName: "driver.c" }],
+      prebuiltObjectPaths: [],
+    },
+    "driver.c",
+    concrete,
+    nativeToolchain,
+    "disabled",
+    undefined,
+    nativeBuildConfiguration,
+    undefined,
+    runtime,
+  );
+  assert.equal(result.exitStatus, 0, result.stderr);
+  // The second header declares a release that the first source defines.
+  for (const symbol of ["context_free", "session_close"])
+    assert.deepEqual(
+      result.nativeSymbols?.find((entry) => entry.symbol === symbol),
+      { symbol, kind: "bundled", source: "handles.c" },
+    );
+});
+
+const releaseBinding = (index: number, release: boolean): NativeFfiBinding => ({
+  symbol: "released",
+  adapter: "oseo_ffi",
+  adapterIndex: 0,
+  unreachable: false,
+  release,
+  provider: { kind: "bundled", source: `${index}.c`, index },
+});
+
+test("a declaring source must define a release", { skip }, async () => {
+  await scratch(async (directory) => {
+    const path = join(directory, "runtime.a");
+    const definition = `void released(void *resource);
+void released(void *resource) { (void)resource; }
+`;
+    for (const target of targets) {
+      const check = async (third: string, release: boolean) => {
+        const sources = {
+          "0.c": `void released(void *resource);
+void oseo_ffi(void *resource);
+void oseo_ffi(void *resource) { released(resource); }
+`,
+          "1.c": "int one(void);\nint one(void) { return 1; }\n",
+          "2.c": third,
+        };
+        await writeFile(path, await archive(directory, target, sources));
+        return await checkRuntimeArchive(target, path, new Map(), [
+          releaseBinding(1, release),
+          releaseBinding(2, release),
+        ]);
+      };
+      // eslint-disable-next-line no-await-in-loop -- One target at a time.
+      const { bundledSources } = await check(definition, true);
+      assert.deepEqual([...bundledSources], [["released", "2.c"]]);
+      const reason = /released is not supplied only by its recorded provider/u;
+      // Without a definition here, an SDK could supply the release instead.
+      const other = "int two(void);\nint two(void) { return 2; }\n";
+      // eslint-disable-next-line no-await-in-loop -- As above.
+      await assert.rejects(check(other, true), reason);
+      // A bound function has exactly the provider of its own header.
+      // eslint-disable-next-line no-await-in-loop -- As above.
+      await assert.rejects(check(definition, false), reason);
+    }
+  });
+});
 
 test("a build without native inputs reports nothing", { skip }, async () => {
   const result = await runNativeUnits(
