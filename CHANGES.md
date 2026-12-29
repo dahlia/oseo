@@ -6,6 +6,8 @@ Version 0.2.0
 
 To be released.
 
+ -  `Math.round()`, `Math.sign()`, `Math.clz32()`, and `Math.imul()` compute
+    their results in TypeScript that is generated into the bundled C runtime.
  -  `encodeURI()` and `encodeURIComponent()` use a scan written in
     TypeScript and generated into the bundled C runtime.
  -  Importing `oseo:private/string` from user code reports the missing

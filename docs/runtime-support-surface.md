@@ -100,6 +100,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_json.c`
  -  `runtime_map.c`
  -  `runtime_math.c`
+ -  `runtime_math_scalar.generated.h`
  -  `runtime_memory.c`
  -  `runtime_module.c`
  -  `runtime_number.c`
@@ -140,6 +141,12 @@ the ordinary runtime assets. The header and its input at
 `packages/runtime-c/runtime-src/uri-encode.ts.txt` carry the MIT notice.
 The fixed C templates in `packages/backend-c/src/private-uri-scan.ts` are
 also MIT. The compiler and development generator stay under GPL.
+
+`runtime_math.c` includes the reviewed `runtime_math_scalar.generated.h` in
+the same way. The header and its inputs in `packages/runtime-c/runtime-src/`,
+`math-unary.ts.txt`, `math-product.ts.txt`, and `math-word.ffi.d.ts.txt`, are
+MIT. The scalar compiler and the generator in `packages/cli/tools/` stay under
+GPL.
 
 `packages/runtime-c/native/runtime_unicode_tables.h` contains MIT-licensed
 Oseo-authored C layout and tables derived from Unicode data under

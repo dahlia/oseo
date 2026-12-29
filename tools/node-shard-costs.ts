@@ -39,6 +39,9 @@
  */
 export const nodeShardCosts = {
   "linux-x86_64-gnu": {
+    // Provisional: 43 seconds in a local run at a load average of 15, scaled
+    // by the ratio above, pending CI.
+    "tests/runtime-scalar-entry.test.ts": 111,
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
     "tests/runtime-ffi-capabilities.test.ts": 90,
@@ -226,6 +229,9 @@ export const nodeShardCosts = {
     "tests/using-declarations-native.test.ts": 74,
   },
   "macos-aarch64": {
+    // Provisional: 43 seconds in a local run at a load average of 15, scaled
+    // by the ratio above, pending CI.
+    "tests/runtime-scalar-entry.test.ts": 85,
     // Provisional placement pending CI measurements.
     "tests/ffi-combinations.test.ts": 330,
     "tests/user-ffi-root.test.ts": 180,
