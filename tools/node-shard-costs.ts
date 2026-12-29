@@ -50,6 +50,7 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-lease.test.ts": 90,
     "tests/property/ffi-lease.property.test.ts": 45,
     "tests/runtime-ffi-cstring.test.ts": 90,
+    "tests/runtime-ffi-format.test.ts": 90,
     "tests/runtime-private-realm.test.ts": 90,
     "tests/verified-native-inputs.test.ts": 90,
     // Provisional: estimated from loaded local runs, pending CI.
@@ -208,6 +209,7 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-lease.test.ts": 90,
     "tests/property/ffi-lease.property.test.ts": 45,
     "tests/runtime-ffi-cstring.test.ts": 90,
+    "tests/runtime-ffi-format.test.ts": 90,
     "tests/runtime-private-realm.test.ts": 90,
     "tests/verified-native-inputs.test.ts": 90,
     "packages/runtime-c/tests/dense-index.test.ts": 54,

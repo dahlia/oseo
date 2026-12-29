@@ -33,6 +33,8 @@ boundary changes.
     *packages/runtime-c/native/* carry the MIT notice.
  -  The fixed C templates in *packages/backend-c/src/ffi/cstring.ts*
     validate bounded ASCII strings and convert end pointers to offsets.
+ -  The fixed C templates in *packages/backend-c/src/ffi/format.ts*
+    pass constant decimal formats and verify the output prefix.
 
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in

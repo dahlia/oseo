@@ -184,6 +184,30 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
       },
     ],
     [
+      "stdio.h",
+      {
+        include: "stdio.h",
+        featureMacros: [],
+        provider: { kind: "system", library: target.string },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["snprintf", "written int(out lease,size_t,format)"],
+        ]),
+      },
+    ],
+    [
+      "format_probe.h",
+      {
+        include: "format_probe.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "format_probe.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["print_probe", "written int(out lease,size_t,format)"],
+        ]),
+      },
+    ],
+    [
       "lease_probe.h",
       {
         include: "lease_probe.h",
@@ -244,6 +268,12 @@ export function admitsFfiBinding(
   if (binding.call?.kind === "cstring") {
     return (
       header.prototypes.get(binding.symbol) === "double(cstring ascii,out end)"
+    );
+  }
+  if (binding.call?.kind === "format") {
+    return (
+      header.prototypes.get(binding.symbol) ===
+      "written int(out lease,size_t,format)"
     );
   }
   const returnType =

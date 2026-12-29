@@ -32,6 +32,7 @@ import {
   sourceRange,
 } from "../locations.ts";
 import { isOutput, matchesResult, parseOutput } from "./outputs.ts";
+import { parseFormat } from "./format.ts";
 import { parseCString } from "./cstring.ts";
 import { leaseRanges, validLeaseResult } from "./lease.ts";
 import { byteRanges } from "./bytes.ts";
@@ -190,14 +191,29 @@ function parseDeclaration(
   let cursor = 2;
   for (const statement of nodes(file.program.body)) {
     const symbolComment = directives[cursor++];
+    const format =
+      version === 2 &&
+      directives[cursor]?.value.trim().startsWith("@oseo-ffi-format")
+        ? directives[cursor++]!.value.trim()
+        : undefined;
     const abiComment = directives[cursor++];
     const symbol = symbolDirective.exec(symbolComment?.value.trim() ?? "")?.[1];
     const abi = abiDirective.exec(abiComment?.value.trim() ?? "");
+    const formatted =
+      format && abi?.[2] === "written int"
+        ? parseFormat(format, abi[1]!)
+        : undefined;
+    if (format && !formatted)
+      return fail("Invalid FFI format or argument list.", statement.start);
     const status = version === 2 && abi?.[2] === "status";
     const result =
       abi == null
         ? undefined
-        : parseResult(status ? "int" : abi[2]!, descriptors, version);
+        : parseResult(
+            status || formatted ? "int" : abi[2]!,
+            descriptors,
+            version,
+          );
     const declaration = node(statement.declaration);
     const name = node(declaration?.id)?.name;
     if (
@@ -222,9 +238,10 @@ function parseDeclaration(
     }
     const formals = nodes(declaration.params);
     const special =
-      version === 2 && result.kind === "double"
+      formatted ??
+      (version === 2 && result.kind === "double"
         ? parseCString(abi[1]!, formals)
-        : undefined;
+        : undefined);
     const parameters = parameterDescriptors(
       special?.signature ?? abi[1]!,
       formals,

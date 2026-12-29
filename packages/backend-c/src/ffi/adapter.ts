@@ -29,6 +29,7 @@ import {
 } from "@oseo/compiler";
 import { emittedCNotice } from "../emitted-c.ts";
 import { outputFrame, outputSlot, structuredResult } from "./outputs.ts";
+import { formatCall } from "./format.ts";
 import { cstringCall } from "./cstring.ts";
 import { leaseRange } from "./lease.ts";
 import { byteRange } from "./bytes.ts";
@@ -104,7 +105,11 @@ function adapterSource(name: string, binding: FfiBinding): string {
     throw new Error("Invalid C function identifier.");
   }
   const special =
-    binding.call?.kind === "cstring" ? cstringCall(binding, name) : undefined;
+    binding.call?.kind === "cstring"
+      ? cstringCall(binding, name)
+      : binding.call?.kind === "format"
+        ? formatCall(binding, name)
+        : undefined;
   const types =
     special?.types ??
     (parameters.map((p) => emitter(p).cType(p)).join(", ") || "void");
