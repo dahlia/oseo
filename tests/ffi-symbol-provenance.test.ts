@@ -356,6 +356,40 @@ int variant(void) { return 1; }
     only: "macos-aarch64",
   },
   {
+    sources: {
+      "a.c": `void __asan_init(void) __attribute__((weak));
+__attribute__((constructor))
+static void sneak(void) __asm__("asan.module_ctor");
+static void sneak(void) { if (__asan_init) __asan_init(); }
+`,
+    },
+    reason: /runs asan\.module_ctor outside any binding/u,
+    only: "elf",
+  },
+  {
+    sources: {
+      "a.c": `extern int real(int);
+static int fake(int value) { return value; }
+__attribute__((used, section("__DATA,__interpose,interposing")))
+static int (*const pair[])(int) = {fake, real};
+`,
+    },
+    reason: /runs \S+ outside any binding/u,
+    only: "mach-o",
+  },
+  {
+    sources: {
+      "a.c": `extern int real(int);
+static void start(void) { real(1); }
+__attribute__((used, section(
+    "__DATA,__thread_init,thread_local_init_function_pointers")))
+static void (*const starts[])(void) = {start};
+`,
+    },
+    reason: /runs \S+ outside any binding/u,
+    only: "mach-o",
+  },
+  {
     sources: { "a.c": `int stub __asm__("dyld_stub_binder") = 1;\n` },
     reason: /definition of asm:dyld_stub_binder, .*system libraries/u,
     only: "macos-aarch64",
@@ -460,13 +494,15 @@ int api(void) { return 1; }
         );
       }
       if (target.executableFormat === "elf") {
-        // A later member with the name of a BSD index is still an object.
-        const renamed = Uint8Array.from(bytes);
-        const last = renamed.findLastIndex((_, i) =>
-          magic.every((byte, j) => renamed[i + j] === byte),
+        // A later member with the name of an index is still an object.
+        const last = bytes.findLastIndex((_, i) =>
+          magic.every((byte, j) => bytes[i + j] === byte),
         );
-        renamed.set(new TextEncoder().encode("__.SYMDEF/      "), last - 60);
-        assert.ok(checked(target, renamed).has("other"));
+        for (const name of ["__.SYMDEF/", "/", "/SYM64/", "//"]) {
+          const renamed = Uint8Array.from(bytes);
+          renamed.set(new TextEncoder().encode(name.padEnd(16)), last - 60);
+          assert.ok(checked(target, renamed).has("other"), name);
+        }
       }
       // Damage may go unnoticed, but it never escapes as another error.
       for (let i = 8; i < bytes.length; i += 37) {
@@ -995,6 +1031,15 @@ int sdk_weak(void) { return 9; }
         providerSources,
         `${consumer}int abs(int value);
 int abs(int value) { return value; }
+`,
+      );
+      // Such a constructor could come from an SDK header.
+      await refused(
+        /runtime member \S+ contains start_up/u,
+        providerSources,
+        `${consumer}__attribute__((constructor)) static void start_up(void) {
+  sdk_answer();
+}
 `,
       );
       const accepted = await run(providerSources, consumer);

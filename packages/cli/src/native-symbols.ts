@@ -183,8 +183,11 @@ function archiveEntries(
     let contents = reader.slice(offset + 60, size);
     offset += 60 + size + (size % 2);
     let name = header.slice(0, 16).trimEnd();
-    if (name === "/" || name === "/SYM64/") continue;
-    if (name === "//") {
+    // An object with one of these names would escape inspection, although the
+    // archive's own index can still lead the linker to it.
+    const metadata = !isElf(contents) && !isMach(contents);
+    if (metadata && (name === "/" || name === "/SYM64/")) continue;
+    if (metadata && name === "//") {
       longNames = contents;
       continue;
     }
@@ -308,13 +311,16 @@ function elfName(raw: string) {
 
 /**
  * AddressSanitizer registers each instrumented object from its own
- * constructor. Only objects that call its runtime can use this exemption.
+ * constructor. Only objects that cannot link without its runtime can use this
+ * exemption, so a weak reference does not count.
  */
 function dropSanitizerInitializers(
+  target: TargetDescription,
   initializers: readonly string[],
-  names: readonly string[],
+  needsRuntime: boolean,
 ): readonly string[] {
-  if (!names.includes("__asan_init")) return initializers;
+  if (!needsRuntime || !target.sanitizers.includes("address"))
+    return initializers;
   return initializers.filter(
     (name) =>
       !/^(?:_sub_[DI]_00099_\d+|asan\.module_[cd]tor)$/u.test(name) &&
@@ -406,8 +412,11 @@ function readElfObject(
     symbols,
     initializers: [
       ...dropSanitizerInitializers(
+        target,
         initializers,
-        symbols.map((s) => s.name),
+        all.some(
+          (s) => s.raw === "__asan_init" && s.section === 0 && s.bind === 1,
+        ),
       ),
       ...resolvers,
     ],
@@ -505,8 +514,12 @@ function readMachObject(
       (section.segment === "__LLVM" && /^__(?:bitcode|lto)/u.test(section.name))
     )
       return undefined;
-    // Module initializers, terminators, and compact initializer offsets.
-    if (![0x9, 0xa, 0x16].includes(section.type) || section.size === 0n)
+    // Module initializers and terminators, interposing pairs, thread-local
+    // initializers, and compact initializer offsets.
+    if (
+      ![0x9, 0xa, 0xd, 0x15, 0x16].includes(section.type) ||
+      section.size === 0n
+    )
       continue;
     const names = Array.from(
       { length: section.relocationCount },
@@ -553,8 +566,15 @@ function readMachObject(
     symbols,
     initializers: [
       ...dropSanitizerInitializers(
+        target,
         initializers,
-        symbols.map((s) => s.name),
+        file.symbols.some(
+          (s) =>
+            s.raw === "___asan_init" &&
+            (s.type & 0xef) === 1 &&
+            // N_WEAK_REF
+            (s.description & 0x40) === 0,
+        ),
       ),
       ...resolvers,
     ],
@@ -982,6 +1002,9 @@ export async function checkRuntimeArchive(
   const uncalled = new Set<string>();
   const definitions = new Map<string, number[]>();
   for (const [index, member] of members.entries()) {
+    // An SDK header can add either one to a bundled source or an adapter.
+    for (const name of [...member.initializers, ...member.linkerDirectives])
+      problems.push(`The runtime member ${member.name} contains ${name}.`);
     for (const { binding, name } of member.symbols) {
       if (binding === "undefined") {
         references.add(name);
