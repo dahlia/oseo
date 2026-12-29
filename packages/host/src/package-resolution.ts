@@ -229,7 +229,7 @@ export function createIndexedFileModuleResolution(
     throw new Error("Extra conditions require installed package resolution.");
   }
 
-  const runtimeAbiVersion = options.runtimeAbiVersion ?? "m5-171";
+  const runtimeAbiVersion = options.runtimeAbiVersion ?? "m5-172";
   const manifestDecoder = new TextDecoder("utf-8", { fatal: true });
   const sourceDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
   const digests = new WeakMap<Uint8Array, string>();
