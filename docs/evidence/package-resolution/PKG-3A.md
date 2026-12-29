@@ -72,8 +72,9 @@ Behavior changes
     siblings without requests. The trace records `esm` for a *.js* file
     in a module scope in either discovery order. This format observation
     leaves the project entry goal alone. A scope or admission conflict
-    fails the graph. This includes a Script whose own `import()` calls
-    establish a workspace boundary that requires the Module goal. Selecting
+    fails the graph. Two linked packages cannot claim overlapping files
+    through nested roots in either order. A Script also fails when its own
+    `import()` establishes a boundary requiring the Module goal. Selecting
     `--module` up front admits that case. The compiler repeats successful
     outgoing lookups as in
     [PKG-2C](./PKG-2C.md). A lookup that already failed still fails the graph.

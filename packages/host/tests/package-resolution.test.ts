@@ -744,3 +744,35 @@ test("explicit projects use real directory boundaries", async () => {
     );
   }
 });
+
+test("nested links reject conflicting owners in both orders", async () => {
+  const outer = app + "workspace/";
+  const child = outer + "child/";
+  for (const [first, second] of [
+    ["outer", "child"],
+    ["child", "outer"],
+  ] as const) {
+    const resolve = installed(
+      {
+        [outer + "package.json"]: '{"exports":"./child/one.mjs"}',
+        [child + "package.json"]: '{"exports":"./two.mjs"}',
+        [child + "one.mjs"]: "",
+        [child + "two.mjs"]: "",
+      },
+      {
+        [app + "node_modules/outer"]: outer.slice(0, -1),
+        [app + "node_modules/child"]: child.slice(0, -1),
+      },
+    );
+    // eslint-disable-next-line no-await-in-loop -- Establish one owner.
+    const known = await resolve(first);
+    assert.ok(known.canonicalId);
+    // eslint-disable-next-line no-await-in-loop -- Conflict follows discovery.
+    const conflict = await resolve(second);
+    assert.equal(conflict.canonicalId, undefined);
+    assert.equal(
+      conflict.diagnostics[0]?.packageProvenance?.classification.reason,
+      "conflicting-package",
+    );
+  }
+});

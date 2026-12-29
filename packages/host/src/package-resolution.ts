@@ -220,6 +220,16 @@ function missing(reason: string, message: string): Failure {
   };
 }
 
+function ownershipConflict(id: string): Failure {
+  return {
+    ...missing(
+      "conflicting-package",
+      "A file conflicts with its installed package.",
+    ),
+    note: id,
+  };
+}
+
 function outside(selectedUrl: string): Failure {
   return {
     ...missing("outside-package", "The target leaves its package."),
@@ -451,13 +461,7 @@ export function createIndexedFileModuleResolution(
         (scope != null && !scope.directory.startsWith(root)) ||
         formatRefusal(format, true) != null
       )
-        return {
-          ...missing(
-            "conflicting-package",
-            "A prior file conflicts with its installed package.",
-          ),
-          note: id,
-        };
+        return ownershipConflict(id);
     }
     roots.add(root);
     return undefined;
@@ -728,7 +732,16 @@ export function createIndexedFileModuleResolution(
       return refuse(outside(selectedUrl));
 
     const selectedRoot = facts.package?.rootUrl;
-    const root = selectedRoot ?? owner(canonical);
+    const knownRoot = owner(canonical);
+    // An outer package cannot claim a file below an established workspace.
+    // admitRoot checks the reverse order when the child is found later.
+    if (
+      selectedRoot != null &&
+      knownRoot != null &&
+      knownRoot.length > selectedRoot.length
+    )
+      return refuse(ownershipConflict(canonical.href));
+    const root = selectedRoot ?? knownRoot;
     const installed =
       root != null &&
       (directory == null ||
