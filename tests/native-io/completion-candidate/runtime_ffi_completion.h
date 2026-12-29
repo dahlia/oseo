@@ -101,12 +101,14 @@ typedef struct {
      * Asks the producer to stop. It runs on the owning thread, at most
      * once per operation, with no runtime lock held, and only between
      * publication and `finish`. The completion may already be posted.
+     * Like `finish`, it runs only for an operation the bridge bound.
      */
     void (*cancel)(void *request);
     /*
      * The operation left the table: it was abandoned, delivered, or
-     * discarded at teardown. It runs exactly once, on the owning thread,
-     * and the runtime never passes `request` again.
+     * discarded at teardown. It runs exactly once for a bound operation,
+     * on the owning thread, and the runtime never passes `request` again.
+     * An operation abandoned before it was bound runs no hook.
      */
     void (*finish)(void *request);
     /* NULL resolves with the bytes and rejects with the fallback value. */
@@ -134,7 +136,11 @@ OseoResult oseo_internal_ffi_operation_prepare(
     OseoOperation **operation
 );
 
-/* Owning thread, before publication. The bridge's state for the hooks. */
+/*
+ * Owning thread, before publication. The bridge's state for the hooks.
+ * Binding is what enables them, so a bridge whose state is static may
+ * bind NULL and still receive `cancel` and `finish`.
+ */
 void oseo_internal_ffi_operation_bind(OseoOperation *operation, void *request);
 
 /* Owning thread. Replaces a root after the first two without allocating. */

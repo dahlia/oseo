@@ -1289,6 +1289,123 @@ static void check_class_limits(void) {
     }
 }
 
+static size_t hook_cancels;
+static size_t hook_finishes;
+
+static void count_cancel(void *request) {
+    assert(request == NULL);
+    hook_cancels += 1u;
+}
+
+static void count_finish(void *request) {
+    assert(request == NULL);
+    hook_finishes += 1u;
+}
+
+/*
+ * Binding enables the hooks, whatever the request is. A bridge with
+ * static state binds NULL and still receives one `cancel` and one
+ * `finish`, at delivery or at teardown. An operation that was never
+ * bound runs neither.
+ */
+static void check_null_request(void) {
+    static const OseoOperationClass hooked = {
+        0u, 0u, NULL, count_cancel, count_finish, NULL,
+    };
+    enum { DELIVERED, TORN_DOWN, UNBOUND, CASES };
+    for (int kind = 0; kind < CASES; ++kind) {
+        World world;
+        world_open(&world, true, collecting);
+        OseoContext *context = &world.context;
+        OseoCompletionQueue *queue = NULL;
+        require_normal(
+            oseo_internal_ffi_completion_queue_acquire(context, &queue));
+        live[PROMISE] =
+            require_normal(oseo_private_realm_create_promise(context));
+        const OseoValue roots[2] = {live[PROMISE], live[FALLBACK]};
+        OseoOperation *operation = NULL;
+        require_normal(oseo_internal_ffi_operation_prepare(context, &hooked,
+            roots, 2u, &operation));
+        hook_cancels = 0u;
+        hook_finishes = 0u;
+        if (kind == UNBOUND) {
+            oseo_internal_ffi_operation_abandon(context, operation);
+            assert(hook_cancels == 0u && hook_finishes == 0u);
+        } else {
+            oseo_internal_ffi_operation_bind(operation, NULL);
+            const uint64_t token =
+                oseo_internal_ffi_operation_publish(context, operation);
+            if (kind == DELIVERED) {
+                assert(oseo_internal_ffi_operation_request_cancel(context,
+                    token));
+                assert(hook_cancels == 1u && hook_finishes == 0u);
+                assert(oseo_ffi_completion_post(queue, token,
+                    OSEO_COMPLETION_CANCELLED, 0, NULL, 0u, 0u));
+                react(context, true);
+                react(context, false);
+                run_loop(&world);
+                expect_events(REJECTED_A, REJECTED_B);
+                assert(hook_cancels == 1u && hook_finishes == 1u);
+            }
+        }
+        oseo_ffi_completion_queue_release(queue);
+        world_close(&world);
+        if (kind == TORN_DOWN) {
+            assert(hook_cancels == 1u && hook_finishes == 1u);
+        }
+    }
+}
+
+/*
+ * A completion settles in the realm of its promise, whichever realm is
+ * running when the task is taken. The result buffer of a promise made
+ * in a second realm has that realm's prototype, and the realm that ran
+ * the loop is the running realm again afterwards.
+ */
+static void check_promise_realm(void) {
+    static const OseoOperationClass wide = {
+        0u, SIZE_MAX, count_release, NULL, NULL, NULL,
+    };
+    static unsigned char bytes[4];
+    World world;
+    world_open(&world, true, collecting);
+    OseoContext *context = &world.context;
+    OseoRealm *const home = context->realm;
+    OseoCompletionQueue *queue = NULL;
+    require_normal(
+        oseo_internal_ffi_completion_queue_acquire(context, &queue));
+    live[SCRATCH] = require_normal(oseo_internal_realm_create(context));
+    OseoRealmScope scope;
+    oseo_internal_realm_enter(context, &scope, live[SCRATCH]);
+    assert(context->realm != home);
+    live[PROMISE] = require_normal(oseo_private_realm_create_promise(context));
+    live[THEN_FUNCTION] = require_normal(oseo_internal_intrinsic(context,
+        OSEO_INTRINSIC_ARRAY_BUFFER_PROTOTYPE));
+    oseo_internal_realm_leave(context, &scope);
+    assert(context->realm == home);
+    assert(live[THEN_FUNCTION] != require_normal(oseo_internal_intrinsic(
+        context, OSEO_INTRINSIC_ARRAY_BUFFER_PROTOTYPE)));
+    const OseoValue roots[2] = {live[PROMISE], live[FALLBACK]};
+    OseoOperation *operation = NULL;
+    require_normal(oseo_internal_ffi_operation_prepare(context, &wide, roots,
+        2u, &operation));
+    const uint64_t token =
+        oseo_internal_ffi_operation_publish(context, operation);
+    class_releases = 0u;
+    assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_OK, 0,
+        bytes, 4u, 4u));
+    react(context, true);
+    react(context, false);
+    run_loop(&world);
+    expect_events(FULFILLED_A, FULFILLED_B);
+    assert(is_array_buffer(live[EVENT_BASE]));
+    assert(require_normal(oseo_internal_get_prototype(context,
+        live[EVENT_BASE])) == live[THEN_FUNCTION]);
+    assert(context->realm == home && class_releases == 1u);
+    oseo_ffi_completion_queue_release(queue);
+    world_close(&world);
+}
+
 /*
  * A start needs a clock that another thread can wake. With both wakeup
  * facilities of the platform adapter unavailable, preparing an operation
@@ -1348,6 +1465,8 @@ static void check_path(const Path *selected) {
         check_operation_roots();
         check_table_allocation();
         check_wakeup_required();
+        check_null_request();
+        check_promise_realm();
         for (size_t i = 0; i < 20u; ++i) check_blocking(i % 2u == 0u);
         const size_t cancelled = check_cancellation_race(40u);
         printf("%s: %zu of 40 raced cancellations won%s\n", path->name,

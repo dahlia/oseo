@@ -91,6 +91,8 @@ struct OseoOperation {
     OseoOperation *next_posted;
     const OseoOperationClass *operation_class;
     void *request;
+    /* Whether the bridge bound a request, which may itself be NULL. */
+    bool bound;
     uint64_t token;
     size_t root_count;
     OperationState state;
@@ -324,9 +326,10 @@ static void operation_finish(OseoOperation *operation) {
         operation_class->release(operation->storage, operation->capacity);
     }
     operation->storage = NULL;
-    if (operation->request != NULL && operation_class->finish != NULL) {
+    if (operation->bound && operation_class->finish != NULL) {
         operation_class->finish(operation->request);
     }
+    operation->bound = false;
     operation->request = NULL;
 }
 
@@ -395,6 +398,7 @@ OseoResult oseo_internal_ffi_operation_prepare(
     record->next_posted = NULL;
     record->operation_class = operation_class;
     record->request = NULL;
+    record->bound = false;
     record->token = table->next_token;
     record->root_count = root_count;
     record->state = OPERATION_PREPARED;
@@ -421,6 +425,7 @@ OseoResult oseo_internal_ffi_operation_prepare(
 
 void oseo_internal_ffi_operation_bind(OseoOperation *operation, void *request) {
     operation->request = request;
+    operation->bound = true;
 }
 
 void oseo_internal_ffi_operation_set_root(
@@ -483,7 +488,7 @@ bool oseo_internal_ffi_operation_request_cancel(
     if (operation == NULL || operation->cancel_requested) return false;
     operation->cancel_requested = true;
     const OseoOperationClass *operation_class = operation->operation_class;
-    if (operation->request != NULL && operation_class->cancel != NULL) {
+    if (operation->bound && operation_class->cancel != NULL) {
         operation_class->cancel(operation->request);
     }
     return true;
@@ -806,7 +811,7 @@ void oseo_internal_ffi_operations_destroy(OseoContext *context) {
             operation->operation_class;
         if (operation->state == OPERATION_PUBLISHED &&
             !operation->cancel_requested &&
-            operation->request != NULL &&
+            operation->bound &&
             operation_class->cancel != NULL) {
             operation->cancel_requested = true;
             operation_class->cancel(operation->request);
