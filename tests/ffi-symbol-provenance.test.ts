@@ -281,6 +281,16 @@ int abs(int value) { return value; }
     reason: /twice is defined more than once: provider\.a\(.*provider\.a\(/u,
   },
   {
+    sources: {
+      "a.c": versionedSource,
+      "b.c": versionedSource
+        .replaceAll("impl_", "copy_")
+        .replaceAll("api@@V2", "api@@V3"),
+    },
+    reason: /api@V1 is defined more than once: provider\.a\(.*provider\.a\(/u,
+    only: "elf",
+  },
+  {
     sources: { "a.c": "int __udivti3(void) { return 1; }\n" },
     reason: /__udivti3, which belongs to/u,
   },

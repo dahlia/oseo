@@ -791,6 +791,7 @@ export function checkSdkArchives(
   archives: readonly ArchiveEntry[],
 ): SdkSymbols {
   const symbols = new Map<string, SdkSymbol[]>();
+  const definitionsOf = new Map<string, SdkSymbol[]>();
   const problems: string[] = [];
   for (const { name: archive, bytes } of archives) {
     for (const object of readNativeArchive(target, bytes, archive)) {
@@ -812,16 +813,15 @@ export function checkSdkArchives(
               `which belongs to ${owner}.`,
           );
         }
-        if (!symbol.versionedOnly)
-          append(symbols, symbol.name, {
-            ...symbol,
-            archive,
-            member: object.name,
-          });
+        const definition = { ...symbol, archive, member: object.name };
+        if (!symbol.versionedOnly) append(symbols, symbol.name, definition);
+        // A plain name and its default version are one definition.
+        const versioned = symbol.versionedOnly ? `@${symbol.version}` : "";
+        append(definitionsOf, symbol.name + versioned, definition);
       }
     }
   }
-  for (const [name, definitions] of symbols) {
+  for (const [name, definitions] of definitionsOf) {
     const strong = definitions.filter((d) => d.binding === "strong");
     if (strong.length > 1)
       problems.push(
