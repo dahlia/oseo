@@ -309,3 +309,28 @@ test(
     });
   },
 );
+
+test("a late workspace lookup cannot change the Script goal", async () => {
+  await withInstall(async (root) => {
+    const workspace = join(root, "workspace");
+    await mkdir(workspace);
+    await symlink(workspace, join(root, "node_modules", "linked"), "dir");
+    await writeFile(join(workspace, "package.json"), '{"type":"module"}');
+    const entry = join(workspace, "entry.js");
+    await writeFile(entry, 'console.log(this); import("linked/dep.mjs");');
+    await writeFile(join(workspace, "dep.mjs"), "export const x=1;");
+    const build = (flags: readonly string[]) =>
+      runNativeCli(
+        {
+          args: ["build", "--dump-mir", ...flags, entry],
+          version: "test",
+        },
+        host,
+      );
+    const script = await build([]);
+    assert.equal(script.exitStatus, 1, script.stderr);
+    assert.match(script.stderr, /conflicting-package/u);
+    const module = await build(["--module"]);
+    assert.equal(module.exitStatus, 0, module.stderr);
+  });
+});

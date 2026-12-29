@@ -29,6 +29,7 @@ import {
   type ModuleRootObservation,
 } from "@oseo/compiler";
 import {
+  type FileModuleResolution,
   createFileModuleLoader,
   createFileModuleResolution,
   createPackageIndex,
@@ -69,7 +70,10 @@ export interface EntryRefusal {
 }
 
 /** One build's module files. Every member shares the same observations. */
-export interface ModuleFiles {
+export interface ModuleFiles extends Pick<
+  FileModuleResolution,
+  "recordScriptGoal"
+> {
   readonly loader: ModuleLoader;
   readonly resolver: ModuleResolver;
   /**
@@ -263,8 +267,7 @@ function indexedFiles(
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(file.bytes);
   };
   return {
-    loader: files.loader,
-    resolver: files.resolver,
+    ...files,
     async identifyEntry(path) {
       const { opens, url } = await locateEntry(host, path);
       const fileless = async (): Promise<EntryIdentity> => ({

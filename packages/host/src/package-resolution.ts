@@ -123,6 +123,8 @@ export interface FileModuleResolutionOptions {
 
 /** File and synthetic module policy backed by one build's index. */
 export interface FileModuleResolution {
+  /** Reject a later installed boundary that would require a Module goal. */
+  recordScriptGoal?(canonicalId: string): void;
   readonly resolver: {
     readonly activeConditions: readonly string[];
     resolve(
@@ -417,6 +419,7 @@ export function createIndexedFileModuleResolution(
   // node_modules owner must not turn the whole project into a bare lookup.
   const roots = new Set<string>();
   const accepted = new Map<string, AcceptedFile>();
+  const scripts = new Set<string>();
   function owner(url: URL): string | undefined {
     let root = installedRoot(url);
     for (const known of roots) {
@@ -443,6 +446,7 @@ export function createIndexedFileModuleResolution(
         scope?.fields.type === "module",
       );
       if (
+        scripts.has(id) ||
         (earlier.root != null && earlier.root !== root) ||
         (scope != null && !scope.directory.startsWith(root)) ||
         formatRefusal(format, true) != null
@@ -765,6 +769,9 @@ export function createIndexedFileModuleResolution(
   }
 
   return {
+    recordScriptGoal(canonicalId) {
+      scripts.add(canonicalId);
+    },
     resolver: {
       activeConditions: Object.freeze([...conditions].toSorted()),
       async resolve(importerId, specifier) {

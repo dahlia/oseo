@@ -65,7 +65,10 @@ Behavior changes
  -  A later bare lookup can identify the owner of a workspace file already
     reached by path. The host checks prior files under that root, including
     siblings without requests. A conflict with a prior scope or admission
-    fails the graph. The compiler repeats successful outgoing lookups as in
+    fails the graph. This includes a Script whose own `import()` calls
+    establish a workspace boundary that requires the Module goal. Selecting
+    `--module` up front admits that case. The compiler repeats successful
+    outgoing lookups as in
     [PKG-2C](./PKG-2C.md). A lookup that already failed still fails the graph.
  -  The root FFI guard checks final package ownership. An installed link to
     a registered wrapper inside a manifestless project subdirectory confers

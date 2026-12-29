@@ -986,6 +986,7 @@ async function discoverCliScriptRequests(
   }
   if ("diagnostics" in identity) return identity;
   const { canonicalId, root } = identity;
+  files.recordScriptGoal?.(canonicalId);
   const result = await buildScriptRequests(
     defaultComponents.moduleFrontend,
     guardPrivateRuntimeEntries(host, files.loader, runtime),
