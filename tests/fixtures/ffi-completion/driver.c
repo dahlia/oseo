@@ -68,6 +68,7 @@ enum {
     THEN_GETTER,
     THENABLE_THEN,
     SET_TIMER,
+    TIMER_START,
 };
 
 /* Rooted values. */
@@ -138,6 +139,8 @@ static OseoValue function(OseoContext *context, size_t code_id) {
         oseo_undefined(), OSEO_FUNCTION_NAME_PREFIX_NONE));
 }
 
+static OseoResult start_in_timer(OseoContext *context);
+
 static OseoResult dispatch(
     OseoContext *context, OseoValue callee, OseoValue receiver,
     size_t argument_count, const OseoValue *arguments, OseoValue new_target
@@ -169,6 +172,9 @@ static OseoResult dispatch(
         record(SET_TIMER, oseo_undefined());
         return result;
     }
+    case TIMER_START:
+        record(TIMER_START, oseo_undefined());
+        return start_in_timer(context);
     case THEN_GETTER:
         then_reads += 1u;
         if (then_queues_job) {
@@ -455,6 +461,17 @@ static void react(OseoContext *context, bool first) {
     live[ARGUMENT_1] = function(context, first ? REJECTED_A : REJECTED_B);
     require_normal(oseo_promise_then(context, live[PROMISE], live[ARGUMENT_0],
         live[ARGUMENT_1]));
+}
+
+/* A timer callback starts an operation that is posted at once. */
+static OseoResult start_in_timer(OseoContext *context) {
+    static const DeterministicCompletionPlan plan = {
+        DETERMINISTIC_COMPLETION_INLINE, OSEO_COMPLETION_OK, 0, 8u, 8u, 0,
+        false, false, 0,
+    };
+    const OseoResult result = start_operation(context, &plan, 1000);
+    if (result.status == OSEO_STATUS_NORMAL) react(context, false);
+    return (OseoResult){result.status, oseo_undefined()};
 }
 
 static void run_loop(World *world) {
@@ -959,6 +976,26 @@ static void check_order(void) {
     assert(event_count == 2u);
     assert(event_codes[0] == SET_TIMER && event_codes[1] == TIMER_A);
     assert(context->clock_milliseconds == 55u);
+    event_count = 0u;
+
+    /*
+     * A timer that runs while no operation is in flight is still the last
+     * task. The completion of the operation its callback starts comes
+     * before the other due timer.
+     */
+    plan.mode = DETERMINISTIC_COMPLETION_INLINE;
+    start(&world, &plan);
+    react(context, true);
+    static const int timers[2] = {TIMER_START, TIMER_B};
+    for (size_t i = 0; i < 2u; ++i) {
+        live[ARGUMENT_0] = function(context, (size_t)timers[i]);
+        live[ARGUMENT_1] = oseo_number(0.0);
+        require_normal(oseo_set_timeout(context, 2u, &live[ARGUMENT_0]));
+    }
+    run_loop(&world);
+    assert(event_count == 4u);
+    assert(event_codes[0] == FULFILLED_A && event_codes[1] == TIMER_START);
+    assert(event_codes[2] == FULFILLED_B && event_codes[3] == TIMER_B);
     world_close(&world);
 }
 

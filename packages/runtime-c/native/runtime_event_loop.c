@@ -689,9 +689,13 @@ OseoResult oseo_event_loop_run(
     while (result.status == OSEO_STATUS_NORMAL &&
            (tag_of(context->timer_head) != OSEO_TAG_UNDEFINED ||
             oseo_internal_ffi_operations_referenced(context))) {
-        result = oseo_internal_ffi_operations_referenced(context)
-            ? run_completion_turn(context, &timer_turn)
-            : run_timer_turn(context, oseo_undefined());
+        if (oseo_internal_ffi_operations_referenced(context)) {
+            result = run_completion_turn(context, &timer_turn);
+        } else {
+            /* This timer is the last task, whatever its callback starts. */
+            timer_turn = false;
+            result = run_timer_turn(context, oseo_undefined());
+        }
         if (result.status == OSEO_STATUS_NORMAL) {
             result = run_finalization_turns(context, oseo_undefined());
         }
