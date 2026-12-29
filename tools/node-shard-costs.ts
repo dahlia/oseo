@@ -67,7 +67,7 @@ export const nodeShardCosts = {
     "tests/runtime-private-realm.test.ts": 90,
     "tests/verified-native-inputs.test.ts": 90,
     // Provisional: estimated from loaded local runs, pending CI.
-    "tests/ffi-symbol-provenance.test.ts": 161,
+    "tests/ffi-symbol-provenance.test.ts": 231,
     "tests/property/ffi-bytes.property.test.ts": 41,
     "tests/runtime-ffi-bytes.test.ts": 155,
     // Provisional: one loaded local run each, pending CI.
@@ -216,7 +216,7 @@ export const nodeShardCosts = {
   },
   "macos-aarch64": {
     // Provisional placement pending CI measurements.
-    "tests/ffi-symbol-provenance.test.ts": 161,
+    "tests/ffi-symbol-provenance.test.ts": 231,
     "tests/property/ffi-scalars.property.test.ts": 30,
     "tests/runtime-ffi-capabilities.test.ts": 90,
     "tests/runtime-ffi-table.test.ts": 90,

@@ -151,7 +151,10 @@ async function archiveNames(
       ["cc", "-target", triple, "-v", source, "-o", "main"],
       { cwd: directory, maxBuffer: 1 << 26 },
     );
-    const link = stderr.split("\n").find((line) => line.startsWith("ld.lld "));
+    // On a cold cache, Zig first links its own libraries.
+    const link = stderr
+      .split("\n")
+      .findLast((line) => line.startsWith("ld.lld "));
     // Zig prints unquoted absolute paths, which can contain spaces.
     const paths = (link ?? "").split(/ (?=\/)/u).map((path) => path.trim());
     const names = new Set<string>();
