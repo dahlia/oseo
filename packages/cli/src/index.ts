@@ -1093,6 +1093,23 @@ async function checkPrivateCliInput(
   }
 }
 
+/**
+ * A lexical module identity can discard a symlink followed by "..".
+ * Grant it only the bytes read from the same file as its canonical URL.
+ */
+async function readUserEntry(host: CompilerHost, sourcePath: string) {
+  const id = await host.canonicalizeFile?.(sourcePath);
+  if (id == null) return undefined;
+  const expected = await host.describeFile?.(fileURLToPath(id));
+  const key = expected && fileKey(expected);
+  if (key == null) return undefined;
+  const location = sourceReadLocation(sourcePath);
+  return await host.readIdentifiedTextFile?.(
+    location instanceof URL ? fileUrlPath(location) : location,
+    (opened) => fileKey(opened) === key,
+  );
+}
+
 function sourceReadLocation(sourceId: string): string | URL {
   try {
     const url = new URL(sourceId);
@@ -2703,6 +2720,17 @@ export async function executeCliInvocation(
   }
   let source: string;
   try {
+    if (manifest != null) {
+      entrySource = await readUserEntry(host, invocation.sourceId);
+      if (entrySource == null)
+        return diagnosticResult({
+          ...hostDiagnostic(
+            sourceId,
+            "Cannot verify the FFI entry against its module identity.",
+          ),
+          code: "OSEO3002",
+        });
+    }
     source =
       entrySource ??
       (await host.readTextFile(sourceReadLocation(parsed.value.sourceId)));

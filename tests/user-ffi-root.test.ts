@@ -323,6 +323,25 @@ console.log(calls());`,
   return manifest;
 }
 
+test("the opened entry must match the root importer", { skip }, async () => {
+  await project(async (root) => {
+    const directory = join(root, "..", "nested");
+    await mkdir(directory);
+    await symlink(directory, join(root, "alias"));
+    await writeFile(join(root, "..", "main.ts"), call + "scale(4, 5);");
+    const options = args(root, "build", "--dump-mir");
+    options[options.length - 1] = `${root}/alias/../main.ts`;
+    const result = await runNativeCli(
+      { version: "test", args: options },
+      host,
+      undefined,
+      undefined,
+      preview,
+    );
+    assert.match(result.stderr, /OSEO3002.*entry/u);
+  });
+});
+
 test("FFI output cannot occupy a virtual module", { skip }, async () => {
   await project(async (root) => {
     const result = await runNativeCli(
