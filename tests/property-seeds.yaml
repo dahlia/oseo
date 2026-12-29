@@ -717,3 +717,7 @@ families:
     owner: tests/property/ffi-completion.property.test.ts
     start: 0x6000b400
     end: 0x6000b4ff
+  - family: ffi-lease
+    owner: tests/property/ffi-lease.property.test.ts
+    start: 0x6000b500
+    end: 0x6000b5ff

@@ -19,6 +19,8 @@
 import { emitFfiAdapter, emitPrivateRuntimeEntry } from "@oseo/backend-c";
 import type {
   CompilerHost,
+  FfiCapabilityRefusal,
+  FfiScalarBits,
   GeneratedRuntimeInput,
   PrivateRuntimeEntry,
   PrivateFfiEntry,
@@ -28,13 +30,19 @@ import type {
   FfiHeaderEntry,
   PrivateIntrinsicRegistration,
   PrivateFfiAdapter,
+  RegisteredFfiCapability,
   RuntimeInput,
   SourceFrontend,
   TargetName,
 } from "@oseo/compiler";
 import {
   admitsFfiBinding,
+  admitsLeaseIntrinsic,
   buildModuleGraph,
+  checkFfiCapabilities,
+  ffiCapabilitiesFor,
+  ffiCapabilityNativeInputs,
+  ffiCapabilityRecord,
   resolveFfiHeader,
   compilePrivateFfiEntry,
   compileSource,
@@ -54,6 +62,7 @@ import {
 } from "@oseo/parser-babel";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { emitFfiCapabilityDeclarations } from "./ffi-capability-emitters.ts";
 
 /**
  * Versioned name of the private entry generator. It is written into every
@@ -129,6 +138,52 @@ export class GeneratedRuntimeInputError extends Error {
     this.name = "GeneratedRuntimeInputError";
     this.location = location;
   }
+}
+
+/**
+ * Judge a runtime's capability registry against its own entries and assets.
+ * Capabilities authenticate like private bindings: only a registered private
+ * module entry can be trusted with one.
+ */
+export function ffiCapabilityRefusal(
+  runtime: RuntimeInput,
+): FfiCapabilityRefusal | undefined {
+  return checkFfiCapabilities(runtime.ffiCapabilities ?? [], {
+    assets: runtime.assets,
+    entries: new Set(
+      (runtime.generatedInputs ?? [])
+        .filter((input) => input.kind === "private-ffi-entry")
+        .map((input) => input.url.href),
+    ),
+  });
+}
+
+/** Return a runtime's capability registry, or refuse an invalid one. */
+export function checkedFfiCapabilities(
+  runtime: RuntimeInput,
+): readonly RegisteredFfiCapability[] {
+  const refusal = ffiCapabilityRefusal(runtime);
+  if (refusal != null) {
+    throw new GeneratedRuntimeInputError(
+      refusal.id == null
+        ? "oseo:ffi-capability"
+        : `oseo:ffi-capability/${refusal.id}`,
+      refusal.reason,
+    );
+  }
+  return runtime.ffiCapabilities ?? [];
+}
+
+/**
+ * Names of the runtime assets that the capabilities pin, checked first so
+ * that a refused registry is reported before any of them is read.
+ */
+export function ffiCapabilityInputNames(
+  runtime: RuntimeInput,
+): ReadonlySet<string> {
+  return new Set(
+    checkedFfiCapabilities(runtime).flatMap(ffiCapabilityNativeInputs),
+  );
 }
 
 /** Describe the generated assets a runtime input registers, in order. */
@@ -272,6 +327,7 @@ export function emitCheckedPrivateEntry(
   inputDigest: string,
   allowedAdapters: ReadonlySet<string> = new Set(),
   privateIntrinsicModule?: PrivateIntrinsicRegistration,
+  leaseWidths: ReadonlySet<FfiScalarBits> = new Set(),
 ): string {
   const refuse = (reason: string): never => {
     throw new GeneratedRuntimeInputError(entry.url.href, reason);
@@ -314,6 +370,9 @@ export function emitCheckedPrivateEntry(
           !(
             operation.target.kind === "private-intrinsic" &&
             entry.kind === "private-ffi-entry" &&
+            (findPrivateIntrinsic(operation.target.name)?.module.id !==
+              "oseo:private/lease" ||
+              admitsLeaseIntrinsic(operation.target.name, leaseWidths)) &&
             trustsPrivateIntrinsicImporter(
               privateIntrinsicModule,
               findPrivateIntrinsic(operation.target.name)?.module.id,
@@ -455,6 +514,8 @@ async function generatePrivateModule(
   digest: string,
   modules: readonly RegisteredFfiModule[],
   privateIntrinsicModule: PrivateIntrinsicRegistration | undefined,
+  grants: readonly RegisteredFfiCapability[],
+  assets: RuntimeInput["assets"],
 ): Promise<string> {
   const sourceId = entry.url.href;
   const admission = inspectPrivateFfiEntry(
@@ -488,21 +549,43 @@ async function generatePrivateModule(
     },
   );
   if (!compiled.mir) return refuseDiagnostic(compiled.diagnostics[0]!);
+  const leaseWidths = new Set(
+    grants.flatMap(({ capability }) =>
+      capability.kind === "lease" ? [capability.width] : [],
+    ),
+  );
   const adapters = new Set(
     modules
       .filter((m) => m.trustedImporters.has(sourceId))
       .flatMap((m) =>
-        m.declaration.bindings.map((_, i) =>
-          ffiAdapterName(m.abiVersion, m.moduleIndex, i),
+        m.declaration.bindings.flatMap(({ parameters }, i) =>
+          parameters.every(
+            (p) => p.kind !== "lease" || leaseWidths.has(p.width),
+          )
+            ? [ffiAdapterName(m.abiVersion, m.moduleIndex, i)]
+            : [],
         ),
       ),
   );
-  return emitCheckedPrivateEntry(
-    entry,
-    compiled.mir,
-    digest,
-    adapters,
-    privateIntrinsicModule,
+  let declarations: string;
+  try {
+    declarations = emitFfiCapabilityDeclarations(compiled.mir, grants, assets);
+  } catch (error) {
+    throw new GeneratedRuntimeInputError(
+      sourceId,
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+  return (
+    declarations +
+    emitCheckedPrivateEntry(
+      entry,
+      compiled.mir,
+      digest,
+      adapters,
+      privateIntrinsicModule,
+      leaseWidths,
+    )
   );
 }
 
@@ -577,6 +660,36 @@ export async function generateRuntimeAssets(
     );
     intrinsicProvenance += `; private ${label} registration sha256 ${digest}`;
   }
+  const capabilities = checkedFfiCapabilities(runtime);
+  // Each record carries the registration and the digests of its native
+  // inputs, so changing a layout, a site, a trusted entry, or an input
+  // changes the unit of every entry the capability trusts.
+  const capabilityDigests = new Map(
+    await Promise.all(
+      capabilities.map(
+        async (registration) =>
+          [
+            registration.id,
+            await sha256Hex(
+              JSON.stringify([
+                ffiCapabilityRecord(registration),
+                ffiCapabilityNativeInputs(registration).map(
+                  (name) => bundled.get(name)?.inputDigest ?? null,
+                ),
+              ]),
+            ),
+          ] as const,
+      ),
+    ),
+  );
+  const capabilityProvenance = (entry: string): string =>
+    ffiCapabilitiesFor(capabilities, entry)
+      .map(
+        ({ id }) =>
+          `; ffi capability ${id} registration sha256 ` +
+          capabilityDigests.get(id),
+      )
+      .join("");
   for (const input of inputs) {
     const location = input.url.href;
     const fail = (reason: string): never => {
@@ -710,8 +823,12 @@ export async function generateRuntimeAssets(
           inputDigest,
           registered,
           privateIntrinsicModule,
+          ffiCapabilitiesFor(capabilities, input.url.href),
+          runtime.assets,
         );
-        contents = `/* ${generator}${intrinsicProvenance} */\n${contents}`;
+        contents =
+          `/* ${generator}${intrinsicProvenance}` +
+          `${capabilityProvenance(input.url.href)} */\n${contents}`;
       } else {
         contents = generatePrivateRuntimeEntry(
           frontend,

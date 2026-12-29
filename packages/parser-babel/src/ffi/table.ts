@@ -32,6 +32,7 @@ import {
   sourceRange,
 } from "../locations.ts";
 import { isOutput, matchesResult, parseOutput } from "./outputs.ts";
+import { leaseRanges, validLeaseResult } from "./lease.ts";
 import { byteRanges } from "./bytes.ts";
 import {
   pilotBytes,
@@ -227,6 +228,7 @@ function parseDeclaration(
     const returnType = node(node(declaration.returnType)?.typeAnnotation);
     if (
       parameters == null ||
+      !validLeaseResult(parameters, result) ||
       !matchesResult(returnType, result, parameters, status)
     ) {
       return fail("FFI signature and declaration disagree.", statement.start);
@@ -275,6 +277,7 @@ export const standardFfiDescriptors: readonly FfiDescriptorParser[] = [
   ...scalarDescriptors,
   ...byteRanges,
   utf16Descriptor,
+  ...leaseRanges,
 ];
 
 const parseStandard = createFfiDeclarationParser(standardFfiDescriptors);

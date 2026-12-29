@@ -1,6 +1,6 @@
 --- a/packages/runtime-c/native/oseo_runtime.h
 +++ b/packages/runtime-c/native/oseo_runtime.h
-@@ -730,6 +730,13 @@
+@@ -732,6 +732,13 @@
      bool agent_can_block;
      /* The callback `$262.agent.receiveBroadcast` registered, rooted. */
      OseoValue agent_broadcast_callback;
@@ -16,7 +16,7 @@
      OseoValue finalization_head;
 --- a/packages/runtime-c/native/runtime_core.c
 +++ b/packages/runtime-c/native/runtime_core.c
-@@ -157,6 +157,7 @@
+@@ -158,6 +158,7 @@
      context->agent = NULL;
      context->agent_can_block = true;
      context->agent_broadcast_callback = oseo_undefined();
@@ -24,15 +24,15 @@
      context->finalization_head = oseo_undefined();
      context->finalization_tail = oseo_undefined();
      context->next_finalization_order = 0u;
-@@ -229,6 +230,8 @@
+@@ -230,6 +231,8 @@
  }
  
  void oseo_context_destroy(OseoContext *context) {
 +    /* Bridge hooks run here, while the heap and the clock still exist. */
 +    oseo_internal_ffi_operations_destroy(context);
      oseo_internal_agent_context_destroy(context);
-     context->roots = NULL;
-     context->async_call_capability = oseo_undefined();
+     if (context->ffi_lease != NULL) {
+         oseo_private_lease_release(context->ffi_lease);
 --- a/packages/runtime-c/native/runtime_event_loop.c
 +++ b/packages/runtime-c/native/runtime_event_loop.c
 @@ -537,6 +537,55 @@
@@ -110,7 +110,7 @@
          }
 --- a/packages/runtime-c/native/runtime_internal.h
 +++ b/packages/runtime-c/native/runtime_internal.h
-@@ -1932,6 +1932,8 @@
+@@ -1948,6 +1948,8 @@
      bool handled;
      bool pending_report;
      bool reported;
@@ -119,7 +119,7 @@
  } OseoPromise;
  
  /*
-@@ -5563,4 +5565,24 @@
+@@ -5579,4 +5581,24 @@
      OseoValue key
  );
  

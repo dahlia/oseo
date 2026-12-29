@@ -63,7 +63,7 @@ assets takes the next ABI version when it merges.
 | Property seed blocks      | One 256-seed block per new property file, from `0x6000b200`                                                                          | F4-03                 |
 | Architecture decisions    | The next free ADR numbers for the completion model and the format freeze                                                             | F4-09, F8-01          |
 
-The private FFI components own these parts of the generated adapters:
+The private runtime units own these parts:
 
  -  *packages/compiler/src/ffi-inventory.ts* selects private FFI headers,
     prototypes, typedefs, and providers for each target.
@@ -72,6 +72,11 @@ The private FFI components own these parts of the generated adapters:
  -  *packages/backend-c/src/ffi/scalars.ts* owns generated integer carrier
     checks and target width assertions. It uses the existing BigInt runtime
     helpers and adds no runtime assets or identifiers.
+ -  The table accessor section of *runtime\_string.c* publishes the native
+    Unicode arrays through *runtime\_unicode\_table\_views.h*.
+    *packages/backend-c/src/ffi/static-table.ts* emits checked readers and
+    layout assertions for each entry's grants. The String runtime owns the
+    storage.
  -  The private realm section of *runtime\_realm.c* owns the helpers that
     *runtime\_private\_realm.h* declares for trusted generated entries. They
     throw an intrinsic error of the running realm and create, resolve, or
@@ -87,6 +92,15 @@ The private FFI components own these parts of the generated adapters:
     status and reported length checks, and construction of the result array.
     The borrow ends when the provider returns. The adapter roots the array
     and each converted element across subsequent allocations.
+ -  *packages/compiler/src/ffi-capabilities.ts* owns the record, validation,
+    and canonical form of `RuntimeInput.ffiCapabilities`. It adds no runtime
+    assets or identifiers; a unit that implements a capability registers data
+    and owns its own native side.
+ -  *runtime\_ffi\_lease.c* owns the exclusive scratch lease, the root for
+    its token, and the initialized prefix. *runtime\_private\_lease.h*
+    declares the activation that a generated entry releases on exit.
+    *packages/backend-c/src/ffi/lease.ts* checks each borrow and the
+    provider's reported count. The scratch region holds no managed values.
 
 
 Component ownership after extraction

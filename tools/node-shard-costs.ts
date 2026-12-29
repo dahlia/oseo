@@ -41,11 +41,18 @@ export const nodeShardCosts = {
   "linux-x86_64-gnu": {
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
+    "tests/runtime-ffi-capabilities.test.ts": 90,
+    "tests/runtime-ffi-table.test.ts": 90,
+    "tests/runtime-ffi-unicode-probe.test.ts": 150,
     "tests/runtime-ffi-inventory.test.ts": 90,
     "tests/runtime-ffi-outputs.test.ts": 217,
     "tests/runtime-ffi-scalars.test.ts": 90,
     "tests/runtime-ffi-utf16.test.ts": 90,
+    // Provisional: two fixture builds and one property build, pending CI.
+    "tests/runtime-ffi-lease.test.ts": 90,
+    "tests/property/ffi-lease.property.test.ts": 45,
     "tests/runtime-private-realm.test.ts": 90,
+    "tests/verified-native-inputs.test.ts": 90,
     // Provisional: estimated from loaded local runs, pending CI.
     "tests/property/ffi-bytes.property.test.ts": 41,
     "tests/runtime-ffi-bytes.test.ts": 155,
@@ -196,11 +203,18 @@ export const nodeShardCosts = {
   "macos-aarch64": {
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
+    "tests/runtime-ffi-capabilities.test.ts": 90,
+    "tests/runtime-ffi-table.test.ts": 90,
+    "tests/runtime-ffi-unicode-probe.test.ts": 150,
     "tests/runtime-ffi-inventory.test.ts": 90,
     "tests/runtime-ffi-outputs.test.ts": 90,
     "tests/runtime-ffi-scalars.test.ts": 90,
     "tests/runtime-ffi-utf16.test.ts": 90,
+    // Provisional: two fixture builds and one property build, pending CI.
+    "tests/runtime-ffi-lease.test.ts": 90,
+    "tests/property/ffi-lease.property.test.ts": 45,
     "tests/runtime-private-realm.test.ts": 90,
+    "tests/verified-native-inputs.test.ts": 90,
     // Provisional: the Linux estimates, pending CI.
     "tests/property/ffi-completion.property.test.ts": 40,
     "tests/runtime-ffi-completion.test.ts": 120,
