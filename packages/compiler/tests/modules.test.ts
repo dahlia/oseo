@@ -2580,3 +2580,120 @@ test("shares one package record between partial observations", async () => {
     [instance],
   );
 });
+
+test("completes a package from its manifest and its loader", async () => {
+  const [manifest] = widgetObservation.manifests;
+  const { manifestUrl, name, rootUrl, version } = widgetObservation.package;
+  const partial = { package: { manifestUrl, rootUrl } };
+  const manifests = { manifests: [manifest] };
+  for (const [first, second] of [
+    [partial, manifests],
+    [manifests, partial],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const result = await buildTrace({
+      loads: {
+        [widgetId]: {
+          diagnostics: [],
+          observation: second,
+          source: { source: "", sourceHash: "widget", sourceId: widgetId },
+        },
+      },
+      modules: { [traceEntry]: [{ value: "alias" }] },
+      rejected: [widgetId],
+      resolutions: {
+        alias: { canonicalId: widgetId, diagnostics: [], observation: first },
+      },
+    });
+    assert.deepEqual(result.diagnostics[0]?.packageProvenance?.package, {
+      manifestUrl,
+      name,
+      rootUrl,
+      version,
+    });
+    assert.deepEqual(result.trace.packages, [
+      {
+        index: 0,
+        manifest: { manifest: 0, url: manifestUrl },
+        name,
+        rootUrl,
+        version,
+      },
+    ]);
+  }
+
+  // The loader's package survives a contradiction about something else.
+  const disputed = await buildTrace({
+    loads: {
+      [widgetId]: {
+        diagnostics: [],
+        observation: { format: "json", package: { rootUrl } },
+        source: { source: "", sourceHash: "widget", sourceId: widgetId },
+      },
+    },
+    modules: { [traceEntry]: [{ value: "alias" }] },
+    resolutions: {
+      alias: {
+        canonicalId: widgetId,
+        diagnostics: [],
+        observation: { format: "esm" },
+      },
+    },
+  });
+  assert.deepEqual(
+    disputed.diagnostics.map(({ message }) => message),
+    contradictory("format"),
+  );
+  assert.deepEqual(disputed.diagnostics[0]?.packageProvenance?.package, {
+    rootUrl,
+  });
+  assert.equal(disputed.trace.visits.at(-1)?.package, 0);
+});
+
+test("checks root observations against the rest of the build", async () => {
+  const selectedUrl = "file:///app/link.js";
+  const { frontend, loader, resolver } = traceHost({
+    modules: {},
+    resolutions: {
+      target: {
+        canonicalId: widgetId,
+        diagnostics: [],
+        observation: { selectedUrl },
+      },
+    },
+  });
+  const program: SyntaxProgram = {
+    body: [],
+    importCalls: traceImportCalls([{ kind: "import-call", value: "target" }]),
+    kind: "program",
+    range: moduleRange,
+    sourceId: "link.js",
+  };
+  const script = await buildScriptRequests(frontend, loader, resolver, [
+    {
+      canonicalId: "file:///app/script.js",
+      program,
+      root: { observation: { selectedUrl }, writtenPath: "link.js" },
+    },
+  ]);
+  assert.deepEqual(
+    script.diagnostics.map(({ message }) => message),
+    contradictory("canonicalId"),
+  );
+
+  const [manifest] = widgetObservation.manifests;
+  const entry = await buildModuleGraph(frontend, loader, resolver, traceEntry, {
+    root: {
+      observation: {
+        manifests: [manifest, { ...manifest, digest: "sha256:ff" }],
+      },
+      writtenPath: "main.js",
+    },
+  });
+  assert.deepEqual(
+    entry.diagnostics.map(({ message }) => message),
+    contradictory("manifest digest"),
+  );
+  assert.equal(entry.trace.failures[0]?.visit, 0);
+  assert.equal(entry.trace.failures[0]?.request, undefined);
+});

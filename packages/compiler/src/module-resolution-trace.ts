@@ -276,10 +276,13 @@ export interface ModuleTraceRecorder {
   /**
    * Add facts about a module. Returns the first field that contradicts an
    * earlier observation in this build, and then keeps the earlier facts.
+   * `destination` is what the selected URL led to, which for a Script is not
+   * a module.
    */
   observe(
     canonicalId: string | undefined,
     observation: ModuleFileObservation | undefined,
+    destination?: string,
   ): string | undefined;
   /** Record a written request and return its index. */
   request(
@@ -478,6 +481,7 @@ export function createModuleTraceRecorder(
   const observe: ModuleTraceRecorder["observe"] = (
     canonicalId,
     observation,
+    destination = canonicalId,
   ) => {
     if (observation == null) return undefined;
     const conflicts: string[] = [];
@@ -491,11 +495,11 @@ export function createModuleTraceRecorder(
       const field = observePackage(observation.package);
       if (field != null) conflicts.push(`package ${field}`);
     }
-    if (canonicalId != null && observation.selectedUrl != null) {
-      const destination = destinations.get(observation.selectedUrl);
-      if (destination == null) {
-        destinations.set(observation.selectedUrl, canonicalId);
-      } else if (destination !== canonicalId) {
+    if (destination != null && observation.selectedUrl != null) {
+      const settled = destinations.get(observation.selectedUrl);
+      if (settled == null) {
+        destinations.set(observation.selectedUrl, destination);
+      } else if (settled !== destination) {
         conflicts.push("canonicalId");
       }
     }
@@ -519,9 +523,10 @@ export function createModuleTraceRecorder(
     if (canonicalId == null) return conflicts[0];
     // The first observation wins each fact, so a contradiction loses no other
     // evidence. A package's facts belong together and are kept as a whole.
+    const disputed = conflicts.some((field) => field.startsWith("package "));
     const merged = known({
       format: earlier?.format ?? observation.format,
-      package: conflicts.length > 0 ? earlier?.package : modulePackage,
+      package: disputed ? earlier?.package : modulePackage,
       scopeManifestUrl:
         earlier?.scopeManifestUrl ?? observation.scopeManifestUrl,
       sourceDigest: earlier?.sourceDigest ?? observation.sourceDigest,
@@ -532,7 +537,16 @@ export function createModuleTraceRecorder(
 
   const completePackage: ModuleTraceRecorder["completePackage"] = (value) => {
     const key = packageKey(value);
-    return mergePackage(value, key == null ? undefined : packages.get(key));
+    const instance = mergePackage(
+      value,
+      key == null ? undefined : packages.get(key),
+    );
+    if (instance?.manifestUrl == null) return instance;
+    const manifest = canonicalFacts.get(instance.manifestUrl);
+    return {
+      ...known({ name: manifest?.name, version: manifest?.version }),
+      ...instance,
+    };
   };
 
   const moduleFacts: ModuleTraceRecorder["facts"] = (canonicalId) => {
@@ -634,15 +648,18 @@ export function createModuleTraceRecorder(
       })),
       kind: "module-resolution-trace",
       manifests: manifestRecords,
-      packages: Array.from(packageRecords, ([, value], index) => ({
-        index,
-        ...known({
-          manifest: reference(value.manifestUrl),
-          name: value.name,
-          rootUrl: value.rootUrl,
-          version: value.version,
-        }),
-      })),
+      packages: Array.from(packageRecords, ([, value], index) => {
+        const instance = completePackage(value);
+        return {
+          index,
+          ...known({
+            manifest: reference(instance?.manifestUrl),
+            name: instance?.name,
+            rootUrl: instance?.rootUrl,
+            version: instance?.version,
+          }),
+        };
+      }),
       requests: Array.from(requests, (request, index) => ({
         ...request.site,
         attributes: request.attributes,

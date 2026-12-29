@@ -970,12 +970,18 @@ async function discoverModules(
     const conflict = recorder.observe(
       kind === "module" ? canonicalId : undefined,
       root?.observation,
+      canonicalId,
     );
     if (conflict == null) return;
     report(
       contradictionDiagnostic(canonicalId, moduleStart, conflict),
       compilerFindings.contradictoryObservation,
-      { observation: root?.observation },
+      {
+        observation: root?.observation,
+        ...includePropertiesWhen(() =>
+          kind === "module" ? { canonicalId } : undefined,
+        ),
+      },
     );
   };
   if (entryId != null) observeRoot("module", entryId, entryRoot);
