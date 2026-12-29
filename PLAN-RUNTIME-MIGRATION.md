@@ -255,6 +255,11 @@ before this stage closes. The maintainer also accepts a built-in whose
 binding uses a step 4 descriptor. If no attempt qualifies, both previews stay
 pending and this stage stays open.
 
+The [`math-scalar` attempt](./docs/evidence/scalar-math/README.md) meets every
+frozen limit that `linux-x86_64-gnu` can judge on a shared host. The timing
+limits, `macos-aarch64`, and the full gates are open, so the previews stay
+pending and the C helpers remain the default.
+
 ### Migrate Type 3 in dependency order
 
 Refresh the Type 3 inventory after the FFI stage closes. Include the
