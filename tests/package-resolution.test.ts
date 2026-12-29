@@ -113,7 +113,11 @@ function moduleFacts(trace: ModuleResolutionTrace) {
       package: trace.packages[visit.package ?? -1]?.rootUrl,
       requests: trace.requests
         .filter(({ referrer }) => referrer.id === visit.canonicalId)
-        .map(({ canonicalId, specifier }) => [specifier, canonicalId]),
+        .map((request) => [
+          request.specifier,
+          request.canonicalId,
+          request.format,
+        ]),
       scope: visit.scope?.url,
     }))
     .toSorted((left, right) => (left.id < right.id ? -1 : 1));
@@ -385,6 +389,40 @@ test("conflicting views of a workspace fail in both orders", async () => {
   }
 });
 
+test("a link cannot claim files of a package below it", async () => {
+  // The outer package reaches a file that the child package owns.
+  const child = 'import "child";\n';
+  const outer = 'import "outer/child/other.js";\n';
+  for (const source of [child + outer, outer + child]) {
+    const tree: FileTree = {
+      files: {
+        "main.js": source,
+        "package.json": project,
+        "packages/outer/child/index.js": "export {};\n",
+        "packages/outer/child/other.js": "export {};\n",
+        "packages/outer/child/package.json": esm("child"),
+        "packages/outer/package.json": esm("outer"),
+      },
+      links: {
+        "node_modules/child": "../packages/outer/child",
+        "node_modules/outer": "../packages/outer",
+      },
+    };
+    await withTree(tree, async (root) => {
+      const { exitStatus, trace } = await observe(join(root, "main.js"));
+      assert.equal(exitStatus, 1, source);
+      assert.deepEqual(
+        trace.failures.map(
+          ({ diagnostic }) =>
+            diagnostic.packageProvenance?.classification.reason,
+        ),
+        ["conflicting-package"],
+        source,
+      );
+    });
+  }
+});
+
 test("a workspace without a manifest takes no scope from above", async () => {
   await bothOrders(
     { "packages/lib/entry.mjs": "export {};\n" },
@@ -557,6 +595,7 @@ test("literal import() finds packages without evaluating them", async () => {
       "missing.js": 'import("absent-fixture");\n',
       "node_modules/dep/index.js": "export {};\n",
       "node_modules/dep/package.json": esm("dep", { exports: "./index.js" }),
+      "package.json": "{}",
     },
   };
   await withTree(tree, async (root) => {
@@ -627,7 +666,10 @@ test("a CommonJS dependency is reported with its importers", async () => {
     assert.match(stderr, /punycode\.js/u);
     assert.equal(trace.failures.length, 1);
     const provenance = trace.failures[0]!.diagnostic.packageProvenance;
-    assert.equal(provenance?.classification.category, "format");
+    assert.deepEqual(provenance?.classification, {
+      category: "format",
+      reason: "commonjs-entry",
+    });
     assert.equal(provenance?.package?.name, "punycode.js");
     assert.equal(provenance?.package?.version, "2.3.1");
     assert.equal(provenance?.importerPackage?.name, "markdown-it");

@@ -84,9 +84,9 @@ two requests stay in the domain. If Node.js refuses one, Oseo must refuse it
 too, but the class may differ, because Node.js checks the segment only when a
 pattern substitutes it.
 
-After the fixes below, a one-time run of the same generators with four other
-seeds compared 312,000 `exports` requests, 351,968 `imports` requests, and
-1,802,772 install requests. None disagreed.
+A one-time run of the same generators with four other seeds compared 312,000
+`exports` requests, 351,968 `imports` requests, and 1,802,772 install requests
+against PKG-3A's final code, `1c9999b16`. None disagreed.
 
 
 Defects found
@@ -150,7 +150,10 @@ orders, including its `imports`, a self-reference, and a dependency of its own.
 Its manifest is the nearest one either way, so the lookups made before the
 package is known are already right. When the two views do conflict, both orders
 fail: a *.js* file without a package `type`, which is a module by path and
-CommonJS by name, and an alias that only the project's manifest defines.
+CommonJS by name, and an alias that only the project's manifest defines. They
+also fail when a linked package requests a file that belongs to another linked
+package inside it. PKG-3A's commit `1c9999b16` made that build fail when the
+inner package comes first.
 
 ### Differences from Node.js
 
@@ -207,6 +210,10 @@ Open work
 
  -  Nothing ran on macOS or Windows. Both have ordinary Node.js gates
     configured to run these files, and Windows needs permission to create links.
+ -  The Node.js shard weights are provisional. They scale the largest of three
+    local runs on a busy machine, 1.42 seconds for the integration file and 6.07
+    seconds for the property file, by the ratios in *tools/node-shard-costs.ts*.
+    CI has to confirm them.
  -  The full `mise run test`, test262, and extended property gates are left to
     the coordinator.
  -  The audited negative corpus is left to step 4. This unit covers one early

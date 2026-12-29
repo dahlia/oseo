@@ -39,6 +39,10 @@
  */
 export const nodeShardCosts = {
   "linux-x86_64-gnu": {
+    // Provisional: the largest of three serial local runs, 1.42 and 6.07
+    // seconds at a load average of 16, scaled by the ratio above, pending CI.
+    "tests/package-resolution.test.ts": 4,
+    "packages/host/tests/package-resolution.property.test.ts": 16,
     // Provisional: 47.5 seconds in a local run at a load average of 15 to 20,
     // scaled by the ratio above, pending CI.
     "tests/runtime-scalar-entry.test.ts": 122,
@@ -231,6 +235,10 @@ export const nodeShardCosts = {
     "tests/using-declarations-native.test.ts": 74,
   },
   "macos-aarch64": {
+    // Provisional: the largest of three serial local runs, 1.42 and 6.07
+    // seconds at a load average of 16, scaled by the ratio above, pending CI.
+    "tests/package-resolution.test.ts": 3,
+    "packages/host/tests/package-resolution.property.test.ts": 12,
     // Provisional: 47.5 seconds in a local run at a load average of 15 to 20,
     // scaled by the ratio above, pending CI.
     "tests/runtime-scalar-entry.test.ts": 94,

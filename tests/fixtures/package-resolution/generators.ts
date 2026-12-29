@@ -260,6 +260,9 @@ const extraConditionsArbitrary: fc.Arbitrary<readonly string[]> = fc.subarray([
   ...optionalConditions,
 ]);
 
+/** A scope at the root keeps manifests above the tree out of every lookup. */
+const rootManifest = { "package.json": "{}" } as const;
+
 /** One package with a generated `exports` map, requested from its project. */
 export const exportsCase: fc.Arbitrary<ResolutionCase> = fc
   .record({
@@ -273,6 +276,7 @@ export const exportsCase: fc.Arbitrary<ResolutionCase> = fc
     ),
     tree: {
       files: {
+        ...rootManifest,
         "main.mjs": "",
         ...inDirectory("node_modules/dep", {
           ...packageFiles,
@@ -361,6 +365,7 @@ export const importsCase: fc.Arbitrary<ResolutionCase> = fc
         .filter(({ hasInvalidSegment }) => !hasInvalidSegment || !isForwarding),
       tree: {
         files: {
+          ...rootManifest,
           ...inDirectory(owner, {
             ...packageFiles,
             "package.json": manifestText({
@@ -481,7 +486,10 @@ export const installCase: fc.Arbitrary<ResolutionCase> = fc
     selector: ([name]) => name,
   })
   .map((packages) => {
-    const files: Record<string, string> = { "main.mjs": "" };
+    const files: Record<string, string> = {
+      ...rootManifest,
+      "main.mjs": "",
+    };
     const links: Record<string, string> = {};
     const importers = ["main.mjs"];
     let stored = 0;
