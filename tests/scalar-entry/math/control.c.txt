@@ -1,0 +1,43 @@
+/*
+ * Math.round, 21.3.2.28. The specification rounds to the closest
+ * integral Number and breaks a tie toward positive infinity, which is
+ * not what C `round` does for a negative tie, and it keeps a negative
+ * operand above -0.5 at -0. Comparing the fractional part against one
+ * half decides both, and an operand whose magnitude is at least 2**52
+ * is already integral, so its fractional part is exactly zero.
+ */
+static double math_round(double value) {
+    if (isnan(value) || isinf(value) || value == 0.0) return value;
+    if (value > 0.0 && value < 0.5) return 0.0;
+    if (value < 0.0 && value >= -0.5) return -0.0;
+    double lower = floor(value);
+    return value - lower < 0.5 ? lower : lower + 1.0;
+}
+
+/* Math.sign, 21.3.2.29, which preserves both signed zeroes and NaN. */
+static double math_sign(double value) {
+    if (isnan(value) || value == 0.0) return value;
+    return value < 0.0 ? -1.0 : 1.0;
+}
+
+/* Math.clz32, 21.3.2.11, over the operand's ToUint32 bit pattern. */
+static double math_clz32(double value) {
+    uint32_t bits = oseo_internal_number_to_uint32(value);
+    if (bits == 0u) return 32.0;
+    int count = 0;
+    while ((bits & UINT32_C(0x80000000)) == 0u) {
+        bits <<= 1u;
+        count += 1;
+    }
+    return (double)count;
+}
+
+/* Math.imul, 21.3.2.20: the signed reading of a wrapped 32-bit product. */
+static double math_imul(double left, double right) {
+    uint32_t product = oseo_internal_number_to_uint32(left) *
+        oseo_internal_number_to_uint32(right);
+    return product >= UINT32_C(0x80000000)
+        ? (double)((int64_t)product - INT64_C(4294967296))
+        : (double)product;
+}
+

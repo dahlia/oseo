@@ -9,18 +9,20 @@ for build in optimized checked gcc; do
     dir=$out/$build
     mkdir -p "$dir"
     configure "$build"
-    for selection in c ts; do
-        node "$root/build.ts" "$dir" "$selection" math
+    for program in math mixed; do
+        for selection in c ts; do
+            node "$root/build.ts" "$dir" "$selection" "$program"
+        done
+        cmp "$dir/c-$program.c" "$dir/ts-$program.c"
     done
-    cmp "$dir/c-math.c" "$dir/ts-math.c"
 done
 pids=()
 for build in optimized checked gcc; do
-    for selection in c ts; do
+    for name in {c,ts}-{math,mixed}; do
         for gc in ordinary forced; do
             for run in 1 2 3; do
                 python3 "$root/measure.py" \
-                    "$out/$build/$selection-math" "$gc" "$run" &
+                    "$out/$build/$name" "$gc" "$run" &
                 pids+=($!)
                 if ((${#pids[@]} == 6)); then
                     for pid in "${pids[@]}"; do wait "$pid"; done
@@ -32,7 +34,9 @@ for build in optimized checked gcc; do
 done
 status=0
 for build in optimized checked gcc; do
-    echo "== $build"
-    python3 "$root/compare.py" "$out/$build" || status=1
+    for program in math mixed; do
+        echo "== $build $program"
+        python3 "$root/compare.py" "$out/$build" "$program" || status=1
+    done
 done
 exit "$status"

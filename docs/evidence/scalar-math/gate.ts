@@ -2,9 +2,7 @@
 //
 //   node docs/evidence/scalar-math/gate.ts DIRECTORY
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import {
-  appendFile,
   copyFile,
   cp,
   mkdir,
@@ -12,15 +10,15 @@ import {
   readFile,
   rm,
   stat,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import {
   prepareNativeRuntime,
   PreparedNativeRuntimeMismatchError,
   runNativeUnits,
+  defaultComponents,
 } from "../../../packages/cli/src/index.ts";
 import * as compiler from "../../../packages/compiler/src/index.ts";
 import { createNodeHost } from "../../../packages/host/src/index.ts";
@@ -32,69 +30,63 @@ import {
 } from "../../../tests/native-toolchain.ts";
 import { elfSymbols } from "../../../tests/helpers/elf-symbols.ts";
 import * as fixtures from "../../../tests/native/fixtures/math-namespace.ts";
-import { candidate } from "./candidate.ts";
+import {
+  controlDigest,
+  controlSource,
+  generatedHeader,
+  selectMathControl,
+  sha256,
+} from "../../../tests/scalar-entry/math/control.ts";
 
 const [, , directory] = process.argv;
 assert.ok(directory);
 await mkdir(directory, { recursive: true });
 const original = createNodeHost();
-const selected = await candidate(original);
-const site = selected.runtime
-  .getRuntimeInput()
-  .assets.find((asset) => asset.name === "runtime_math.c");
-assert.ok(site);
-// The first line of the header is a stamp that covers absolute paths, and
-// the adapter's name holds the runtime ABI. Neither is part of the design.
-const unstamped = selected.header.slice(selected.header.indexOf("\n") + 1);
-const header = unstamped.replaceAll(/oseo_ffi_m5_\d+_/gu, "oseo_ffi_");
-const digest = (text: string) =>
-  createHash("sha256").update(text).digest("hex");
-console.log("scalar.h", Buffer.byteLength(unstamped), digest(header));
-console.log(
-  "runtime_math.c",
-  digest(await selected.host.readTextFile(site.url)),
-);
+const control = await selectMathControl(original);
+assert.equal(sha256(await controlSource()), controlDigest);
 
-const operand = "const n = { valueOf() { return 2.5; } };\n";
-const loop = (count: number, body: string) =>
-  `let total = 0;
-for (let i = 0; i < ${count}; i++) {
-  ${body}
+/** The default runtime. The control differs from it in the unit alone. */
+const base = defaultComponents.runtime.getRuntimeInput();
+const shipped = base.assets.some(({ name }) => name === generatedHeader);
+{
+  const { abiVersion, assets } = control.runtime.getRuntimeInput();
+  assert.equal(abiVersion, base.abiVersion);
+  const changed = new Set([generatedHeader, "runtime_math.c"]);
+  assert.deepEqual(
+    assets.filter(({ name }) => !changed.has(name)),
+    base.assets.filter(({ name }) => !changed.has(name)),
+  );
+  assert.equal(base.assets.length - assets.length, shipped ? 1 : 0);
 }
-console.log(total);
-`;
-const primitive = loop(
-  1_000_001,
-  `const kind = i % 4;
-  if (kind === 0) total = total + Math.round(2.5);
-  else if (kind === 1) total = total + Math.sign(-3);
-  else if (kind === 2) total = total + Math.clz32(1);
-  else total = total + Math.imul(-1, 5);`,
-);
+for (const { name, url } of base.assets) {
+  if (name !== generatedHeader && name !== "runtime_math.c") continue;
+  // eslint-disable-next-line no-await-in-loop -- Print in asset order.
+  const text = await readFile(url, "utf8");
+  console.log(name, Buffer.byteLength(text), sha256(text));
+}
+
+const input = (path: string) =>
+  readFile(new URL(path, import.meta.url), "utf8");
 const programs = {
   failures: `globalThis.operand = { valueOf() { return -1; } };\n`,
-  primitive,
-  coercion: operand + loop(1_000_001, "total = total + Math.round(n);"),
-  error: loop(
-    500_001,
-    `try { Math.round(1n); } catch (e) {
-    if (e instanceof TypeError) total = total + 1;
-  }`,
-  ),
+  primitive: await input("adoption/primitive.js"),
+  coercion: await input("adoption/coercion.js"),
+  error: await input("adoption/error.js"),
+  mixed: await input("adoption/mixed.js"),
   ...Object.fromEntries(
     fixtures.mathNamespaceFixtures.map(({ name, source }) => [name, source]),
   ),
 };
-const driver = await readFile(new URL("failures.c", import.meta.url), "utf8");
+const driver = await input("failures.c");
 
 async function run(
   name: string,
   source: string,
-  selection: typeof selected | undefined,
+  selection: typeof control | undefined,
   forced: boolean,
 ) {
   const host = selection?.host ?? original;
-  const saved = join(directory!, `${selection ? "ts" : "c"}-${name}`);
+  const saved = join(directory!, `${selection ? "c" : "ts"}-${name}`);
   const result = await runNativeUnits(
     {
       sources: [{ source, sourceName: "program.c" }],
@@ -136,15 +128,17 @@ for (const [name, text] of Object.entries(programs)) {
   assert.equal(emitted.exitStatus, 0, emitted.stderr);
   const source = (name === "failures" ? driver : "") + emitted.stdout;
   // Collecting at every safepoint would only multiply the long loops.
-  const modes = text.includes("let total = 0;") ? [false] : [false, true];
+  const loop = text.includes("console.log(") && /_00[01]/u.test(text);
+  const modes = loop ? [false] : [false, true];
   for (const forced of modes) {
     // eslint-disable-next-line no-await-in-loop -- Bound native work.
-    const c = await run(name, source, undefined, forced);
+    const c = await run(name, source, control, forced);
     // eslint-disable-next-line no-await-in-loop -- Bound native work.
-    const ts = await run(name, source, selected, forced);
+    const ts = await run(name, source, undefined, forced);
     assert.equal(ts.text, c.text, name);
     assert.ok(ts.bytes * 100 <= c.bytes * 101, `${name} size`);
     const lines = c.text.trimEnd().split("\n");
+    if (loop) assert.equal(c.text, "true\n");
     if (name === "failures") {
       assert.deepEqual(
         lines.map((line) => line.split(" ").slice(0, 4).join(" ")),
@@ -166,20 +160,30 @@ for (const [name, text] of Object.entries(programs)) {
   }
 }
 
-// Select from a copy, so that the stale checks never edit the checkout.
-const root = fileURLToPath(new URL("../../../", import.meta.url));
+// Serve the native assets from a copy, so that an edit spares the checkout.
 const copy = await mkdtemp(join(directory, "copy-"));
-await symlink(join(root, "packages"), join(copy, "packages"));
-const entries = join(copy, "tests/scalar-entry");
-await cp(join(root, "tests/scalar-entry"), entries, { recursive: true });
-const module: typeof import("../../../tests/scalar-entry/math/select.ts") =
-  await import(pathToFileURL(join(entries, "math/select.ts")).href);
+await cp(
+  new URL("../../../packages/runtime-c/native/", import.meta.url),
+  join(copy, "native"),
+  { recursive: true },
+);
+const provider: compiler.RuntimeInputProvider = {
+  getRuntimeInput: () => ({
+    ...base,
+    assets: base.assets.map(({ kind, name }) => ({
+      kind,
+      name,
+      url: pathToFileURL(join(copy, "native", name)),
+    })),
+  }),
+};
 const target = compiler.targetForExecutionHost(original.executionHost!)!;
 const cache = original.cache!;
 const published: string[] = [];
 let consumed = false;
+// One host for both runtimes. It also serves the control's source.
 const isolated: typeof original = {
-  ...original,
+  ...control.host,
   run(request) {
     // Only a link names the published archive among its inputs.
     consumed ||= request.args.some((arg) => arg === published[0]);
@@ -199,18 +203,17 @@ const isolated: typeof original = {
     },
   },
 };
-const fresh = await module.selectMathScalar(isolated);
-const prepare = (selection?: typeof fresh) =>
+const prepare = (selection?: typeof control) =>
   prepareNativeRuntime(
-    selection?.host ?? isolated,
+    isolated,
     nativeToolchain,
     target,
-    selection?.runtime,
+    selection?.runtime ?? provider,
     nativeBuildConfiguration,
   );
-const prepared = await prepare(fresh);
-const control = await prepare();
-assert.notEqual(prepared.archiveKey, control.archiveKey);
+const prepared = await prepare();
+const other = await prepare(control);
+assert.equal(prepared.archiveKey !== other.archiveKey, shipped);
 const emitted = await runNativeCli(
   {
     args: ["build", "--emit-c", join(directory, "math-namespace.js")],
@@ -218,20 +221,23 @@ const emitted = await runNativeCli(
   },
   original,
 );
-const link = (reuse: "enabled" | "disabled") =>
+const link = (
+  reuse: "enabled" | "disabled",
+  preparation: typeof prepared | undefined = prepared,
+) =>
   runNativeUnits(
     {
       sources: [{ source: emitted.stdout, sourceName: "program.c" }],
       prebuiltObjectPaths: [],
     },
     "program.c",
-    fresh.host,
+    isolated,
     nativeToolchain,
     reuse,
-    reuse === "enabled" ? prepared : undefined,
+    reuse === "enabled" ? preparation : undefined,
     nativeBuildConfiguration,
     undefined,
-    fresh.runtime,
+    provider,
   );
 const cold = await link("enabled");
 assert.equal(cold.exitStatus, 0, cold.stderr);
@@ -245,18 +251,33 @@ consumed = false;
 assert.deepEqual(await link("disabled"), cold);
 assert.equal(published.length, 1);
 assert.ok(!consumed);
-for (const name of ["unary.ts", "product.ts", "word.ffi.d.ts"]) {
-  const path = join(entries, "math", name);
+// An unprepared build of the packaged runtime takes the same archive.
+consumed = false;
+assert.deepEqual(await link("enabled", undefined), cold);
+assert.equal(published.length, 1);
+assert.ok(consumed);
+// A preparation of the other implementation never links.
+await assert.rejects(
+  link("enabled", other),
+  PreparedNativeRuntimeMismatchError,
+);
+for (const name of ["runtime_math.c", generatedHeader]) {
+  if (name === generatedHeader && !shipped) continue;
+  // An edit changes the next key. The old preparation keeps its snapshot.
+  const path = join(copy, "native", name);
   // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
   const text = await readFile(path, "utf8");
   // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
-  await appendFile(path, "\n");
+  await writeFile(path, text + "\n#error stale\n");
   // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
-  await assert.rejects(link("enabled"), PreparedNativeRuntimeMismatchError);
+  assert.notEqual((await prepare()).archiveKey, prepared.archiveKey);
+  // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
+  assert.deepEqual(await link("enabled"), cold);
   // eslint-disable-next-line no-await-in-loop -- Change one input at a time.
   await writeFile(path, text);
 }
-assert.deepEqual(await link("enabled"), cold);
+assert.equal((await prepare()).archiveKey, prepared.archiveKey);
+assert.equal(published.length, 1);
 console.log("build", nativeBuildConfiguration, "passed");
 
 if (!hostCcLane && nativeBuildConfiguration === "optimized") {
@@ -275,16 +296,14 @@ if (!hostCcLane && nativeBuildConfiguration === "optimized") {
       ],
       version: "0.2.0",
     },
-    selected.host,
-    undefined,
-    undefined,
-    { runtime: selected.runtime },
+    original,
   );
   assert.equal(built.exitStatus, 0, built.stderr);
   const image = await readFile(output);
   assert.equal(image.readUInt16LE(18), 183);
   const symbols = elfSymbols(image);
-  assert.ok(symbols.has("oseo_scalar_product") && !symbols.has("math_imul"));
+  assert.equal(symbols.has("oseo_scalar_product"), shipped);
+  assert.equal(symbols.has("math_imul"), !shipped);
   const offset = Number(image.readBigUInt64LE(32));
   for (let i = 0; i < image.readUInt16LE(56); i++) {
     const type = image.readUInt32LE(offset + i * image.readUInt16LE(54));
