@@ -100,6 +100,9 @@ For an array that starts with an external `imports` target, verify
 fallback on an invalid target in the selected dependency's `exports`.
 Verify no fallback for a missing package, an unexported subpath, or
 a selected file that does not exist.
+Exercise a double slash in a local target and in a wildcard
+substitution. The first selected target wins, including when its
+file is missing and a later array entry would resolve.
 Probe formats with nested `type`, scope without `type`, an ambiguous
 *.js* file, *.cjs*, *.node*, *.cts*, JSON with and without attributes,
 executable TypeScript and declaration-only files. Preserve the

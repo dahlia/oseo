@@ -39,9 +39,10 @@ Decision
 ### Specifiers and installed package lookup
 
 Use the [Node.js 24.22.3 ESM resolution algorithm][node-esm] for the
-admitted constructs, with its [resolver implementation][node-resolver]
-as the reference for legacy probes and details that the algorithm summary
-omits. Keep the differences in this record as part of the test oracle.
+admitted constructs. Its [resolver implementation][node-resolver]
+governs legacy probes and details where the algorithm summary is
+incomplete or differs. The explicit Oseo differences in this record
+take precedence and form part of the test oracle.
 
  -  Relative requests and local, absolute `file:` URLs name exact files.
     Absolute `file:` requests are newly admitted. Plain absolute paths,
@@ -126,7 +127,10 @@ an executable condition there and in the resolver's option validation.
  -  A local map target must start with `./`. Reject `.`, `..`,
     *node\_modules*, and encoded variants as path segments after that
     prefix, including in wildcard substitution. Reject encoded path
-    separators. Follow the installed-directory symlink first. Check
+    separators. Accept the empty segments that the pinned implementation
+    admits in local targets and wildcard substitutions. A supported
+    double slash preserves the selected target and array position.
+    Follow the installed-directory symlink first. Check
     target containment by path segment against that real package root,
     both before and after following target symlinks. Reject real
     targets under a nested *node\_modules/* as well as targets outside
