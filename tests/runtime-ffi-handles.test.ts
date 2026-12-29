@@ -47,7 +47,7 @@ import {
   type RegisteredFfiModule,
   type RuntimeInputProvider,
 } from "../packages/compiler/src/index.ts";
-import { cBackend } from "../packages/backend-c/src/index.ts";
+import { cBackend, emitFfiAdapter } from "../packages/backend-c/src/index.ts";
 import {
   babelModuleFrontend,
   parseFfiDeclaration,
@@ -387,6 +387,32 @@ async function consumerSource() {
   assert.deepEqual(compiled.diagnostics, []);
   return cBackend.emit(compiled.mir!).source;
 }
+
+test("resource names cannot collide in the generated unit", async () => {
+  const source = await readFile(fixture("handles.ffi.d.ts"), "utf8");
+  for (const name of ["Context_target", "target_Context", "release_Context"]) {
+    const parsed = parse(source.replaceAll(/\bSession\b/gu, name));
+    assert.deepEqual(parsed.diagnostics, []);
+    const emitted = emitFfiAdapter(
+      {
+        declaration: parsed.declaration!,
+        canonicalId: "handles.ffi.js",
+        moduleIndex: 0,
+        abiVersion: original.abiVersion,
+        trustedImporters: new Set(),
+        sourceHash: hashModuleSource(source),
+      },
+      new Map([["handles.h", "handles.h"]]),
+    );
+    const names = [
+      ...emitted.source.matchAll(
+        /^static .*?\b(ffi_(?:target|release|type)_\w+)/gmu,
+      ),
+    ].map((match) => match[1]);
+    assert.equal(names.length, 6, name);
+    assert.equal(new Set(names).size, 6, name);
+  }
+});
 
 test("a native resource is released exactly once", { skip }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "oseo-handles-"));

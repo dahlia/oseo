@@ -122,7 +122,11 @@ static void collection(void) {
     oseo_collect(&context);
     CHECK(oseo_internal_ffi_handle_close(&context, slots[1]));
     CHECK(handles_released() == released + 5);
+    slots[2] = create(&context, 17);
+    slots[2] = oseo_undefined();
+    oseo_collect(&context);
     CHECK(!oseo_internal_ffi_handle_close(&context, slots[1]));
+    CHECK(handles_released() == released + 6);
 
     /* Collection after an explicit close releases nothing more. */
     slots[1] = oseo_undefined();
@@ -130,13 +134,13 @@ static void collection(void) {
     CHECK(context.native_cleanup_head == NULL);
 
     /* Teardown finds one resource in the queue and one still open. */
-    slots[2] = create(&context, 17);
+    slots[2] = create(&context, 18);
     slots[2] = oseo_undefined();
     oseo_collect(&context);
     CHECK(context.native_cleanup_head != NULL && live() == 2);
     oseo_roots_pop(&context, &frame);
     oseo_context_destroy(&context);
-    CHECK(live() == 0 && handles_released() == released + 7);
+    CHECK(live() == 0 && handles_released() == released + 8);
 }
 
 static OseoContext *hook_context;

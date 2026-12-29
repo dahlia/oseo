@@ -1,5 +1,6 @@
 #include "handles.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -51,7 +52,9 @@ int context_read(probe_context *context) {
 
 int context_sum(probe_context *left, probe_context *right) {
     ++calls;
-    return left->seed + right->seed;
+    int64_t sum = (int64_t)left->seed + right->seed;
+    if (sum < INT_MIN || sum > INT_MAX) fail("sum out of range");
+    return (int)sum;
 }
 
 void context_free(probe_context *context) {
