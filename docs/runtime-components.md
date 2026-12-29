@@ -101,6 +101,10 @@ The private runtime units own these parts:
     declares the activation that a generated entry releases on exit.
     *packages/backend-c/src/ffi/lease.ts* checks each borrow and the
     provider's reported count. The scratch region holds no managed values.
+ -  *packages/backend-c/src/ffi/cstring.ts* checks ASCII input, terminators,
+    and the end pointer before releasing the borrow and returning an offset.
+ -  *packages/backend-c/src/ffi/format.ts* checks precision and capacity,
+    supplies the promoted arguments and publishes the verified byte count.
 
 
 Component ownership after extraction
