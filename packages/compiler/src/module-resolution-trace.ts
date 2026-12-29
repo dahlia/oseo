@@ -358,6 +358,11 @@ export function mergePackage(
 /** Facts that every observation of one manifest file must agree on. */
 const manifestFacts = ["outcome", "digest", "name", "version"] as const;
 
+/** The established part of those facts. */
+type ManifestFacts = Partial<
+  Pick<ModuleManifestObservation, (typeof manifestFacts)[number]>
+>;
+
 /** Facts that every observation of one package instance must agree on. */
 const packageFacts = ["manifestUrl", "name", "version"] as const;
 
@@ -373,8 +378,10 @@ export function createModuleTraceRecorder(
   }[] = [];
   /** Lookups by the path they used, with the facts of every repetition. */
   const manifests = new Map<string, ModuleManifestObservation>();
-  /** What every path to one canonical manifest has established about it. */
-  const canonicalFacts = new Map<string, ModuleManifestObservation>();
+  /**
+   * What lookups and packages have established about each canonical manifest.
+   */
+  const canonicalFacts = new Map<string, ManifestFacts>();
   const packages = new Map<string, ModulePackageObservation>();
   const requests: RequestState[] = [];
   const roots: {
@@ -383,6 +390,22 @@ export function createModuleTraceRecorder(
     readonly root: ModuleRootObservation | undefined;
   }[] = [];
   const visits = new Map<string, VisitState>();
+
+  /**
+   * Add facts about one manifest file, which every symlinked path to it and
+   * every package it describes must agree on.
+   */
+  const observeCanonicalManifest = (
+    canonicalUrl: string,
+    { digest, name, outcome, version }: ManifestFacts,
+  ): string | undefined => {
+    const observed = known({ digest, name, outcome, version });
+    const earlier = canonicalFacts.get(canonicalUrl);
+    canonicalFacts.set(canonicalUrl, { ...observed, ...earlier });
+    return earlier == null
+      ? undefined
+      : contradiction<ManifestFacts>(earlier, observed, manifestFacts);
+  };
 
   /** Record one manifest lookup and return the first fact it contradicts. */
   const observeManifest = (
@@ -395,15 +418,11 @@ export function createModuleTraceRecorder(
       earlier == null
         ? undefined
         : contradiction(earlier, manifest, ["canonicalUrl", ...manifestFacts]);
-    if (merged.canonicalUrl == null) return field;
-    // Symlinked paths to one file must agree on its contents too.
-    const shared = canonicalFacts.get(merged.canonicalUrl);
-    canonicalFacts.set(merged.canonicalUrl, { ...merged, ...shared });
     return (
       field ??
-      (shared == null
+      (merged.canonicalUrl == null
         ? undefined
-        : contradiction(shared, merged, manifestFacts))
+        : observeCanonicalManifest(merged.canonicalUrl, merged))
     );
   };
 
@@ -414,10 +433,19 @@ export function createModuleTraceRecorder(
     if (key == null) return undefined;
     const { requestedName: _, ...instance } = observation;
     const earlier = packages.get(key);
-    packages.set(key, { ...instance, ...earlier });
-    return earlier == null
-      ? undefined
-      : contradiction(earlier, instance, packageFacts);
+    const merged = { ...instance, ...earlier };
+    packages.set(key, merged);
+    const field =
+      earlier == null
+        ? undefined
+        : contradiction(earlier, instance, packageFacts);
+    // A package takes its name and version from its root manifest.
+    return (
+      field ??
+      (merged.manifestUrl == null
+        ? undefined
+        : observeCanonicalManifest(merged.manifestUrl, merged))
+    );
   };
 
   const contradictedModuleFact = (
@@ -461,10 +489,22 @@ export function createModuleTraceRecorder(
       const field = contradictedModuleFact(earlier, observation);
       if (field != null) conflicts.push(field);
     }
+    const modulePackage = mergePackage(earlier?.package, observation.package);
+    // Two partial observations of a module can identify an instance that
+    // neither one names alone.
+    if (
+      conflicts.length === 0 &&
+      earlier?.package != null &&
+      observation.package != null &&
+      modulePackage != null
+    ) {
+      const field = observePackage(modulePackage);
+      if (field != null) conflicts.push(`package ${field}`);
+    }
     if (conflicts.length > 0 || canonicalId == null) return conflicts[0];
     const merged = known({
       format: earlier?.format ?? observation.format,
-      package: mergePackage(earlier?.package, observation.package),
+      package: modulePackage,
       scopeManifestUrl:
         earlier?.scopeManifestUrl ?? observation.scopeManifestUrl,
       sourceDigest: earlier?.sourceDigest ?? observation.sourceDigest,

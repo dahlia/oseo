@@ -2346,3 +2346,138 @@ test("adds a package learned after its module failed", async () => {
   );
   assert.equal(result.trace.failures[0]?.diagnostic, result.diagnostics[0]);
 });
+
+function contradictory(field: string): readonly string[] {
+  return [`The host reported a contradictory ${field} in one build.`];
+}
+
+test("compares a package with its manifest and its partial facts", async () => {
+  const [manifest] = widgetObservation.manifests;
+  const plain = { canonicalId: widgetId, diagnostics: [] };
+  const single = await buildTrace({
+    modules: { [traceEntry]: [{ value: "first" }] },
+    resolutions: {
+      first: {
+        ...plain,
+        observation: {
+          manifests: [{ ...manifest, version: "2.0.0" }],
+          package: widgetObservation.package,
+        },
+      },
+    },
+  });
+  assert.deepEqual(
+    single.diagnostics.map(({ message }) => message),
+    contradictory("package version"),
+  );
+  const reversed = await buildTrace({
+    modules: { [traceEntry]: [{ value: "first" }, { value: "second" }] },
+    resolutions: {
+      first: { ...plain, observation: { package: widgetObservation.package } },
+      second: {
+        ...plain,
+        observation: { manifests: [{ ...manifest, version: "2.0.0" }] },
+      },
+    },
+  });
+  assert.deepEqual(
+    reversed.diagnostics.map(({ message }) => message),
+    contradictory("manifest version"),
+  );
+
+  // Only the resolver names the instance, and only the loader its version.
+  const other = "file:///store/widget@1/node_modules/widget/other.js";
+  const rooted = { package: { rootUrl: widgetRoot } };
+  const versioned = { package: { version: "1.0.0" } };
+  for (const [resolved, loaded] of [
+    [rooted, versioned],
+    [versioned, rooted],
+  ] as const) {
+    for (const reverse of [false, true]) {
+      const requests = [{ value: "partial" }, { value: "complete" }];
+      // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+      const result = await buildTrace({
+        loads: {
+          [widgetId]: {
+            diagnostics: [],
+            observation: loaded,
+            source: { source: "", sourceHash: "widget", sourceId: widgetId },
+          },
+        },
+        modules: {
+          [traceEntry]: reverse ? requests.toReversed() : requests,
+        },
+        resolutions: {
+          complete: {
+            canonicalId: other,
+            diagnostics: [],
+            observation: {
+              package: { rootUrl: widgetRoot, version: "2.0.0" },
+            },
+          },
+          partial: { ...plain, observation: resolved },
+        },
+      });
+      assert.equal(result.graph, undefined);
+      assert.deepEqual(
+        result.diagnostics.map(({ message }) => message),
+        contradictory("package version"),
+      );
+    }
+  }
+});
+
+test("keeps a Script's package for a later link failure", async () => {
+  const target = "file:///app/target.js";
+  const { frontend, loader, resolver } = traceHost({ modules: {} });
+  const program: SyntaxProgram = {
+    body: [],
+    importCalls: traceImportCalls([
+      { kind: "import-call", value: "./target.js" },
+    ]),
+    kind: "program",
+    range: moduleRange,
+    sourceId: "script.js",
+  };
+  const duplicate = {
+    exportedName: "value",
+    kind: "local",
+    localName: "value",
+    range: moduleRange,
+  } as const;
+  const { diagnostics, graph } = await buildModuleGraph(
+    {
+      parseModule(input) {
+        const parsed = frontend.parseModule(input);
+        return input.sourceId === target && parsed.module != null
+          ? {
+              ...parsed,
+              module: { ...parsed.module, exports: [duplicate, duplicate] },
+            }
+          : parsed;
+      },
+    },
+    loader,
+    resolver,
+    traceEntry,
+    {
+      scripts: [
+        {
+          canonicalId: "file:///app/script.js",
+          program,
+          root: { observation: widgetObservation, writtenPath: "script.js" },
+        },
+      ],
+    },
+  );
+  assert.deepEqual(diagnostics, []);
+  assert.ok(graph);
+  const provenance = linkModuleGraph(graph).diagnostics[0]?.packageProvenance;
+  assert.equal(provenance?.classification.reason, "link");
+  assert.deepEqual(provenance?.importerPackage, widgetObservation.package);
+  assert.equal(provenance?.package, undefined);
+  assert.deepEqual(
+    provenance?.importerChain?.map((site) => site.referrer.kind),
+    ["script"],
+  );
+});

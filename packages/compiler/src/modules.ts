@@ -359,13 +359,13 @@ function withDiscoveryContext(
         : request == null
           ? undefined
           : nodes.get(request.targetId);
-    const importer =
+    const importerPackage =
       request?.referrer.kind === "module"
-        ? nodes.get(request.referrer.id)
-        : undefined;
+        ? nodes.get(request.referrer.id)?.observation?.package
+        : request?.importerPackage;
     return withNotes(
       withProvenance(diagnostic, compilerFindings.link, origins, {
-        importerPackage: importer?.observation?.package,
+        importerPackage,
         origin: request == null ? undefined : recordOrigin(request),
         package: targetPackage(
           request?.observation?.package,
@@ -1010,11 +1010,16 @@ async function discoverModules(
     referrer: ModuleRequestReferrer,
     sites: readonly ResolvedSite[],
   ): void => {
+    const importerPackage =
+      referrer.kind === "script" ? referrerPackage(referrer) : undefined;
     for (const site of sites) {
       siteIndices.set(site, requests.length);
       requests.push({
         byteRange: site.location.byteRange,
         edgeKind: site.edgeKind,
+        ...includePropertiesWhen(() =>
+          importerPackage == null ? undefined : { importerPackage },
+        ),
         index: requests.length,
         ...includePropertiesWhen(() =>
           site.observation == null

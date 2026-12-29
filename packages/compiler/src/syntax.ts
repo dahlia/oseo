@@ -26,6 +26,7 @@ import type { RegExpMatcherProgram } from "./regexp-matcher.ts";
 import type {
   ByteRange,
   Diagnostic,
+  ModulePackageObservation,
   SourceInput,
   SourceRange,
 } from "./source.ts";
@@ -1520,6 +1521,8 @@ export interface ModuleRequestReferrer {
 export interface ModuleRequestRecord extends LocatedSyntax {
   readonly byteRange: ByteRange;
   readonly edgeKind: "discovery" | "evaluation";
+  /** A Script referrer's package. A module referrer's node has its own. */
+  readonly importerPackage?: ModulePackageObservation;
   readonly index: number;
   /** Host facts from resolving this request. */
   readonly observation?: ModuleFileObservation;
