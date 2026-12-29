@@ -127,6 +127,10 @@ The private runtime units own these parts:
     target's system libraries. It then reports which providers the linker chose
     for linked symbols. It reserves the `oseo_` prefix and `main` in provider
     archives, and it adds no runtime assets or identifiers.
+ -  *packages/cli/src/native-combinations.ts* lists the target, toolchain
+    adapter, provider kind, and link kind of every build that may have
+    native inputs, and refuses any other before a tool runs. It adds no
+    runtime assets or identifiers.
 
 
 Component ownership after extraction

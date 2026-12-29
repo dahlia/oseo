@@ -331,6 +331,7 @@ function objectName(
 
 /** Pinned Zig C toolchain adapter with explicit target selection. */
 export const zigToolchain: NativeToolchain = {
+  adapter: "zig",
   environment: zigEnvironment,
   createBuildPlan(input: NativeBuildInput): NativeBuildPlan {
     if (

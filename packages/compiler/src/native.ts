@@ -368,6 +368,13 @@ export interface NativeBuildInput {
 
 /** Toolchain boundary that constructs commands without executing them. */
 export interface NativeToolchain {
+  /**
+   * Stable adapter ID, such as `zig`. A composer looks it up among the
+   * combinations reviewed for native inputs, so an adapter without one
+   * admits none. It names the adapter's command and link policy, not a
+   * compiler release.
+   */
+  readonly adapter?: string;
   /** Configuration selected by a composing test or application. */
   readonly buildConfiguration?: NativeBuildConfiguration;
   /** Exact compiler identity retained in failure and replay metadata. */

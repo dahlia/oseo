@@ -1292,8 +1292,10 @@ test("duplicate FFI declarations identify the repeated source", async () => {
       ],
     }),
   };
+  // An adapter needs a toolchain that the supported combinations list.
+  const toolchain = { ...state.toolchain, adapter: "zig" };
   await assert.rejects(
-    prepareNativeRuntime(state.host, state.toolchain, target, runtime),
+    prepareNativeRuntime(state.host, toolchain, target, runtime),
     { location: repeated.href, message: /registered twice/u },
   );
 });

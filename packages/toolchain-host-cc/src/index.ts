@@ -117,6 +117,7 @@ export function createHostCcToolchain(options: HostCcOptions): NativeToolchain {
     }
   }
   return {
+    adapter: "host-cc",
     identity: options.identity,
     environment: hostCcEnvironment,
     createBuildPlan(input) {

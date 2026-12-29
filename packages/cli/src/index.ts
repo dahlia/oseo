@@ -116,6 +116,12 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  NativeCombinationError,
+  nativeCombinations,
+  requireNativeCombinations,
+  type NativeCombination,
+} from "./native-combinations.ts";
+import {
   captureProviderSdk,
   checkSdkEnvironment,
   snapshotSdkEnvironment,
@@ -155,8 +161,8 @@ import type {
 } from "./private-runtime.ts";
 
 export type { GeneratedRuntimeProvenance } from "./private-runtime.ts";
-export { NativeSymbolError };
-export type { NativeFfiBinding, NativeSymbolProvider };
+export { NativeCombinationError, nativeCombinations, NativeSymbolError };
+export type { NativeCombination, NativeFfiBinding, NativeSymbolProvider };
 
 export {
   caseEquivalenceClasses,
@@ -1602,6 +1608,13 @@ export async function prepareNativeRuntime(
   const toolchainEnvironment = snapshotEnvironment(captured);
   const preparedTarget = snapshotTarget(target);
   const runtime = snapshotRuntimeInput(runtimeProvider.getRuntimeInput());
+  // Nothing has been read or run yet. A composer sees the missing row.
+  requireNativeCombinations(
+    runtime,
+    preparedTarget,
+    toolchain,
+    buildConfiguration,
+  );
   // The ABI version and each asset's location, name, and kind are taken
   // before any read starts, so the key and the record this returns describe
   // the same runtime even if the provider changes while a read is pending.
@@ -2044,6 +2057,13 @@ async function executeNativeWorkflow(
     return diagnosticResult(
       hostDiagnostic(sourceId, "The C runtime source is unavailable."),
     );
+  }
+  // Native inputs need a reviewed row before the toolchain plans anything.
+  try {
+    requireNativeCombinations(runtime, target, toolchain, buildConfiguration);
+  } catch (error) {
+    if (!(error instanceof NativeCombinationError)) throw error;
+    return diagnosticResult(hostDiagnostic(sourceId, error.message));
   }
   if (
     runtime.providerSdk &&
