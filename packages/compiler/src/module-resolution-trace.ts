@@ -453,11 +453,11 @@ export function createModuleTraceRecorder(
       earlier == null
         ? undefined
         : contradiction(earlier, manifest, manifestFacts);
+    // A request may have established where this path leads.
+    const target = merged.canonicalUrl ?? destinations.get(observedUrl);
     return (
       field ??
-      (merged.canonicalUrl == null
-        ? undefined
-        : observeCanonicalManifest(merged.canonicalUrl, merged))
+      (target == null ? undefined : observeCanonicalManifest(target, merged))
     );
   };
 
@@ -520,12 +520,18 @@ export function createModuleTraceRecorder(
       const field = observePackage(observation.package);
       if (field != null) conflicts.push(`package ${field}`);
     }
-    if (
-      destination != null &&
-      observation.selectedUrl != null &&
-      redirected(observation.selectedUrl, destination)
-    ) {
-      conflicts.push("canonicalId");
+    if (destination != null && observation.selectedUrl != null) {
+      if (redirected(observation.selectedUrl, destination)) {
+        conflicts.push("canonicalId");
+      } else {
+        // An earlier manifest lookup may not have known where its path leads.
+        const manifest = manifests.get(observation.selectedUrl);
+        const field =
+          manifest == null
+            ? undefined
+            : observeCanonicalManifest(destination, manifest);
+        if (field != null) conflicts.push(`manifest ${field}`);
+      }
     }
     const earlier = canonicalId == null ? undefined : facts.get(canonicalId);
     if (earlier != null) {
@@ -540,11 +546,11 @@ export function createModuleTraceRecorder(
       if (field != null) conflicts.push("sourceDigest");
     }
     // A package's facts belong together, so a contradiction about it keeps
-    // the earlier ones as a whole. A module with none keeps only the instance
-    // it was found in.
-    const rootUrl = observation.package?.rootUrl;
+    // the earlier ones as a whole. The instance the module was found in is
+    // kept when no earlier observation named one.
+    const rootUrl = earlier?.package?.rootUrl ?? observation.package?.rootUrl;
     let modulePackage =
-      earlier?.package ?? (rootUrl == null ? undefined : { rootUrl });
+      rootUrl == null ? earlier?.package : { ...earlier?.package, rootUrl };
     if (!conflicts.some((field) => field.startsWith("package "))) {
       // Two partial observations of a module can identify an instance that
       // neither one names alone.

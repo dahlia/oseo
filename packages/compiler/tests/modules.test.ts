@@ -2879,28 +2879,75 @@ test("rejects a source whose kind contradicts its format", async () => {
 test("keeps the instance of a contradictory package", async () => {
   const { requestedName: _, ...instance } = widgetObservation.package;
   const sibling = `${widgetRoot}/sibling.js`;
-  const result = await buildTrace({
-    loads: {
-      [sibling]: {
-        diagnostics: [],
-        observation: { package: { rootUrl: widgetRoot, version: "2.0.0" } },
-        source: { source: "", sourceHash: "sibling", sourceId: sibling },
+  for (const observation of [{}, { package: { name: "widget" } }]) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const result = await buildTrace({
+      loads: {
+        [sibling]: {
+          diagnostics: [],
+          observation: { package: { rootUrl: widgetRoot, version: "2.0.0" } },
+          source: { source: "", sourceHash: "sibling", sourceId: sibling },
+        },
       },
-    },
-    modules: { [traceEntry]: [{ value: "alias" }, { value: "sibling" }] },
-    resolutions: {
-      alias: {
-        canonicalId: widgetId,
-        diagnostics: [],
-        observation: { package: instance },
+      modules: { [traceEntry]: [{ value: "alias" }, { value: "sibling" }] },
+      resolutions: {
+        alias: {
+          canonicalId: widgetId,
+          diagnostics: [],
+          observation: { package: instance },
+        },
+        sibling: { canonicalId: sibling, diagnostics: [], observation },
       },
-      sibling: { canonicalId: sibling, diagnostics: [] },
-    },
-  });
-  assert.deepEqual(
-    result.diagnostics.map(({ message }) => message),
-    contradictory("package version"),
-  );
-  assert.deepEqual(result.diagnostics[0]?.packageProvenance?.package, instance);
-  assert.equal(result.trace.visits.at(-1)?.package, 0);
+    });
+    assert.deepEqual(
+      result.diagnostics.map(({ message }) => message),
+      contradictory("package version"),
+    );
+    const provenance = result.diagnostics[0]?.packageProvenance;
+    assert.deepEqual(provenance?.package, instance);
+    assert.equal(result.trace.packages.length, 1);
+    assert.equal(result.trace.visits.at(-1)?.package, 0);
+  }
+});
+
+test("follows a manifest path that only a request resolved", async () => {
+  const { canonicalUrl: _, ...manifest } = widgetObservation.manifests[0];
+  const target = widgetObservation.manifests[0].canonicalUrl;
+  const alias = {
+    canonicalId: widgetId,
+    diagnostics: [],
+    observation: { manifests: [manifest] },
+  };
+  const json = {
+    canonicalId: target,
+    diagnostics: [],
+    observation: { selectedUrl: manifest.observedUrl },
+  };
+  for (const [modules, field] of [
+    [{ [traceEntry]: [{ value: "alias" }, { value: "json" }] }, "sourceDigest"],
+    [
+      {
+        "file:///app/later.js": [{ value: "alias" }],
+        [traceEntry]: [{ value: "json" }, { value: "./later.js" }],
+      },
+      "manifest digest",
+    ],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const result = await buildTrace({
+      loads: {
+        [target]: {
+          diagnostics: [],
+          observation: { sourceDigest: "sha256:ff" },
+          source: { source: "", sourceHash: "json", sourceId: target },
+        },
+      },
+      modules,
+      resolutions: { alias, json },
+    });
+    assert.deepEqual(
+      result.diagnostics.map(({ message }) => message),
+      contradictory(field),
+    );
+  }
 });
