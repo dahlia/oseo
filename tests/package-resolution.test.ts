@@ -305,16 +305,23 @@ const workspaceImports = {
   bare: 'import "lib/entry.mjs";\n',
 };
 
-/** Build a linked workspace by path and by name, in both orders. */
-async function bothOrders(
+/**
+ * Build a linked workspace by path and by name, in each order. All requests of
+ * a module resolve before the first target is visited, so two requests in one
+ * entry establish the package before the workspace's own requests. The third
+ * build visits the workspace first, and finds the package from another module.
+ */
+async function eachOrder(
   files: Readonly<Record<string, string>>,
-  check: (builds: readonly [Build, Build], root: string) => Promise<void>,
+  check: (builds: readonly Build[], root: string) => Promise<void>,
 ): Promise<void> {
   const { bare, direct } = workspaceImports;
   const tree: FileTree = {
     files: {
       "bare-first.mjs": bare + direct,
+      "consumer.mjs": bare,
       "direct-first.mjs": direct + bare,
+      "late.mjs": `${direct}import "./consumer.mjs";\n`,
       "package.json": project,
       ...files,
     },
@@ -325,14 +332,15 @@ async function bothOrders(
       [
         await observe(join(root, "direct-first.mjs")),
         await observe(join(root, "bare-first.mjs")),
+        await observe(join(root, "late.mjs")),
       ],
       root,
     );
   });
 }
 
-test("a workspace package is one instance in either order", async () => {
-  await bothOrders(
+test("a workspace package is one instance in each order", async () => {
+  await eachOrder(
     {
       "packages/lib/entry.mjs":
         'import "#own";\nimport "dependency";\nimport "lib/own.js";\n',
@@ -352,18 +360,30 @@ test("a workspace package is one instance in either order", async () => {
           assert.deepEqual(instances(root, trace, "lib"), ["packages/lib"]);
         }
       });
-      const [direct, bare] = builds.map(({ trace }) =>
+      const late = builds.at(-1)!.trace.requests;
+      assert.deepEqual(
+        late.map(({ specifier }) => specifier),
+        [
+          "./packages/lib/entry.mjs",
+          "./consumer.mjs",
+          "#own",
+          "dependency",
+          "lib/own.js",
+          "lib/entry.mjs",
+        ],
+      );
+      const [direct, ...others] = builds.map(({ trace }) =>
         moduleFacts(trace).filter(({ id }) =>
           local(root, id).startsWith("packages/"),
         ),
       );
       assert.equal(direct?.length, 3);
-      assert.deepEqual(direct, bare);
+      for (const other of others) assert.deepEqual(other, direct);
     },
   );
 });
 
-test("conflicting views of a workspace fail in both orders", async () => {
+test("conflicting views of a workspace fail in each order", async () => {
   const cases = {
     // By path this file is a module. In an installed package without a type
     // it is CommonJS.
@@ -381,11 +401,18 @@ test("conflicting views of a workspace fail in both orders", async () => {
     },
   } satisfies Readonly<Record<string, Readonly<Record<string, string>>>>;
   for (const [name, files] of Object.entries(cases)) {
-    await bothOrders(files, async (builds) => {
+    await eachOrder(files, async (builds) => {
       for (const { exitStatus, trace } of builds) {
         assert.equal(exitStatus, 1, name);
         assert.notEqual(trace.failures.length, 0, name);
       }
+      // Here the first view was already in use when the package was found.
+      const [late] = builds.at(-1)!.trace.failures;
+      assert.equal(
+        late?.diagnostic.packageProvenance?.classification.reason,
+        "conflicting-package",
+        name,
+      );
     });
   }
 });
@@ -425,7 +452,7 @@ test("a link cannot claim files of a package below it", async () => {
 });
 
 test("a workspace without a manifest takes no scope from above", async () => {
-  await bothOrders(
+  await eachOrder(
     { "packages/lib/entry.mjs": "export {};\n" },
     async (builds, root) => {
       for (const { exitStatus, trace } of builds) {

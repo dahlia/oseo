@@ -144,17 +144,25 @@ the workspace a *package.json* makes both orders build.
 
 ### Late assignment with real packages
 
-[PKG-2C](./PKG-2C.md#open-work) left this check to step 3. A workspace with its
-own manifest gives the same modules, scopes, formats, and targets in both
-orders, including its `imports`, a self-reference, and a dependency of its own.
-Its manifest is the nearest one either way, so the lookups made before the
-package is known are already right. When the two views do conflict, both orders
-fail: a *.js* file without a package `type`, which is a module by path and
-CommonJS by name, and an alias that only the project's manifest defines. They
-also fail when the project requests a linked package by its own name and a file
-of the same package through a second linked package that contains it. PKG-3A's
-commit `1c9999b16` made that build fail when the request for the inner package
-comes first.
+[PKG-2C](./PKG-2C.md#open-work) left this check to step 3. The tests build each
+workspace in three orders. Two entries request it by path and by name, one in
+each order. All requests of a module resolve before the first target is visited,
+so both entries establish the package before the workspace's own requests. A
+third entry requests the workspace by path and then a module that requests it by
+name. There, the workspace's own requests resolve before its package is known.
+
+A workspace with its own manifest gives the same modules, scopes, formats, and
+targets in every order, including its `imports`, a self-reference, and a
+dependency of its own. Its manifest is the nearest one either way, so the
+earlier lookups are already right. When the two views do conflict, every order
+fails: a *.js* file without a package `type`, which is a module by path and
+CommonJS by name, and an alias that only the project's manifest defines. In the
+third order, both fail with `conflicting-package`.
+
+Builds also fail when the project requests a linked package by its own name and
+a file of the same package through a second linked package that contains it.
+PKG-3A's commit `1c9999b16` made that build fail when the request for the inner
+package comes first.
 
 ### Differences from Node.js
 
