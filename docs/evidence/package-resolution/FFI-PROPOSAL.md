@@ -147,7 +147,7 @@ ordinary `exports` rules.
   "exports": {
     ".": "./index.js",
     "./counter": {
-      "oseo": "./native/counter.ffi.d.ts",
+      "oseo": "./native/counter.ffi.js",
       "types": "./native/counter.ffi.d.ts",
       "default": "./portable-counter.js"
     }
@@ -164,19 +164,30 @@ file, and real-path containment. A nested manifest cannot add an entry
 to that list. A wrong suffix or missing file yields a diagnostic
 identifying the manifest and listed path.
 
-An ordinary value request must first select a file through the admitted
-resolver. Within the owner, an exact relative request can reach a
-private listed declaration. From another owner or the root project,
-the request must reach it through the package's `exports`. Direct
-file requests across the boundary fail declaration admission. Confirm
-the selected file belongs to the instance that listed it, outside its
-pruned dependency subtrees. Pass it to the FFI frontend as a registered
-virtual module. Use a virtual identity scoped
-to that instance and the declared relative path. A type-only import, a
-synthetic identity, a guessed suffix, or a declaration listed by
-another instance cannot register a binding. Missing or ambiguous
-ownership fails admission. An unlisted *.ffi.d.ts* selected by a value
-request remains a format error. If only `types` names a declaration,
+Each listed *.ffi.d.ts* file reserves the corresponding *.ffi.js*
+virtual path under the same owner, following
+[*PLAN-FFI.md*](../../../PLAN-FFI.md#declarations-and-closed-builds).
+Within the package, a wrapper can import
+`./native/counter.ffi.js`. For a cross-package request, the package
+map must select that virtual path through `exports`. TypeScript
+continues to read the physical declaration for types.
+
+Apply ordinary specifier and map selection first. Before checking that
+the selected target is a regular file, check for an exact registered
+virtual path under its resolved owner. Resolve its parent and the
+physical declaration within the same real package root, outside
+pruned dependency subtrees. Reject any existing filesystem entry at
+the reserved virtual path. Pass the physical declaration's verified
+bytes to the FFI frontend. Form the virtual module's canonical file URL
+from the contained real parent and the reserved *.ffi.js* filename.
+Scope the registration to that package instance. The registered mapping is an
+FFI admission rule. Ordinary source resolution still uses exact files.
+
+Direct file requests across the package boundary fail declaration
+admission. A type-only import, a guessed suffix, or a declaration listed
+by another instance cannot register a binding. Missing or ambiguous
+ownership fails admission. A value request that selects a physical
+*.ffi.d.ts* remains a format error. If only `types` names a declaration,
 ordinary value selection still fails or reaches the executable fallback.
 Listing a file grants no native access by itself.
 
@@ -190,7 +201,9 @@ when the call only reaches the wrapper. Explicit type-only imports
 remain erased and require no approval. F7-04 verifies the published
 package in fresh npm and pnpm consumers with and without approval.
 
-Exercise both a pnpm peer link and a workspace link outside
+Exercise an exact private virtual import, an exported virtual target,
+a real file at the reserved path, and a value request for the physical
+declaration. Cover both a pnpm peer link and a workspace link outside
 *node\_modules/*. Verify that a local declaration path into a pruned
 dependency or another root fails even when the requester reaches the
 file through an alias. For the linked workspace, approve the instance,
