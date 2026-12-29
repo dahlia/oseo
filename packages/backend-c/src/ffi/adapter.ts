@@ -275,7 +275,12 @@ export function emitFfiAdapter(
   }
   const adapters = module.declaration.bindings.map((binding, index) =>
     adapterSource(
-      ffiAdapterName(module.abiVersion, module.moduleIndex, index),
+      ffiAdapterName(
+        module.abiVersion,
+        module.moduleIndex,
+        index,
+        module.adapterScope,
+      ),
       binding,
     ),
   );

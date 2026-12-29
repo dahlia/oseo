@@ -37,6 +37,8 @@ import {
   type FfiBinding,
   type ModuleGraph,
   type ModuleLoader,
+  type ModuleResolver,
+  type ModuleSourceFrontend,
   type NativeBuildConfiguration,
   type NativeBuildInput,
   type NativeBuildPlan,
@@ -48,8 +50,12 @@ import {
   type RuntimeInput,
   type TargetDescription,
 } from "@oseo/compiler";
-import { hashModuleSource } from "@oseo/host";
-import { parseFfiDeclaration, userFfiCallSites } from "@oseo/parser-babel";
+import {
+  canonicalizeFileModuleUrl,
+  fileModuleResolver,
+  hashModuleSource,
+} from "@oseo/host";
+import { inspectUserFfiSource, parseFfiDeclaration } from "@oseo/parser-babel";
 import { requireNativeCombinations } from "./native-combinations.ts";
 import { captureProviderSdk } from "./native-inputs.ts";
 import {
@@ -131,7 +137,7 @@ async function rootFile(root: string, path: string): Promise<string> {
     if (!(await absent(join(dir, "package.json"))))
       throw new Error(`Nested package outside the root project: ${path}`);
   }
-  return pathToFileURL(full).href;
+  return canonicalizeFileModuleUrl(pathToFileURL(full));
 }
 
 function sdkInput(
@@ -221,7 +227,8 @@ async function declaration(
     logicalHeader: record.header,
     header: record.header,
   };
-  const module = {
+  const module: UserModule = {
+    adapterScope: "user",
     declaration: record,
     canonicalId,
     sourceHash: hashModuleSource(source),
@@ -353,7 +360,61 @@ export async function registerUserFfi(
   };
 }
 
-/** Check each edge in graph discovery, including repeated module requests. */
+/**
+ * URL resolution can leave brackets and pipes literal where the file
+ * API escapes them. Use the registration spelling on both compiler hosts
+ * without dropping a query or fragment from the module identity.
+ */
+export function userFileId(id: string): string {
+  if (!id.startsWith("file:")) return id;
+  const url = new URL(id);
+  url.pathname = url.pathname
+    .replaceAll("[", "%5B")
+    .replaceAll("]", "%5D")
+    .replaceAll("|", "%7C");
+  return canonicalizeFileModuleUrl(url);
+}
+
+/** The entry and every resolved edge use the same file identities. */
+export const userFfiResolver: ModuleResolver = {
+  resolve(id, specifier) {
+    const result = fileModuleResolver.resolve(id, specifier);
+    return result.canonicalId == null
+      ? result
+      : { ...result, canonicalId: userFileId(result.canonicalId) };
+  },
+};
+
+/** Only registered virtual targets can lose their side-effect edge. */
+export function userFfiFrontend(
+  ffi: UserFfi,
+  frontend: ModuleSourceFrontend,
+): ModuleSourceFrontend {
+  return {
+    parseModule(input) {
+      const result = frontend.parseModule(input);
+      const module = result.module;
+      if (!module) return result;
+      const id = input.sourceId;
+      const trusted = [...ffi.modules.values()].some((m) =>
+        m.trustedImporters.has(id),
+      );
+      if (!trusted && module.imports.every((i) => i.localName != null))
+        return result;
+      const { calls, typeOnly } = inspectUserFfiSource(input);
+      if (trusted) ffi.sites.set(id, calls);
+      if (!typeOnly.size) return result;
+      const imports = module.imports.filter(({ specifier }) => {
+        if (!typeOnly.has(specifier.byteRange.start)) return true;
+        const target = userFfiResolver.resolve(id, specifier).canonicalId;
+        return target == null || !ffi.modules.has(target);
+      });
+      return { ...result, module: { ...module, imports } };
+    },
+  };
+}
+
+/** Graph discovery checks the importer on every request for a binding. */
 export function userFfiLoader(
   ffi: UserFfi,
   loader: ModuleLoader,
@@ -362,20 +423,7 @@ export function userFfiLoader(
     async load(id, referrer) {
       const module = ffi.modules.get(id);
       if (module) return { diagnostics: [], internalFfi: module };
-      const loaded = await loader.load(id, referrer);
-      if (
-        loaded.source &&
-        [...ffi.modules.values()].some((m) => m.trustedImporters.has(id))
-      ) {
-        try {
-          ffi.sites.set(id, userFfiCallSites(loaded.source));
-        } catch (error) {
-          // Leave malformed input to the frontend, which reports the
-          // importer's source location. Grant no call sites on failure.
-          if (!(error instanceof SyntaxError)) throw error;
-        }
-      }
-      return loaded;
+      return await loader.load(id, referrer);
     },
   };
 }
@@ -564,7 +612,12 @@ export async function checkAdapters(
       throw new Error("Invalid user FFI adapter object.");
     const adapters = new Set(
       module.declaration.bindings.map((_, j) =>
-        ffiAdapterName(module.abiVersion, module.moduleIndex, j),
+        ffiAdapterName(
+          module.abiVersion,
+          module.moduleIndex,
+          j,
+          module.adapterScope,
+        ),
       ),
     );
     const references = new Set<string>();
@@ -595,7 +648,12 @@ export async function userProviders(
   const results = new Map(providers.map((p) => [p.symbol, p]));
   for (const module of build.units) {
     for (const [i, { symbol }] of module.declaration.bindings.entries()) {
-      const adapter = ffiAdapterName(module.abiVersion, module.moduleIndex, i);
+      const adapter = ffiAdapterName(
+        module.abiVersion,
+        module.moduleIndex,
+        i,
+        module.adapterScope,
+      );
       if (!image.defined.has(adapter)) continue;
       if (module.library == null) {
         if (results.get(symbol)?.kind === "sdk") continue;

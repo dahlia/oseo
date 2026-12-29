@@ -140,10 +140,14 @@ function collectCall(
   }
 }
 
-/** Keep only plain identifier calls, before optional and tag rewrites. */
-export function userFfiCallSites(
-  input: SourceInput,
-): ReadonlyMap<string, string> {
+interface UserFfiSource {
+  readonly calls: ReadonlyMap<string, string>;
+  /** Byte offsets of module specifiers in all-type import declarations. */
+  readonly typeOnly: ReadonlySet<number>;
+}
+
+/** Preserve plain calls and inline type-only requests before erasure. */
+export function inspectUserFfiSource(input: SourceInput): UserFfiSource {
   const calls = new Map<string, string>();
   const index = createSourceIndex(input.source);
   const file = parse(input.source, {
@@ -152,9 +156,20 @@ export function userFfiCallSites(
     plugins: ["typescript"],
     sourceType: "module",
   });
+  const typeOnly = new Set<number>();
+  for (const item of file.program.body) {
+    if (
+      item.type === "ImportDeclaration" &&
+      item.specifiers.length > 0 &&
+      item.specifiers.every(
+        (s) => s.type === "ImportSpecifier" && s.importKind === "type",
+      )
+    )
+      typeOnly.add(bytes(index, node(item.source)!).start);
+  }
   const pending = [node(file.program)!];
   while (pending.length > 0) {
     collectCall(pending.pop()!, index, calls, pending);
   }
-  return calls;
+  return { calls, typeOnly };
 }

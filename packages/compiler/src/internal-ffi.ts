@@ -130,15 +130,18 @@ export interface RegisteredFfiModule {
   readonly trustedImporters: ReadonlySet<string>;
   readonly sourceHash: string;
   readonly abiVersion: string;
-  /** Unique within the closed runtime snapshot. */
+  /** Root adapters must never satisfy a reference from the runtime. */
+  readonly adapterScope?: "user";
+  /** Unique within this scope and snapshot. */
   readonly moduleIndex: number;
 }
 
-/** Name shared by the generated call site and the runtime archive. */
+/** Name shared by the generated call site and its adapter definition. */
 export function ffiAdapterName(
   abiVersion: string,
   moduleIndex: number,
   bindingIndex: number,
+  scope?: "user",
 ): string {
   if (
     !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(abiVersion) ||
@@ -150,7 +153,9 @@ export function ffiAdapterName(
     throw new Error("Invalid internal FFI adapter identity.");
   }
   const version = abiVersion.replaceAll("-", "_");
-  return `oseo_ffi_${version}_m${moduleIndex}_b${bindingIndex}`;
+  // A runtime ABI cannot contain consecutive separators.
+  const prefix = scope === "user" ? "oseo_ffi_user__" : "oseo_ffi_";
+  return `${prefix}${version}_m${moduleIndex}_b${bindingIndex}`;
 }
 
 /** Construct wrappers directly from records, outside the source grammar. */
@@ -202,6 +207,7 @@ export function ffiModuleSyntax(module: RegisteredFfiModule): SyntaxModule {
                   module.abiVersion,
                   module.moduleIndex,
                   index,
+                  module.adapterScope,
                 ),
               },
             },

@@ -43,6 +43,7 @@ import { registerUserFfi } from "../packages/cli/src/user-ffi.ts";
 import { readNativeImage } from "../packages/cli/src/native-symbols.ts";
 import {
   describeTarget,
+  ffiAdapterName,
   targetForExecutionHost,
   type TargetDescription,
   type CompilerHost,
@@ -75,7 +76,7 @@ const registration = {
 };
 
 async function project(use: (root: string) => Promise<void>) {
-  const parent = await realpath(await mkdtemp(join(tmpdir(), "oseo-root-")));
+  const parent = await realpath(await mkdtemp(join(tmpdir(), "oseo-ffi-")));
   const root = join(parent, "app");
   try {
     await mkdir(root);
@@ -177,8 +178,184 @@ test(
   },
 );
 
+const unaliased = "Expected a regular unaliased root file";
+const nested = "Nested package outside the root project";
+const outside = "Outside the root project";
+
+for (const [file, reason] of [
+  ["node_modules/dep.ffi.d.ts", outside],
+  ["../outside.ffi.d.ts", outside],
+  ["alias.ffi.d.ts", unaliased],
+  ["hard.ffi.d.ts", unaliased],
+  ["linked/math.ffi.d.ts", unaliased],
+  ["nested/math.ffi.d.ts", nested],
+  ["alias.ts", unaliased],
+  ["hard.ts", unaliased],
+  ["linked/main.ts", unaliased],
+  ["nested/main.ts", nested],
+] as const) {
+  test(`registration confines ${file}`, { skip }, async () => {
+    await project(async (root) => {
+      const declaration = file.endsWith(".d.ts");
+      const entry = declaration ? "main.ts" : file;
+      const binding = declaration ? file : "math.ffi.d.ts";
+      const manifest = join(root, "ffi.json");
+      await writeFile(
+        manifest,
+        JSON.stringify({
+          declarations: [binding],
+          importers: [entry],
+        }),
+      );
+      await mkdir(join(root, "nested"));
+      await writeFile(join(root, "nested", "package.json"), "{}");
+      await mkdir(join(root, "node_modules"));
+      await symlink(root, join(root, "linked"));
+      const target = join(root, file);
+      const original = join(
+        root,
+        "..",
+        declaration ? "lib.ffi.d.ts" : "app.ts",
+      );
+      const request = declaration
+        ? "./" + file.slice(0, -5) + ".js"
+        : file.includes("/")
+          ? "../math.ffi.js"
+          : "./math.ffi.js";
+      const source = `import { scale } from "${request}"; scale(3, 2);`;
+      if (declaration) await writeFile(join(root, entry), source);
+      await writeFile(original, declaration ? math : source);
+      if (file.startsWith("alias.")) await symlink(original, target);
+      else if (file.startsWith("hard.")) await link(original, target);
+      else await writeFile(target, declaration ? math : source);
+      const options = args(root, "build", "--dump-mir");
+      options[options.length - 1] = join(root, entry);
+      const result = await runNativeCli(
+        { version: "test", args: options },
+        host,
+        undefined,
+        undefined,
+        preview,
+      );
+      assert.equal(result.exitStatus, 1);
+      assert.equal(
+        result.stderr,
+        `${manifest}:1:1: error[OSEO3002]: ${reason}: ${file}\n`,
+      );
+    });
+  });
+}
+
+test("root and module URLs agree with the manifest", { skip }, async () => {
+  await project(async (parent) => {
+    const root = join(parent, "com~apple");
+    await mkdir(root);
+    await writeFile(
+      join(root, "ffi.json"),
+      JSON.stringify({
+        declarations: ["[m].ffi.d.ts", "a~b.ffi.d.ts"],
+        importers: ["[id].ts", "w~.ts"],
+      }),
+    );
+    for (const file of ["[m].ffi.d.ts", "a~b.ffi.d.ts"])
+      await writeFile(join(root, file), math);
+    await writeFile(
+      join(root, "[id].ts"),
+      'import "./w~.ts"; import { scale } from "./[m].ffi.js"; scale(3, 2);',
+    );
+    await writeFile(
+      join(root, "w~.ts"),
+      'import { scale } from "./a~b.ffi.js"; scale(4, 2);',
+    );
+    const options = args(root, "build", "--emit-c");
+    options[options.length - 1] = join(root, "[id].ts");
+    const result = await runNativeCli(
+      { version: "test", args: options },
+      host,
+      undefined,
+      undefined,
+      preview,
+    );
+    if (macSanitizer) {
+      assert.match(result.stderr, /Pending FFI combination/u);
+      return;
+    }
+    assert.equal(result.exitStatus, 0, result.stderr);
+    for (const i of [0, 1]) {
+      const unit = await readFile(join(root, `user_ffi_${i}.c`), "utf8");
+      assert.match(unit, /OseoResult oseo_ffi_user_/u);
+    }
+  });
+});
+
+test("inline type imports do not load FFI modules", { skip }, async () => {
+  await project(async (root) => {
+    const dump = () =>
+      runNativeCli(
+        { version: "test", args: args(root, "build", "--dump-mir") },
+        host,
+        undefined,
+        undefined,
+        preview,
+      );
+    const entry = join(root, "main.ts");
+    const type = 'import { type scale } from "./math.ffi.js";';
+    await writeFile(entry, type);
+    const erased = await dump();
+    if (macSanitizer) {
+      assert.match(erased.stderr, /Pending FFI combination/u);
+      return;
+    }
+    assert.equal(erased.exitStatus, 0, erased.stderr);
+    assert.doesNotMatch(erased.stdout, /oseo_ffi/u);
+    await writeFile(join(root, "other.ts"), type);
+    await writeFile(entry, 'import "./other.ts";');
+    assert.equal((await dump()).exitStatus, 0);
+    await writeFile(
+      entry,
+      'import { type A, scale } from "./math.ffi.js"; scale(3, 2);',
+    );
+    const mixed = await dump();
+    assert.equal(mixed.exitStatus, 0, mixed.stderr);
+    assert.match(mixed.stdout, /oseo_ffi_user_/u);
+    for (const item of [
+      'import "./math.ffi.js";',
+      'import {} from "./math.ffi.js";',
+    ]) {
+      await writeFile(entry, type + item);
+      assert.match((await dump()).stderr, /Expected a named FFI import/u);
+    }
+    await writeFile(entry, 'import { type A } from "./missing.js";');
+    assert.equal((await dump()).exitStatus, 1);
+  });
+});
+
+test("user adapters have a distinct symbol namespace", { skip }, async () => {
+  await project(async (root) => {
+    const result = await runNativeCli(
+      { version: "test", args: args(root, "build", "--emit-c") },
+      host,
+      undefined,
+      undefined,
+      preview,
+    );
+    if (macSanitizer) {
+      assert.match(result.stderr, /Pending FFI combination/u);
+      return;
+    }
+    assert.equal(result.exitStatus, 0, result.stderr);
+    const runtime = defaultComponents.runtime.getRuntimeInput();
+    const name = ffiAdapterName(runtime.abiVersion, 0, 0);
+    const unit = await readFile(join(root, "user_ffi_0.c"), "utf8");
+    for (const source of [result.stdout, unit]) {
+      assert.ok(!source.includes(name));
+      assert.match(source, /OseoResult oseo_ffi_user_/u);
+    }
+  });
+});
+
 test(
-  "registration confines real files and refuses trusted descriptors",
+  "registration refuses occupied paths and trusted descriptors",
   { skip },
   async () => {
     await project(async (root) => {
@@ -190,25 +367,6 @@ test(
           undefined,
           preview,
         );
-      const outside = join(root, "..", "outside.ffi.d.ts");
-      await writeFile(outside, math);
-      await symlink(outside, join(root, "alias.ffi.d.ts"));
-      await link(outside, join(root, "hard.ffi.d.ts"));
-      for (const path of [
-        "../outside.ffi.d.ts",
-        "alias.ffi.d.ts",
-        "hard.ffi.d.ts",
-      ]) {
-        await writeFile(
-          join(root, "ffi.json"),
-          JSON.stringify({
-            ...registration,
-            declarations: [path],
-          }),
-        );
-        assert.match((await dump()).stderr, /root/u);
-      }
-      await writeFile(join(root, "ffi.json"), JSON.stringify(registration));
       const declaration = join(root, "math.ffi.d.ts");
       for (const path of [
         "ffi-handles/handles",
@@ -651,6 +809,14 @@ test(
     await project(async (root) => {
       const target = describeTarget("linux-aarch64-musl");
       await fixture(root, target);
+      const text = await runNativeCli(
+        { version: "test", args: args(root, "build", "--emit-c") },
+        host,
+        undefined,
+        undefined,
+        preview,
+      );
+      assert.match(text.stderr, /SDK target differs/u);
       const output = join(root, "linked");
       const result = await runNativeCli(
         {

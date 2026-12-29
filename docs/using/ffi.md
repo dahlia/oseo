@@ -2,8 +2,11 @@ Experimental root-project FFI
 =============================
 
 **The preview is closed.** The released CLI refuses `--experimental-ffi FILE`
-with `OSEO3002`. Only a development harness can enable the option. Its
-spelling and registration format await the maintainer's decision.
+with `OSEO3002`. Any embedder that calls `runNativeCli()` or
+`executeCliInvocation()` can enable the experiment by passing
+`experimentalUserFfi: true` in its composition. The embedder must trust
+the project that supplies the manifest. The option spelling and
+registration format await the maintainer's decision.
 [F6-05](../evidence/ffi-rollout/WORK-GRAPH.md#f6-05-open-the-root-project-preview)
 owns the release decision. Ordinary builds read no registration file.
 
@@ -64,10 +67,11 @@ JavaScript conversion hooks.
 
 Use a local function to wrap a call. A raw binding cannot be saved as a
 value, re-exported, called with spread or optional chaining, used as a
-tag, or constructed. Explicit `import type` declarations grant no native
-access. A dependency cannot import the binding or reach it through a
-wrapper. The same restriction applies to `import()`, even if the wrapper
-has already been imported statically.
+tag, or constructed. Neither `import type { scale }` nor
+`import { type scale }` loads a registered binding. If the import also
+names a value, the usual access checks apply. A dependency cannot import
+the binding or reach it through a wrapper. The same restriction applies to
+`import()`, even if the wrapper has already been imported statically.
 
 
 Static archives
@@ -119,6 +123,12 @@ targets, build configurations, providers and deployment requirements.
 Only `executed` rows have native execution evidence. A `link-only` row
 can produce an image for inspection. A missing or `pending` row stops
 the build before any C tool runs.
+
+Both `build --emit-c` and `build --dump-mir` reject `--target`. The
+experiment checks the registration against the execution host in those
+modes. For example, a Linux x86-64 host cannot emit C for a manifest
+that selects a `linux-aarch64-musl` SDK. Use native executable mode with
+`build --target linux-aarch64-musl` to cross-link that project.
 
 The compiler builds each adapter separately against the staged runtime
 headers. It rebuilds these units even on a runtime archive cache hit.

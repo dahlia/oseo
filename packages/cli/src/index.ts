@@ -22,7 +22,10 @@ import {
   registerUserFfi,
   RegistrationError,
   userBuild,
+  userFfiFrontend,
   userFfiLoader,
+  userFfiResolver,
+  userFileId,
   userProviders,
   writeAdapters,
   type UserBuild,
@@ -760,6 +763,7 @@ async function compileCliModuleGraph(
       host.canonicalizeFile == null
         ? new URL(sourcePath).href
         : await host.canonicalizeFile(sourcePath);
+    if (ffi) entryId = userFileId(entryId);
   } catch {
     return {
       diagnostic: hostDiagnostic(
@@ -788,9 +792,11 @@ async function compileCliModuleGraph(
     },
   };
   const result = await buildModuleGraph(
-    defaultComponents.moduleFrontend,
+    ffi
+      ? userFfiFrontend(ffi, defaultComponents.moduleFrontend)
+      : defaultComponents.moduleFrontend,
     ffi ? userFfiLoader(ffi, loader) : loader,
-    fileModuleResolver,
+    ffi ? userFfiResolver : fileModuleResolver,
     entryId,
   );
   const graphDiagnostic = result.diagnostics[0];
@@ -2631,7 +2637,7 @@ export async function runNativeCli(
  * mismatch raises `PreparedNativeRuntimeMismatchError` before linking.
  */
 export interface NativeRuntimeComposition {
-  /** Test composition only. Released commands leave the preview closed. */
+  /** Any embedder can opt in. Released commands leave the preview closed. */
   readonly experimentalUserFfi?: boolean;
   readonly preparedRuntime?: PreparedNativeRuntime;
   readonly runtime?: RuntimeInputProvider;

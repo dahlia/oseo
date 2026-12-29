@@ -843,7 +843,12 @@ function compileModuleTable(
         }
         targets.set(cell.id, {
           kind: "internal-ffi",
-          adapter: ffiAdapterName(origin.abiVersion, origin.moduleIndex, index),
+          adapter: ffiAdapterName(
+            origin.abiVersion,
+            origin.moduleIndex,
+            index,
+            origin.adapterScope,
+          ),
         });
       }
       bindings.set(imported.localName, {
