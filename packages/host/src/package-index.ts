@@ -19,7 +19,9 @@
 import { type BigIntStats, constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+
+import { fileModuleUrl } from "./module-url.ts";
 
 /** An expected failure observing a path in the package index. */
 export type PackageIndexFailure =
@@ -117,17 +119,6 @@ async function decodeRealPath(path: string): Promise<string> {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
     bytes,
   );
-}
-
-/** Accept a file URL only if it names the exact observed real path. */
-function canonicalFileUrl(path: string): string | undefined {
-  const url = pathToFileURL(path);
-  if (fileURLToPath(url) === path) return url.href;
-
-  // A trailing sentinel keeps the URL parser from trimming a control byte
-  // before it percent-encodes the path.
-  const preserved = pathToFileURL(path + "x").href.slice(0, -1);
-  return fileURLToPath(preserved) === path ? preserved : undefined;
 }
 
 async function readObservedFile(path: ObservedPath): Promise<PackageRead> {
@@ -423,7 +414,7 @@ export function createPackageIndexWithPathAccess(
         paths.set(canonicalPath, failure);
         return failure;
       }
-      const canonicalUrl = canonicalFileUrl(canonicalPath);
+      const canonicalUrl = fileModuleUrl(canonicalPath);
       if (canonicalUrl == null) {
         const failure = ioError(
           "The real path cannot be represented as a file URL.",

@@ -39,6 +39,8 @@ import type {
   ModuleLoader,
   ModuleLoadReferrer,
   ModuleLoadResult,
+  ModuleResolutionTrace,
+  ModuleResolver,
   ModuleSourceFrontend,
   NativeBackend,
   NativeBuildConfiguration,
@@ -56,6 +58,7 @@ import type {
   RuntimeInputProvider,
   ScriptModuleRequests,
   SourceFrontend,
+  SyntaxModuleSpecifier,
   SyntaxProgram,
   TargetDescription,
   TargetName,
@@ -79,9 +82,7 @@ import {
   canonicalizeFileModuleUrl,
   createDenoHost,
   createExecutablePublisher,
-  createFileModuleLoader,
-  fileModuleResolver,
-  hashModuleSource,
+  resolveFileModule,
 } from "@oseo/host";
 import {
   createBabelFrontend,
@@ -104,6 +105,19 @@ import { createProgramParser } from "@optique/discover";
 import commands from "./commands.generated.ts";
 import { defineProgram } from "@optique/core/program";
 import type { CliInvocation } from "./options.ts";
+import { renderModuleDiagnostic } from "./diagnostics.ts";
+import {
+  entryLoader,
+  entryObservation,
+  filelessUrl,
+  openModuleFiles,
+  sourceReadLocation,
+  suppliedEntry,
+  type EntryFile,
+  type EntryIdentity,
+  type EntryRefusal,
+  type ModuleFiles,
+} from "./module-files.ts";
 import { cliMetadata } from "./program-metadata.ts";
 
 function isSynchronousParser<T, State>(
@@ -337,6 +351,15 @@ function diagnosticResult(diagnostic: Diagnostic): CliResult {
   };
 }
 
+/** Print every diagnostic of a module build in order, each with its notes. */
+function moduleDiagnosticResult(diagnostics: readonly Diagnostic[]): CliResult {
+  return {
+    exitStatus: 1,
+    stderr: diagnostics.map(renderModuleDiagnostic).join(""),
+    stdout: "",
+  };
+}
+
 function closedFfi(sourceId: string): CliResult {
   return diagnosticResult({
     ...hostDiagnostic(
@@ -421,6 +444,21 @@ export function parseCliRequest(request: CliRequest): CliParseResult {
   }
 }
 
+/**
+ * A Script reports its first diagnostic. One that reaches modules can fail
+ * to link them, which reports every finding as a module entry does.
+ */
+function scriptDiagnosticResult(
+  diagnostics: readonly Diagnostic[],
+  requests: ScriptModuleRequests | undefined,
+): CliResult | undefined {
+  const diagnostic = diagnostics[0];
+  if (diagnostic == null) return undefined;
+  return requests == null
+    ? diagnosticResult(diagnostic)
+    : moduleDiagnosticResult(diagnostics);
+}
+
 function compileCliSource(
   mode: CliInvocation["mode"],
   source: string,
@@ -445,8 +483,8 @@ function compileCliSource(
     },
     requests,
   );
-  const diagnostic = compiled.diagnostics[0];
-  if (diagnostic != null) return diagnosticResult(diagnostic);
+  const refused = scriptDiagnosticResult(compiled.diagnostics, requests);
+  if (refused != null) return refused;
   if (compiled.mir == null) {
     return diagnosticResult(
       hostDiagnostic(sourceId, "The compiler did not produce MIR."),
@@ -503,6 +541,84 @@ const fileKey = ({
     ? `${device}:${inode}`
     : undefined;
 
+/** Paths of the private FFI bindings, which hold no file of their own. */
+function privateVirtualPaths(runtime: RuntimeInput): ReadonlySet<string> {
+  const paths = new Set<string>();
+  for (const input of runtime.generatedInputs ?? []) {
+    if (input.kind !== "ffi-adapter") continue;
+    const id = ffiVirtualId(input);
+    try {
+      paths.add(fileUrlPath(new URL(id)));
+    } catch {
+      throw new GeneratedRuntimeInputError(
+        input.url.href,
+        "A private FFI declaration must be a local file.",
+      );
+    }
+  }
+  return paths;
+}
+
+/**
+ * Resolve requests for modules that have no file before a resolver looks for
+ * one: registered bindings, private bindings that the loader then refuses,
+ * and an entry whose supplied text belongs to no file. Each is recognized by
+ * the URL that the request spells, and its loader still judges the importer.
+ */
+function resolveVirtualModules(
+  host: CompilerHost,
+  resolver: ModuleResolver,
+  runtime: RuntimeInput,
+  entry: EntryIdentity,
+  ffi?: UserFfi,
+): ModuleResolver {
+  const privatePaths = privateVirtualPaths(runtime);
+  const virtualId = async (
+    importerId: string,
+    specifier: SyntaxModuleSpecifier,
+  ): Promise<string | undefined> => {
+    const binding = ffi?.bindingId(importerId, specifier);
+    if (binding != null) return binding;
+    if (!entry.fileless && privatePaths.size === 0) return undefined;
+    const { canonicalId } = resolveFileModule(importerId, specifier);
+    if (canonicalId == null) return undefined;
+    if (entry.fileless && canonicalId === entry.canonicalId) return canonicalId;
+    try {
+      const url = new URL(canonicalId);
+      // An entry that stands in for a file is identified as a file is, whatever
+      // link, escapes, query, or fragment a request goes through.
+      if (
+        entry.fileless &&
+        (await filelessUrl(host, url.href)) === entry.canonicalId
+      ) {
+        return entry.canonicalId;
+      }
+      return url.protocol === "file:" && privatePaths.has(fileUrlPath(url))
+        ? canonicalId
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    ...includePropertiesWhen(() =>
+      resolver.activeConditions == null
+        ? undefined
+        : { activeConditions: resolver.activeConditions },
+    ),
+    async resolve(importerId, specifier) {
+      const canonicalId = await virtualId(importerId, specifier);
+      if (canonicalId != null) return { canonicalId, diagnostics: [] };
+      const result = await resolver.resolve(importerId, specifier);
+      // A module that imports the entry gets the goal that the CLI chose.
+      return result.canonicalId === entry.canonicalId &&
+        result.observation != null
+        ? { ...result, observation: entryObservation(result.observation) }
+        : result;
+    },
+  };
+}
+
 /**
  * Refuse to load a registered private runtime entry as a user module. The
  * entry is runtime source compiled before the archive is assembled; a user
@@ -525,22 +641,10 @@ function guardPrivateRuntimeEntries(
 ): ModuleLoader {
   const registered = runtime.generatedInputs ?? [];
   if (registered.length === 0) return loader;
+  const virtualPaths = privateVirtualPaths(runtime);
   // An entry whose URL names no local path, such as a file URL with a
   // remote host, cannot be identified; it stays undefined here, which makes
   // every file import refused, and generation reports the entry itself.
-  const virtualPaths = new Set<string>();
-  for (const input of registered) {
-    if (input.kind !== "ffi-adapter") continue;
-    const id = ffiVirtualId(input);
-    try {
-      virtualPaths.add(fileUrlPath(new URL(id)));
-    } catch {
-      throw new GeneratedRuntimeInputError(
-        input.url.href,
-        "A private FFI declaration must be a local file.",
-      );
-    }
-  }
   const privatePaths = registered.map((input) => {
     try {
       return input.url.protocol === "file:"
@@ -735,105 +839,103 @@ function fileUrlPath(url: URL): string {
   return fileURLToPath(bare);
 }
 
+function refusal(diagnostic: Diagnostic): EntryRefusal {
+  return { diagnostics: [diagnostic] };
+}
+
 /** A `--script` Script with the text the CLI read or was given. */
 interface CliPreludeScript {
   readonly source: string;
   readonly sourceId: string;
 }
 
+/** What the module and Script builds of one invocation share. */
+interface CliModuleBuild {
+  readonly entry: EntryFile;
+  readonly files: ModuleFiles;
+  readonly host: CompilerHost;
+  readonly observeTrace: NativeRuntimeComposition["observeModuleResolution"];
+  readonly runtime: RuntimeInput;
+  /** The entry's path as the user wrote it. */
+  readonly sourcePath: string;
+}
+
 async function compileCliModuleGraph(
-  host: CompilerHost,
-  sourcePath: string,
-  source: string,
+  { entry, files, host, observeTrace, runtime, sourcePath }: CliModuleBuild,
   specialization: CliInvocation["specialization"],
   unhandledRejectionPolicy: UnhandledRejectionPolicy,
   script?: CliPreludeScript,
-  runtime: RuntimeInput = defaultComponents.runtime.getRuntimeInput(),
   ffi?: UserFfi,
 ): Promise<
-  | { readonly diagnostic: Diagnostic }
+  | EntryRefusal
   | {
       readonly mir: MirProgram;
       readonly sourcePaths: readonly string[];
       readonly user?: UserBuild;
     }
 > {
-  let entryId: string;
+  let identity: EntryIdentity | EntryRefusal;
   try {
-    entryId =
-      host.canonicalizeFile == null
-        ? new URL(sourcePath).href
-        : await host.canonicalizeFile(sourcePath);
+    identity = entry.identity ?? (await files.identifyEntry(sourcePath));
   } catch {
-    return {
-      diagnostic: hostDiagnostic(
+    return refusal(
+      hostDiagnostic(
         sourcePath,
         "The module entry could not be canonicalized.",
       ),
-    };
+    );
   }
-  const fileLoader = guardPrivateRuntimeEntries(
-    host,
-    createFileModuleLoader(host, runtime.abiVersion),
-    runtime,
+  if ("diagnostics" in identity) return identity;
+  const entryId = identity.canonicalId;
+  const loader = entryLoader(
+    guardPrivateRuntimeEntries(host, files.loader, runtime),
+    identity,
+    entry,
   );
-  const loader: ModuleLoader = {
-    load(canonicalId, referrer) {
-      return canonicalId === entryId
-        ? Promise.resolve({
-            diagnostics: [],
-            source: {
-              source,
-              sourceHash: hashModuleSource(source),
-              sourceId: entryId,
-            },
-          })
-        : fileLoader.load(canonicalId, referrer);
-    },
-  };
   const result = await buildModuleGraph(
     ffi
       ? userFfiFrontend(ffi, defaultComponents.moduleFrontend)
       : defaultComponents.moduleFrontend,
     ffi ? userFfiLoader(ffi, loader) : loader,
-    ffi?.resolver ?? fileModuleResolver,
+    resolveVirtualModules(host, files.resolver, runtime, identity, ffi),
     entryId,
+    { root: identity.root },
   );
-  const graphDiagnostic = result.diagnostics[0];
-  if (graphDiagnostic != null) return { diagnostic: graphDiagnostic };
+  observeTrace?.(result.trace);
+  if (result.diagnostics.length > 0) return { diagnostics: result.diagnostics };
   if (result.graph == null) {
-    return {
-      diagnostic: hostDiagnostic(entryId, "The module graph is unavailable."),
-    };
+    return refusal(hostDiagnostic(entryId, "The module graph is unavailable."));
   }
   let prelude: SyntaxProgram | undefined;
   if (script != null) {
     const parsed = defaultComponents.frontend.parse(script);
     const parseDiagnostic = parsed.diagnostics[0];
-    if (parseDiagnostic != null) return { diagnostic: parseDiagnostic };
+    if (parseDiagnostic != null) return refusal(parseDiagnostic);
     if (parsed.program == null) {
-      return {
-        diagnostic: hostDiagnostic(
+      return refusal(
+        hostDiagnostic(
           script.sourceId,
           "The frontend did not produce the Script.",
         ),
-      };
+      );
     }
     prelude = parsed.program;
   }
-  const user = ffi && (await userBuild(host, ffi, result.graph, runtime));
+  const user =
+    ffi && (await userBuild(host, ffi, result.graph, runtime, identity.root));
   const compiled = compileModuleGraph(
     result.graph,
     { specialization, unhandledRejectionPolicy },
     prelude,
     ffi,
   );
-  const diagnostic = compiled.diagnostics[0];
-  if (diagnostic != null) return { diagnostic };
+  if (compiled.diagnostics.length > 0) {
+    return { diagnostics: compiled.diagnostics };
+  }
   if (compiled.mir == null) {
-    return {
-      diagnostic: hostDiagnostic(entryId, "The compiler did not produce MIR."),
-    };
+    return refusal(
+      hostDiagnostic(entryId, "The compiler did not produce MIR."),
+    );
   }
   return {
     mir: compiled.mir,
@@ -852,55 +954,48 @@ async function compileCliModuleGraph(
  * compilation reports its diagnostics.
  */
 async function discoverCliScriptRequests(
-  host: CompilerHost,
-  sourcePath: string,
-  source: string,
+  { entry, files, host, observeTrace, runtime, sourcePath }: CliModuleBuild,
   sourceId: string,
-  runtime: RuntimeInput = defaultComponents.runtime.getRuntimeInput(),
-): Promise<
-  | { readonly diagnostic: Diagnostic }
-  | { readonly requests?: ScriptModuleRequests }
-> {
-  const parsed = defaultComponents.frontend.parse({ source, sourceId });
+): Promise<EntryRefusal | { readonly requests?: ScriptModuleRequests }> {
+  const parsed = defaultComponents.frontend.parse({
+    source: entry.source,
+    sourceId,
+  });
   if (
     parsed.program == null ||
     (parsed.program.importCalls ?? []).length === 0
   ) {
     return {};
   }
-  let canonicalId: string;
+  let identity: EntryIdentity | EntryRefusal;
   try {
-    canonicalId =
-      host.canonicalizeFile == null
-        ? new URL(sourcePath).href
-        : await host.canonicalizeFile(sourcePath);
+    identity = entry.identity ?? (await files.identifyEntry(sourcePath));
   } catch {
-    return {
-      diagnostic: hostDiagnostic(
+    return refusal(
+      hostDiagnostic(
         sourceId,
         "The Script path could not be canonicalized for its import() calls.",
       ),
-    };
+    );
   }
+  if ("diagnostics" in identity) return identity;
+  const { canonicalId, root } = identity;
   const result = await buildScriptRequests(
     defaultComponents.moduleFrontend,
-    guardPrivateRuntimeEntries(
-      host,
-      createFileModuleLoader(host, runtime.abiVersion),
-      runtime,
-    ),
-    fileModuleResolver,
-    [{ canonicalId, program: parsed.program }],
+    guardPrivateRuntimeEntries(host, files.loader, runtime),
+    resolveVirtualModules(host, files.resolver, runtime, {
+      ...identity,
+      // A Script is not a module, so no request can reach its supplied text.
+      fileless: false,
+    }),
+    [{ canonicalId, program: parsed.program, root }],
   );
-  const diagnostic = result.diagnostics[0];
-  if (diagnostic != null) return { diagnostic };
+  observeTrace?.(result.trace);
+  if (result.diagnostics.length > 0) return { diagnostics: result.diagnostics };
   if (result.closure == null) {
-    return {
-      diagnostic: hostDiagnostic(
-        sourceId,
-        "The import() closure is unavailable.",
-      ),
-    };
+    return refusal(
+      hostDiagnostic(sourceId, "The import() closure is unavailable."),
+    );
   }
   return { requests: { canonicalId, closure: result.closure } };
 }
@@ -923,11 +1018,16 @@ function hasModulePathIntent(sourcePath: string): boolean {
 }
 
 function isModuleSource(
-  source: string,
+  { identity, source }: EntryFile,
   sourceId: string,
   sourcePath: string,
 ): boolean {
-  if (hasModulePathIntent(sourcePath)) return true;
+  if (
+    hasModulePathIntent(sourcePath) ||
+    (identity != null && hasModulePathIntent(identity.canonicalId))
+  ) {
+    return true;
+  }
   const parsed = defaultComponents.moduleFrontend.parseModule({
     source,
     sourceId,
@@ -1113,15 +1213,6 @@ async function readUserEntry(host: CompilerHost, sourcePath: string) {
     location instanceof URL ? fileUrlPath(location) : location,
     (opened) => fileKey(opened) === key,
   );
-}
-
-function sourceReadLocation(sourceId: string): string | URL {
-  try {
-    const url = new URL(sourceId);
-    return url.protocol === "file:" ? url : sourceId;
-  } catch {
-    return sourceId;
-  }
 }
 
 interface ProcessStartFailure {
@@ -2638,6 +2729,11 @@ export async function runNativeCli(
 export interface NativeRuntimeComposition {
   /** Any embedder can opt in. Released commands leave the preview closed. */
   readonly experimentalUserFfi?: boolean;
+  /**
+   * Receives what module discovery observed, on success and on failure. An
+   * invocation that discovers no modules does not call it.
+   */
+  readonly observeModuleResolution?: (trace: ModuleResolutionTrace) => void;
   readonly preparedRuntime?: PreparedNativeRuntime;
   readonly runtime?: RuntimeInputProvider;
 }
@@ -2653,7 +2749,11 @@ export async function executeCliInvocation(
 ): Promise<CliResult> {
   // The selections are read once, so a caller that changes its object
   // later cannot drop the runtime this invocation guarded imports for.
-  const { preparedRuntime, runtime: composedRuntime } = composition;
+  const {
+    observeModuleResolution: observeTrace,
+    preparedRuntime,
+    runtime: composedRuntime,
+  } = composition;
   // One registration serves both the import guard and the linked runtime,
   // so a provider that changes between calls cannot split them.
   const runtimeInput = snapshotRuntimeInput(
@@ -2723,7 +2823,8 @@ export async function executeCliInvocation(
       );
     }
   }
-  let source: string;
+  const files = openModuleFiles(host, runtimeInput.abiVersion);
+  let entry: EntryFile;
   try {
     if (manifest != null) {
       entrySource = await readUserEntry(host, invocation.sourceId);
@@ -2736,19 +2837,33 @@ export async function executeCliInvocation(
           code: "OSEO3002",
         });
     }
-    source =
-      entrySource ??
-      (await host.readTextFile(sourceReadLocation(parsed.value.sourceId)));
+    const opened =
+      request.source == null
+        ? await files.readEntry(parsed.value.sourceId, entrySource)
+        : suppliedEntry(request.source);
+    if ("diagnostics" in opened) {
+      return moduleDiagnosticResult(opened.diagnostics);
+    }
+    entry = opened;
   } catch {
     return diagnosticResult(
       hostDiagnostic(sourceId, "The source file could not be read."),
     );
   }
+  const { source } = entry;
+  const build: CliModuleBuild = {
+    entry,
+    files,
+    host,
+    observeTrace,
+    runtime: runtimeInput,
+    sourcePath: parsed.value.sourceId,
+  };
   let mir: MirProgram | NativeUnits;
   const sourcePaths = [parsed.value.sourceId];
   const moduleGoal =
     parsed.value.module ||
-    isModuleSource(source, sourceId, parsed.value.sourceId);
+    isModuleSource(entry, sourceId, parsed.value.sourceId);
   if (
     manifest != null &&
     (!moduleGoal ||
@@ -2835,17 +2950,14 @@ export async function executeCliInvocation(
         sourcePaths.push(...ffi.inputs);
       }
       const compiled = await compileCliModuleGraph(
-        host,
-        parsed.value.sourceId,
-        source,
+        build,
         parsed.value.specialization,
         parsed.value.unhandledRejectionPolicy,
         script,
-        runtimeInput,
         ffi,
       );
-      if ("diagnostic" in compiled) {
-        return diagnosticResult(compiled.diagnostic);
+      if ("diagnostics" in compiled) {
+        return moduleDiagnosticResult(compiled.diagnostics);
       }
       user = compiled.user?.units.length ? compiled.user : undefined;
       mir = compiled.mir;
@@ -2867,15 +2979,9 @@ export async function executeCliInvocation(
       });
     }
   } else {
-    const discovered = await discoverCliScriptRequests(
-      host,
-      parsed.value.sourceId,
-      source,
-      sourceId,
-      runtimeInput,
-    );
-    if ("diagnostic" in discovered) {
-      return diagnosticResult(discovered.diagnostic);
+    const discovered = await discoverCliScriptRequests(build, sourceId);
+    if ("diagnostics" in discovered) {
+      return moduleDiagnosticResult(discovered.diagnostics);
     }
     sourcePaths.push(
       ...(discovered.requests?.closure.modules ?? [])
@@ -2908,8 +3014,11 @@ export async function executeCliInvocation(
       },
       discovered.requests,
     );
-    const diagnostic = compiled.diagnostics[0];
-    if (diagnostic != null) return diagnosticResult(diagnostic);
+    const refused = scriptDiagnosticResult(
+      compiled.diagnostics,
+      discovered.requests,
+    );
+    if (refused != null) return refused;
     if (compiled.mir == null) {
       return diagnosticResult(
         hostDiagnostic(sourceId, "The compiler did not produce MIR."),

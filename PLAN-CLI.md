@@ -268,8 +268,9 @@ does not select a new backend or make backend behavior part of command parsing.
 conditions, and the package provenance that resolution diagnostics carry.
 This plan owns how the command line exposes them: an option that adds export
 conditions to the resolver's active set, which rejects `types`, and the
-printing of every graph diagnostic described below. Neither lands before the
-resolver unit that needs it.
+printing of every graph diagnostic described below. The printing landed with
+the resolver's [step 2](./docs/evidence/package-resolution/PKG-2C.md). The
+option waits for the package maps of step 3.
 
 [*docs/using/cli.md*](./docs/using/cli.md) remains a guide to implemented
 behavior. It changes only when the corresponding command, tests, and packaging
@@ -297,11 +298,10 @@ the deliberate cost of preserving `oseo SOURCE`. The common *.js* and *.ts*
 paths remain visually distinct from command names. The explicit `run` form is
 available whenever intent needs to be stated.
 
-The implemented command prints only the first graph diagnostic. A package
-failure usually produces several related diagnostics, and the package
+A package failure usually produces several related diagnostics, and the package
 provenance that [*PLAN-PKG.md*](./PLAN-PKG.md) attaches makes each one useful
 on its own. `run` and `build` therefore print every graph diagnostic in
-discovery order, each with its provenance notes, once that provenance exists.
+discovery order, each with its provenance notes.
 The first line of each diagnostic keeps its current rendering so existing
 tests and tooling still match it.
 

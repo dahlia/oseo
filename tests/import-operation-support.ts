@@ -40,17 +40,14 @@ import {
   type TargetDescription,
   targetForExecutionHost,
 } from "../packages/compiler/src/index.ts";
-import {
-  createFileModuleLoader,
-  createNodeHost,
-  fileModuleResolver,
-} from "../packages/host/src/index.ts";
+import { createNodeHost } from "../packages/host/src/index.ts";
 import {
   createBabelFrontend,
   createBabelModuleFrontend,
 } from "../packages/parser-babel/src/index.ts";
 import { cRuntimeProvider } from "../packages/runtime-c/src/index.ts";
 import { withNativeFixture } from "../packages/testkit/src/index.ts";
+import { openEntryFile } from "./entry-module-files.ts";
 import { nativeToolchain } from "./native-toolchain.ts";
 
 export const host: CompilerHost = createNodeHost();
@@ -85,12 +82,12 @@ export async function compileModuleFile(
   entryPath: string,
   specialization: Specialization,
 ): Promise<MirProgram> {
-  const entry = new URL(`file://${entryPath}`).href;
+  const { entryId, loader, resolver } = await openEntryFile(entryPath);
   const graph = await buildModuleGraph(
     moduleFrontend,
-    createFileModuleLoader(host),
-    fileModuleResolver,
-    entry,
+    loader,
+    resolver,
+    entryId,
   );
   assert.deepEqual(graph.diagnostics, []);
   assert.ok(graph.graph);
@@ -111,17 +108,18 @@ export async function compileScriptFile(
   scriptPath: string,
   specialization: Specialization,
 ): Promise<MirProgram> {
-  const canonicalId = new URL(`file://${scriptPath}`).href;
+  const {
+    entryId: canonicalId,
+    loader,
+    resolver,
+  } = await openEntryFile(scriptPath);
   const source = await readFile(scriptPath, "utf8");
   const parsed = scriptFrontend.parse({ source, sourceId: canonicalId });
   assert.deepEqual(parsed.diagnostics, []);
   assert.ok(parsed.program);
-  const requests = await buildScriptRequests(
-    moduleFrontend,
-    createFileModuleLoader(host),
-    fileModuleResolver,
-    [{ canonicalId, program: parsed.program }],
-  );
+  const requests = await buildScriptRequests(moduleFrontend, loader, resolver, [
+    { canonicalId, program: parsed.program },
+  ]);
   assert.deepEqual(requests.diagnostics, []);
   assert.ok(requests.closure);
   const compiled = compileSource(

@@ -55,7 +55,7 @@ import {
   moduleNodeRange,
   moduleNodeSyntax,
 } from "./module-builtin.ts";
-import { linkModuleGraph } from "./modules.ts";
+import { linkModuleGraph, withCompilationProvenance } from "./modules.ts";
 import type { LinkedModule, LinkedModuleGraph } from "./modules.ts";
 import type { Diagnostic, SourceRange } from "./source.ts";
 import type {
@@ -1131,7 +1131,10 @@ export function compileModuleGraph(
     ffi,
   );
   if ("diagnostics" in parts) {
-    return { diagnostics: parts.diagnostics, graph: linked.graph };
+    return {
+      diagnostics: withCompilationProvenance(graph, parts.diagnostics),
+      graph: linked.graph,
+    };
   }
 
   const entry = graph.modules.find(
@@ -1278,7 +1281,7 @@ export function buildScriptGraphHir(
   );
   if ("diagnostics" in parts) {
     return {
-      diagnostics: parts.diagnostics,
+      diagnostics: withCompilationProvenance(graph, parts.diagnostics),
       nextBindingId: resolved.nextBindingId,
       nextFunctionId: resolved.nextFunctionId,
     };

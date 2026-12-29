@@ -4,6 +4,12 @@ Host adapter implementation notes
 For the public API, see the [`@oseo/host` README]. [ADR 0009] describes
 module identity and linking; [ADR 0033] covers installed-package resolution.
 
+Hosts created by `createNodeHost()` and `createDenoHost()` carry a mark on
+their `readTextFile()` function, which `readsLocalFiles()` looks for. The mark
+is a registered symbol, because an application can load two copies of this
+package. The CLI resolves modules through a package index only for a marked
+host.
+
 The file loader identifies dependencies with a `.json` pathname suffix as JSON
 modules and other files as JavaScript modules. It hashes the original source
 text, then removes any leading byte order marks from JSON source. The compiler

@@ -26,6 +26,7 @@ import type {
   Diagnostic,
   ModulePackageObservation,
   ModuleRequestSite,
+  ModuleSelectionStep,
   PackageFindingClassification,
 } from "./source.ts";
 import {
@@ -118,9 +119,18 @@ interface ModuleOrigin {
 /** A request site whose specifier resolved to a canonical target. */
 interface ResolvedSite extends RequestSite {
   readonly canonicalId: string;
-  readonly observation: ModuleFileObservation | undefined;
+  /** Replaced when a later package assignment repeats the lookup. */
+  observation: ModuleFileObservation | undefined;
   /** The request's index in the trace, which also counts failed requests. */
   readonly traceIndex: number;
+}
+
+/** A referrer's requests and what was known about it when they resolved. */
+interface ReferrerLookup {
+  /** Instance directory of the package that the referrer was known to be in. */
+  packageRoot: string | undefined;
+  readonly referrer: ModuleRequestReferrer;
+  readonly sites: readonly ResolvedSite[];
 }
 
 /** A resolved site waiting for its target to be visited. */
@@ -280,8 +290,13 @@ function withProvenance(
   };
 }
 
+/** The parts that module graphs and Script request closures share. */
+type DiscoveredModules = Pick<ModuleGraph, "modules" | "requests">;
+
 /** The origin of each module, recovered from a discovered graph. */
-function graphOrigins(graph: ModuleGraph): ReadonlyMap<string, ModuleOrigin> {
+function graphOrigins(
+  graph: DiscoveredModules,
+): ReadonlyMap<string, ModuleOrigin> {
   const origins = new Map<string, ModuleOrigin>();
   const requests = graph.requests ?? [];
   for (const module of graph.modules) {
@@ -309,21 +324,17 @@ interface LinkFinding {
 }
 
 /**
- * Complete link diagnostics with what discovery recorded. The importer
- * chain appears in the notes when it crosses an `import()` edge, and
- * package provenance when either end of the edge is in a known package.
+ * Find what a discovered graph knows about a finding in one of its modules,
+ * or about the request in that module that names `specifier`.
  */
-function withDiscoveryContext(
-  graph: ModuleGraph,
-  findings: readonly LinkFinding[],
-): readonly Diagnostic[] {
-  const origins = graphOrigins(graph);
+function graphFindingFacts(
+  graph: DiscoveredModules,
+): (sourceId: string, specifier?: SyntaxModuleSpecifier) => FindingFacts {
   const nodes = new Map(
     graph.modules.map((module) => [module.canonicalId, module]),
   );
   const requests = graph.requests ?? [];
-  return findings.map(({ diagnostic, specifier }) => {
-    const { sourceId } = diagnostic;
+  return (sourceId, specifier) => {
     const located = nodes.get(sourceId);
     const discoveredBy = located?.discoveredBy;
     // A finding about one edge is explained by that edge's own request. Any
@@ -358,19 +369,64 @@ function withDiscoveryContext(
       importerRequest?.observation?.package ?? request?.importerPackage,
       importer?.observation?.package,
     );
-    return withNotes(
-      withProvenance(diagnostic, compilerFindings.link, origins, {
-        importerPackage,
-        origin: request == null ? undefined : recordOrigin(request),
-        package: mergePackage(
-          request?.observation?.package,
-          target?.observation?.package,
-        ),
-        selection: request?.observation?.selection,
+    return {
+      importerPackage,
+      origin: request == null ? undefined : recordOrigin(request),
+      package: mergePackage(
+        request?.observation?.package,
+        target?.observation?.package,
+      ),
+      selection: request?.observation?.selection,
+    };
+  };
+}
+
+/**
+ * Complete link diagnostics with what discovery recorded. The importer
+ * chain appears in the notes when it crosses an `import()` edge, and
+ * package provenance when either end of the edge is in a known package.
+ */
+function withDiscoveryContext(
+  graph: ModuleGraph,
+  findings: readonly LinkFinding[],
+): readonly Diagnostic[] {
+  const origins = graphOrigins(graph);
+  const facts = graphFindingFacts(graph);
+  return findings.map(({ diagnostic, specifier }) =>
+    withNotes(
+      withProvenance(
+        diagnostic,
+        compilerFindings.link,
+        origins,
+        facts(diagnostic.sourceId, specifier),
+      ),
+      importerChainNotes(origins, {
+        id: diagnostic.sourceId,
+        kind: "module",
       }),
-      importerChainNotes(origins, { id: sourceId, kind: "module" }),
-    );
-  });
+    ),
+  );
+}
+
+/**
+ * Attach package provenance to diagnostics that compilation located in the
+ * modules of a discovered graph. A diagnostic outside every known package,
+ * such as one in a Script, is returned unchanged.
+ */
+export function withCompilationProvenance(
+  graph: DiscoveredModules,
+  diagnostics: readonly Diagnostic[],
+): readonly Diagnostic[] {
+  const origins = graphOrigins(graph);
+  const facts = graphFindingFacts(graph);
+  return diagnostics.map((diagnostic) =>
+    withProvenance(
+      diagnostic,
+      compilerFindings.compile,
+      origins,
+      facts(diagnostic.sourceId),
+    ),
+  );
 }
 
 interface DiscoveryResult {
@@ -420,6 +476,65 @@ function contradictionDiagnostic(
     ),
     code: "OSEO3001",
   };
+}
+
+/** The manifests that two attempts at one lookup consulted, in order. */
+function mergeManifests(
+  earlier: ModuleFileObservation["manifests"],
+  repeated: ModuleFileObservation["manifests"],
+): Pick<ModuleFileObservation, "manifests"> {
+  if (earlier == null || repeated == null) {
+    const manifests = earlier ?? repeated;
+    return manifests == null ? {} : { manifests };
+  }
+  const known = new Set(earlier.map(({ observedUrl }) => observedUrl));
+  return {
+    manifests: [
+      ...earlier,
+      ...repeated.filter(({ observedUrl }) => !known.has(observedUrl)),
+    ],
+  };
+}
+
+/** The first part of a repeated lookup that differs from the accepted one. */
+function changedLookup(
+  site: ResolvedSite,
+  canonicalId: string | undefined,
+  observation: ModuleFileObservation | undefined,
+): string | undefined {
+  if (canonicalId !== site.canonicalId) return "canonicalId";
+  const earlier = site.observation;
+  if (
+    observation?.selectedUrl != null &&
+    earlier?.selectedUrl != null &&
+    observation.selectedUrl !== earlier.selectedUrl
+  ) {
+    return "selectedUrl";
+  }
+  return observation?.selection != null &&
+    earlier?.selection != null &&
+    !sameSelection(observation.selection, earlier.selection)
+    ? "selection"
+    : undefined;
+}
+
+function sameSelection(
+  left: readonly ModuleSelectionStep[],
+  right: readonly ModuleSelectionStep[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((step, index) => {
+      const other = right[index]!;
+      return (
+        step.key === other.key &&
+        step.manifestUrl === other.manifestUrl &&
+        step.map === other.map &&
+        step.path.length === other.path.length &&
+        step.path.every((part, depth) => part === other.path[depth])
+      );
+    })
+  );
 }
 
 /** Whether a load produced something other than diagnostics. */
@@ -500,6 +615,7 @@ async function discoverModules(
   const origins = new Map<string, ModuleOrigin>();
   const originSites = new Map<string, ResolvedSite>();
   const moduleSites = new Map<string, readonly ResolvedSite[]>();
+  const lookups: ReferrerLookup[] = [];
   const queue: PendingRequest[] = [];
 
   const referrerPackage = (
@@ -514,6 +630,11 @@ async function discoverModules(
           scripts.find((script) => script.canonicalId === referrer.id)?.root
             ?.observation?.package,
         );
+
+  const referrerPackageRoot = (
+    referrer: ModuleRequestReferrer,
+  ): string | undefined =>
+    referrerPackage(referrer)?.rootUrl ?? recorder.packageRoot(referrer.id);
 
   /**
    * Report one finding. Its provenance waits until discovery ends, because
@@ -577,6 +698,11 @@ async function discoverModules(
     sites: readonly RequestSite[],
   ): Promise<readonly ResolvedSite[]> => {
     const resolved: ResolvedSite[] = [];
+    lookups.push({
+      packageRoot: referrerPackageRoot(referrer),
+      referrer,
+      sites: resolved,
+    });
     for (const site of sites) {
       const notes = importerChainNotes(origins, referrer, site.edgeKind);
       const origin = siteOrigin(referrer, site);
@@ -636,6 +762,143 @@ async function discoverModules(
       });
     }
     return resolved;
+  };
+
+  /**
+   * Repeat one accepted lookup. The target was already visited on the
+   * strength of the first result, so a different result is an error.
+   */
+  const repeatLookup = async (
+    referrer: ModuleRequestReferrer,
+    site: ResolvedSite,
+  ): Promise<void> => {
+    const { specifier, traceIndex: request } = site;
+    const { canonicalId, diagnostics, observation } = await resolver.resolve(
+      referrer.id,
+      specifier,
+    );
+    const context = {
+      notes: importerChainNotes(origins, referrer, site.edgeKind),
+      observation,
+      origin: siteOrigin(referrer, site),
+      request,
+    };
+    // The request consulted the manifests of every attempt.
+    const manifests = mergeManifests(
+      site.observation?.manifests,
+      observation?.manifests,
+    );
+    const accepted = { ...site.observation, ...manifests };
+    if (diagnostics.length > 0) {
+      const conflict = recorder.observe(undefined, observation);
+      recorder.settle(request, "unresolved", undefined, accepted);
+      for (const diagnostic of diagnostics) {
+        report(diagnostic, compilerFindings.unresolved, context);
+      }
+      if (conflict != null) {
+        report(
+          contradictionDiagnostic(referrer.id, specifier, conflict),
+          compilerFindings.contradictoryObservation,
+          context,
+        );
+      }
+      return;
+    }
+    const changed = changedLookup(site, canonicalId, observation);
+    // A changed lookup says nothing about the target that was visited, but
+    // the manifests and packages that it consulted still belong in the trace.
+    const observed =
+      changed == null
+        ? observeModule(
+            canonicalId,
+            observation,
+            loadedSources.get(site.canonicalId),
+          )
+        : recorder.observe(undefined, observation);
+    const conflict = changed ?? observed;
+    if (conflict != null) {
+      recorder.settle(request, "refused", undefined, accepted);
+      report(
+        contradictionDiagnostic(referrer.id, specifier, conflict),
+        compilerFindings.contradictoryObservation,
+        { ...context, canonicalId: site.canonicalId },
+      );
+      return;
+    }
+    if (observation == null) return;
+    const lookupPackage = mergePackage(
+      observation.package,
+      site.observation?.package,
+    );
+    site.observation = {
+      ...site.observation,
+      ...observation,
+      ...manifests,
+      ...includePropertiesWhen(() =>
+        lookupPackage == null ? undefined : { package: lookupPackage },
+      ),
+    };
+    recorder.settle(request, "resolved", canonicalId, site.observation);
+  };
+
+  /**
+   * A lookup can assign a package to a module whose own requests resolved
+   * before that package was known, and a resolver may answer them
+   * differently now. Repeat those requests until no assignment is newer than
+   * the lookups that depend on it. Every pass follows discovery order.
+   */
+  const repeatOutdatedLookups = async (): Promise<void> => {
+    let outdated: boolean;
+    do {
+      outdated = false;
+      for (const lookup of lookups) {
+        const packageRoot = referrerPackageRoot(lookup.referrer);
+        if (packageRoot === lookup.packageRoot) continue;
+        lookup.packageRoot = packageRoot;
+        outdated = true;
+        for (const site of lookup.sites) {
+          // eslint-disable-next-line no-await-in-loop -- Keep source order.
+          await repeatLookup(lookup.referrer, site);
+        }
+      }
+    } while (outdated && findings.length === 0);
+  };
+
+  /**
+   * Files below a package's root carry its instance, whichever was found
+   * first. Assign it to the modules that no lookup attributed to a root, and
+   * compare it with any part of a package that a lookup did report.
+   */
+  const assignContainingPackages = (): void => {
+    for (const canonicalId of loadedSources.keys()) {
+      if (recorder.facts(canonicalId)?.package?.rootUrl != null) continue;
+      const rootUrl = recorder.packageRoot(canonicalId);
+      if (rootUrl == null) continue;
+      const conflict = recorder.observe(canonicalId, { package: { rootUrl } });
+      if (conflict == null) continue;
+      const origin = origins.get(canonicalId);
+      const site = originSites.get(canonicalId);
+      report(
+        contradictionDiagnostic(
+          origin?.referrer.id ?? canonicalId,
+          origin?.specifier ?? moduleStart,
+          conflict,
+        ),
+        compilerFindings.contradictoryObservation,
+        {
+          canonicalId,
+          notes:
+            origin == null
+              ? undefined
+              : importerChainNotes(origins, origin.referrer, origin.edgeKind),
+          observation: site?.observation,
+          origin,
+          ...includePropertiesWhen(() =>
+            site == null ? undefined : { request: site.traceIndex },
+          ),
+        },
+      );
+    }
   };
 
   const visit = async (
@@ -1037,6 +1300,9 @@ async function discoverModules(
     // eslint-disable-next-line no-await-in-loop -- Preserve discovery order.
     await visit(pending.site.canonicalId, pending);
   }
+  // A failed build is refused already, and its lookups may be incomplete.
+  if (findings.length === 0) await repeatOutdatedLookups();
+  assignContainingPackages();
 
   const requests: ModuleRequestRecord[] = [];
   const siteIndices = new Map<ResolvedSite, number>();

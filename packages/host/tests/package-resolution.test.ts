@@ -247,7 +247,7 @@ test("keeps exact files and synthetic module identities", async () => {
   const invalidUrl = [
     "resolution",
     "invalid-file-url",
-    "Invalid module URL.",
+    "The module source could not be read.",
   ] as const;
   const unsupported = ["file:///tree/data.json", "pkg", "#alias"];
   const failures = [
@@ -287,6 +287,26 @@ test("keeps exact files and synthetic module identities", async () => {
       classification: { category, reason },
     });
     assert.equal(result.diagnostics[0]?.message, message);
+  }
+  // A note, not the first line, says that the URL itself is the problem.
+  const inadmissible = await resolution.resolver.resolve(
+    importer,
+    specifier("./data%2fjson"),
+  );
+  assert.equal(inadmissible.diagnostics[0]?.notes?.length, 1);
+
+  // The URL loader words these failures the same way.
+  for (const id of ["not a URL", "https://a.test/m.js", "file://b.test/m.js"]) {
+    // eslint-disable-next-line no-await-in-loop -- Compare each invalid ID.
+    const [indexed, plain] = await Promise.all([
+      resolution.loader.load(id),
+      legacy.load(id),
+    ]);
+    assert.equal(plain.diagnostics.length, 1);
+    assert.equal(
+      indexed.diagnostics[0]?.message,
+      plain.diagnostics[0]?.message,
+    );
   }
 });
 

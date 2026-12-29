@@ -41,8 +41,8 @@ import type {
   SpecializationMode,
 } from "../../packages/compiler/src/index.ts";
 import {
-  createFileModuleLoader,
-  fileModuleResolver,
+  createFileModuleResolution,
+  createPackageIndex,
 } from "../../packages/host/src/index.ts";
 import { zigToolchain } from "../../packages/toolchain-zig/src/index.ts";
 import { demoSources, numericForms } from "../../tests/preview-demos-cases.ts";
@@ -659,19 +659,24 @@ export async function buildDemos(
     stagedInputs.set(original, staged);
     return staged;
   };
-  const compilerHost = defaultComponents.createNodeHost();
   const runtime = stageRuntime(join(directory, "runtime"), stage);
-  const loader = createFileModuleLoader(compilerHost, runtime.abiVersion);
   const forms: DemoForm[] = [];
   for (const source of demoSources) {
     const path = join(directory, source);
     const original = new URL(`../../examples/${source}`, import.meta.url);
     const sourceFile = stage(original, path);
+    // Each form gets its own index, because the staging directory still grows.
+    const files = createFileModuleResolution(createPackageIndex(), {
+      runtimeAbiVersion: runtime.abiVersion,
+    });
+    const entry = await files.resolveEntry(pathToFileURL(path).href);
+    assert.deepEqual(entry.diagnostics, []);
+    assert.ok(entry.canonicalId, path);
     const graph = await buildModuleGraph(
       defaultComponents.moduleFrontend,
-      loader,
-      fileModuleResolver,
-      pathToFileURL(path).href,
+      files.loader,
+      files.resolver,
+      entry.canonicalId,
     );
     assert.deepEqual(graph.diagnostics, []);
     assert.ok(graph.graph, fileURLToPath(original));

@@ -25,7 +25,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -2569,6 +2569,7 @@ test("selects the observing rejection policy for every request", async () => {
     const source = "/*---\nflags: [module]\n---*/\nexport {};\n";
     const parsed = parseTest262Case(source, "test/policy.js", revision);
     const requests: Test262ExecutionRequest[] = [];
+    await writeFile(join(directory, "policy.js"), source);
     const result = await executeTest262Case(
       source,
       parsed,
@@ -2815,6 +2816,7 @@ test("executes a module that only re-exports $262", async () => {
     const run = async (body: string): Promise<Test262Result> => {
       const source = `/*---\nflags: [module]\n---*/\n${body}`;
       const parsed = parseTest262Case(source, "test/host-export.js", revision);
+      await writeFile(join(directory, "host-export.js"), source);
       return await executeTest262Case(
         source,
         parsed,
@@ -3524,6 +3526,7 @@ test("executes module cases with explicit module intent", async () => {
         return Promise.resolve(successfulResult());
       },
     };
+    await writeFile(join(directory, "module-case.js"), source);
     const result = await executeTest262Case(
       source,
       parsed,
@@ -3583,7 +3586,10 @@ test("executes module cases with explicit module intent", async () => {
 test("records portable module runtime diagnostic locations", async () => {
   const roots = await Promise.all(
     ["first #", "second %"].map((name) =>
-      mkdtemp(join(tmpdir(), `oseo-test262-${name}-`)),
+      // A native build reports real paths, which the runner makes portable.
+      mkdtemp(join(tmpdir(), `oseo-test262-${name}-`)).then((path) =>
+        realpath(path),
+      ),
     ),
   );
   try {
@@ -3628,6 +3634,7 @@ import "./dep_FIXTURE.js";
               stderr,
               stdout: `${payload}\n`,
             };
+            await writeFile(join(root, "module-case.js"), source);
             const result = await executeTest262Case(
               source,
               parsed,
@@ -3707,6 +3714,7 @@ test("classifies a module harness rejection under its virtual id", async () => {
   try {
     const source = "/*---\nflags: [module]\n---*/\nexport {};\n";
     const parsed = parseTest262Case(source, "test/module-case.js", revision);
+    await writeFile(join(directory, "module-case.js"), source);
     const result = await executeTest262Case(
       source,
       parsed,
@@ -3742,6 +3750,7 @@ test("never matches a harness parse failure as a module negative", async () => {
       "/*---\nflags: [module]\nnegative:\n  phase: resolution\n" +
       "  type: SyntaxError\n---*/\nexport {};\n";
     const parsed = parseTest262Case(source, "test/module-case.js", revision);
+    await writeFile(join(directory, "module-case.js"), source);
     const result = await executeTest262Case(
       source,
       parsed,
@@ -3789,6 +3798,7 @@ test("classifies module negatives by owned diagnostic phase", async () => {
         `/*---\nflags: [module]\nnegative:\n  phase: ${phase}\n` +
         `  type: SyntaxError\n---*/\n${body}`;
       const parsed = parseTest262Case(source, "test/negative.js", revision);
+      await writeFile(join(directory, "negative.js"), source);
       return await executeTest262Case(
         source,
         parsed,

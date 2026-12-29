@@ -25,7 +25,7 @@ import {
   relative,
   resolve,
 } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { emitFfiAdapter } from "@oseo/backend-c";
 import {
   admitsFfiBinding,
@@ -37,7 +37,8 @@ import {
   type FfiBinding,
   type ModuleGraph,
   type ModuleLoader,
-  type ModuleResolver,
+  type ModuleRequestRecord,
+  type ModuleRootObservation,
   type ModuleSourceFrontend,
   type NativeBuildConfiguration,
   type NativeBuildInput,
@@ -48,10 +49,12 @@ import {
   type PrivateFfiAdapter,
   type RegisteredFfiModule,
   type RuntimeInput,
+  type SyntaxModuleSpecifier,
   type TargetDescription,
 } from "@oseo/compiler";
 import {
   canonicalizeFileModuleUrl,
+  fileModuleUrl,
   hashModuleSource,
   resolveFileModule,
 } from "@oseo/host";
@@ -137,7 +140,9 @@ async function rootFile(root: string, path: string): Promise<string> {
     if (!(await absent(join(dir, "package.json"))))
       throw new Error(`Nested package outside the root project: ${path}`);
   }
-  return canonicalizeFileModuleUrl(pathToFileURL(full));
+  const url = fileModuleUrl(full);
+  if (url == null) throw new Error(`No file URL names the path: ${path}`);
+  return url;
 }
 
 function sdkInput(
@@ -264,9 +269,15 @@ export class RegistrationError extends Error {
 export interface UserFfi {
   readonly root: string;
   readonly modules: ReadonlyMap<string, UserModule>;
-  readonly resolver: ModuleResolver;
-  /** The resolver's policy for the frontend, which cannot await it. */
-  readonly resolveRequest: typeof resolveFileModule;
+  /**
+   * The registered binding that a request names, if any. A binding has no
+   * file, so this compares URLs and never follows a symbolic link. The
+   * frontend cannot await a resolver, so it is synchronous.
+   */
+  bindingId(
+    importerId: string,
+    specifier: SyntaxModuleSpecifier,
+  ): string | undefined;
   readonly sites: Map<string, ReadonlyMap<string, string>>;
   readonly inputs: readonly string[];
   readonly sdk?: NativeSdk;
@@ -345,20 +356,15 @@ export async function registerUserFfi(
       throw new Error("The output would occupy a virtual FFI module.");
   }
   const modules = new Map(entries.map((m) => [m.canonicalId, m]));
-  const resolveRequest: typeof resolveFileModule = (id, specifier) => {
-    const result = resolveFileModule(id, specifier);
-    if (result.canonicalId == null) return result;
-    const canonicalId = userFileId(result.canonicalId);
-    // Only virtual bindings take their identity from the manifest.
-    return modules.has(canonicalId) ? { ...result, canonicalId } : result;
-  };
   return {
     root,
     modules,
-    resolver: {
-      resolve: async (id, specifier) => resolveRequest(id, specifier),
+    bindingId(importerId, specifier) {
+      const id = resolveFileModule(importerId, specifier).canonicalId;
+      if (id == null) return undefined;
+      const binding = userFileId(id);
+      return modules.has(binding) ? binding : undefined;
     },
-    resolveRequest,
     sites: new Map(),
     target,
     ...(sdk && { sdk }),
@@ -418,8 +424,7 @@ export function userFfiFrontend(
       if (!typeOnly.size) return result;
       const imports = module.imports.filter(({ specifier }) => {
         if (!typeOnly.has(specifier.byteRange.start)) return true;
-        const target = ffi.resolveRequest(id, specifier).canonicalId;
-        return target == null || !ffi.modules.has(target);
+        return ffi.bindingId(id, specifier) == null;
       });
       return { ...result, module: { ...module, imports } };
     },
@@ -440,10 +445,24 @@ export function userFfiLoader(
   };
 }
 
-/** Follow incoming paths through cycles and already loaded wrappers. */
+function refuse(edge: ModuleRequestRecord, message: string): never {
+  throw new RegistrationError({
+    ...edge,
+    sourceId: edge.referrer.id,
+    code: "OSEO3002",
+    message,
+  });
+}
+
+/**
+ * Follow incoming paths through cycles and already loaded wrappers. A real
+ * path does not show that a request came through a symbolic link, such as one
+ * under node_modules, so the path that selected each module is checked too.
+ */
 async function checkUserGraph(
   ffi: UserFfi,
   graph: ModuleGraph,
+  entryRoot: ModuleRootObservation | undefined,
 ): Promise<readonly UserModule[]> {
   const incoming = new Map<string, string[]>();
   const requests = graph.requests ?? [];
@@ -455,26 +474,30 @@ async function checkUserGraph(
   const reaches = new Set(ffi.modules.keys());
   for (const id of reaches)
     for (const caller of incoming.get(id) ?? []) reaches.add(caller);
-  for (const edge of requests) {
-    if (!reaches.has(edge.targetId)) continue;
-    const sourceId = edge.referrer.id;
-    const refuse = (message: string) => {
-      throw new RegistrationError({
-        ...edge,
-        sourceId,
-        code: "OSEO3002",
-        message,
-      });
-    };
-    if (edge.edgeKind === "discovery")
-      refuse("Dynamic paths to FFI bindings are closed.");
+  const isRootModule = async (id: string): Promise<boolean> => {
     try {
-      const path = relative(ffi.root, fileURLToPath(sourceId));
-      // eslint-disable-next-line no-await-in-loop -- Diagnose the first edge.
-      if ((await rootFile(ffi.root, path)) !== userFileId(sourceId))
-        refuse("Expected a canonical root module.");
+      const path = relative(ffi.root, fileURLToPath(id));
+      return (await rootFile(ffi.root, path)) === userFileId(id);
     } catch {
-      refuse("Only root project modules can reach an FFI binding.");
+      return false;
+    }
+  };
+  const rootOnly = "Only root project modules can reach an FFI binding.";
+  const reaching = requests.filter((edge) => reaches.has(edge.targetId));
+  for (const edge of reaching) {
+    if (edge.edgeKind === "discovery")
+      refuse(edge, "Dynamic paths to FFI bindings are closed.");
+    // eslint-disable-next-line no-await-in-loop -- Diagnose the first edge.
+    if (!(await isRootModule(edge.referrer.id))) refuse(edge, rootOnly);
+  }
+  // The modules are all in the root. Check how each one was reached.
+  const entryUrl = entryRoot?.observation?.selectedUrl;
+  for (const edge of reaching) {
+    const urls = [edge.observation?.selectedUrl];
+    if (edge.referrer.id === graph.entryId) urls.unshift(entryUrl);
+    for (const url of urls) {
+      // eslint-disable-next-line no-await-in-loop -- Diagnose the first edge.
+      if (url != null && !(await isRootModule(url))) refuse(edge, rootOnly);
     }
   }
   for (const node of graph.modules) {
@@ -528,8 +551,9 @@ export async function userBuild(
   ffi: UserFfi,
   graph: ModuleGraph,
   runtime: RuntimeInput,
+  entryRoot?: ModuleRootObservation,
 ): Promise<UserBuild> {
-  const units = await checkUserGraph(ffi, graph);
+  const units = await checkUserGraph(ffi, graph, entryRoot);
   const archived = units.filter((m) => m.library == null);
   if (!archived.length || !ffi.sdk) return { units, runtime };
   const registered = { ...runtime, providerSdk: ffi.sdk };

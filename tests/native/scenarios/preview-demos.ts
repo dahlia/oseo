@@ -20,7 +20,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { cBackend } from "../../../packages/backend-c/src/index.ts";
 import { defaultComponents } from "../../../packages/cli/src/index.ts";
@@ -35,13 +35,10 @@ import type {
   SpecializationMode,
 } from "../../../packages/compiler/src/index.ts";
 import {
-  createFileModuleLoader,
-  fileModuleResolver,
-} from "../../../packages/host/src/index.ts";
-import {
   type RuntimeObservationCounters,
   withNativeFixture,
 } from "../../../packages/testkit/src/index.ts";
+import { openEntryFile } from "../../entry-module-files.ts";
 import { runNativeCli } from "../../native-cli.ts";
 import { nativeToolchain } from "../../native-toolchain.ts";
 import {
@@ -99,14 +96,15 @@ async function observeNumericForm(
   specialization: SpecializationMode,
 ): Promise<RuntimeObservationCounters> {
   const path = examplePath(source);
+  const { entryId, loader, resolver } = await openEntryFile(
+    path,
+    defaultComponents.runtime.getRuntimeInput().abiVersion,
+  );
   const graph = await buildModuleGraph(
     defaultComponents.moduleFrontend,
-    createFileModuleLoader(
-      host,
-      defaultComponents.runtime.getRuntimeInput().abiVersion,
-    ),
-    fileModuleResolver,
-    pathToFileURL(path).href,
+    loader,
+    resolver,
+    entryId,
   );
   assert.deepEqual(graph.diagnostics, []);
   assert.ok(graph.graph);
