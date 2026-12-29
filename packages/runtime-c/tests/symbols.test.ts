@@ -96,6 +96,9 @@ const privateLeaseHeader = assets.find(
 const privateBigIntHeader = assets.find(
   (asset) => asset.name === "runtime_private_bigint.h",
 );
+const privateRecordHeader = assets.find(
+  (asset) => asset.name === "runtime_private_record.h",
+);
 const privateTableHeader = assets.find(
   (asset) => asset.name === "runtime_private_table.h",
 );
@@ -169,6 +172,8 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_ffi_handle.c"],
       ["header", "runtime_private_bigint.h"],
       ["source", "runtime_ffi_hook.c"],
+      ["header", "runtime_private_record.h"],
+      ["source", "runtime_ffi_record.c"],
     ],
   );
 });
@@ -180,6 +185,7 @@ test("keeps the internal header out of the generated-code boundary", () => {
     "oseo_runtime.h",
     "runtime_private_string.h",
     "runtime_private_lease.h",
+    "runtime_private_record.h",
   ]);
   assert.ok(privateStringHeader);
   assert.deepEqual(quotedIncludes(privateStringHeader.source), [
@@ -195,6 +201,10 @@ test("keeps the internal header out of the generated-code boundary", () => {
   ]);
   assert.ok(privateBigIntHeader);
   assert.deepEqual(quotedIncludes(privateBigIntHeader.source), [
+    "oseo_runtime.h",
+  ]);
+  assert.ok(privateRecordHeader);
+  assert.deepEqual(quotedIncludes(privateRecordHeader.source), [
     "oseo_runtime.h",
   ]);
   for (const source of sources) {
@@ -239,6 +249,7 @@ test("defines each declared runtime symbol exactly once", () => {
   assert.ok(privateLeaseHeader);
   assert.ok(privateTableHeader && unicodeViewsHeader);
   assert.ok(privateBigIntHeader);
+  assert.ok(privateRecordHeader);
   const privateDeclarations = [
     ...parseFunctions(privateStringHeader.source),
     ...parseFunctions(privateRealmHeader.source),
@@ -246,6 +257,7 @@ test("defines each declared runtime symbol exactly once", () => {
     ...parseFunctions(privateTableHeader.source),
     ...parseFunctions(unicodeViewsHeader.source),
     ...parseFunctions(privateBigIntHeader.source),
+    ...parseFunctions(privateRecordHeader.source),
   ];
   assert.deepEqual(
     privateDeclarations.map((entry) => entry.name),
@@ -284,6 +296,14 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_bigint_is_negative",
       "oseo_private_bigint_publish",
       "oseo_private_bigint_release",
+      "oseo_private_record_adopt",
+      "oseo_private_record_length",
+      "oseo_private_record_key",
+      "oseo_private_record_value",
+      "oseo_private_record_has_callable",
+      "oseo_private_record_call",
+      "oseo_private_record_answer",
+      "oseo_private_record_release",
     ],
   );
   const definitionCounts = new Map<string, number>();

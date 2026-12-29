@@ -42,6 +42,10 @@ boundary changes.
  -  The fixed C template in *packages/backend-c/src/ffi/hook.ts* emits the
     reverse adapter of a registered native site. Its runtime source,
     *packages/runtime-c/native/runtime\_ffi\_hook.c*, carries the MIT notice.
+ -  The fixed C templates in *packages/backend-c/src/ffi/record.ts* emit the
+    layouts of value records and an entry's opener over them. The runtime
+    sources *runtime\_ffi\_record.c* and *runtime\_private\_record.h* under
+    *packages/runtime-c/native/* carry the MIT notice.
 
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in

@@ -18,6 +18,7 @@
 
 import {
   emitFfiHooks,
+  emitFfiRecords,
   emitFfiTables,
   type FfiHookedEntry,
 } from "@oseo/backend-c";
@@ -48,6 +49,7 @@ const emitters = {
   // The native header supplies all declarations. Require the per-entry grant.
   "bigint-limb": { module: "oseo:private/bigint", emit: () => "" },
   hook: { emit: (grants, _assets, entry) => emitFfiHooks(grants, entry) },
+  record: { module: "oseo:private/record", emit: emitFfiRecords },
 } satisfies Partial<Record<FfiCapability["kind"], FfiCapabilityEmitter>>;
 
 /** Emit declarations private to one generated entry's translation unit. */

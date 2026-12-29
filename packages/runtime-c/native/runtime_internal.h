@@ -125,6 +125,54 @@ OseoValue oseo_internal_ffi_lease_lend(
 void oseo_internal_ffi_lease_reclaim(
     OseoPrivateLease *, OseoLeaseAccess, size_t length);
 
+/* F5-08: rooted value records. A native site lends declared values to the
+ * entry that its hook calls:
+ *
+ *     OSEO_FFI_RECORD(fields);
+ *     OseoPrivateRecord record = {0};
+ *     if (!oseo_internal_ffi_record_lend(context, &record,
+ *             &oseo_ffi_record_fields, values, count, answer, &token,
+ *             &result)) return result;
+ *     result = oseo_ffi_site_name(context, &token, 1u, NULL);
+ *     oseo_internal_ffi_record_reclaim(&record);
+ *
+ * Push no root frame between the first call and the hook, and lend one
+ * record to each hook call. A record that lends fewer slots than its layout
+ * declares has only those. Root a managed result after the hook returns.
+ */
+#include "runtime_private_record.h"
+
+typedef struct OseoPrivateRecord OseoPrivateRecord;
+
+/* Receives the entry's value for one key slot while the call is running.
+ * The value is rooted by the entry and the slots by the record. A throw
+ * reaches the entry unchanged. */
+typedef OseoResult (*OseoRecordAnswer)(
+    OseoContext *, const OseoPrivateRecord *, size_t index, OseoValue value);
+
+struct OseoPrivateRecord {
+    OseoContext *owner;
+    /* The record of the call that this one reentered from. */
+    OseoPrivateRecord *outer;
+    const OseoRecordLayout *layout;
+    /* `count` declared slots, then the token and the realm. */
+    OseoRootFrame frame;
+    size_t count;
+    OseoRecordAnswer answer;
+    OseoPrivateRecordView *view;
+    /* An entry opens a record once, even after its view is released. */
+    bool adopted;
+};
+
+/* False leaves the outcome in the last argument and lends nothing. */
+bool oseo_internal_ffi_record_lend(
+    OseoContext *, OseoPrivateRecord *, const OseoRecordLayout *,
+    const OseoValue *values, size_t count, OseoRecordAnswer,
+    OseoValue *token, OseoHookResult *refused);
+OseoValue oseo_internal_ffi_record_slot(
+    const OseoPrivateRecord *, size_t index);
+void oseo_internal_ffi_record_reclaim(OseoPrivateRecord *);
+
 #include <stdatomic.h>
 #include <string.h>
 

@@ -119,6 +119,12 @@ The private runtime units own these parts:
     *packages/backend-c/src/ffi/hook.ts* emits one adapter and one named
     site constant for each registered contract. *runtime\_ffi\_lease.c*
     keeps the lender's half of an adopted lease.
+ -  *runtime\_ffi\_record.c* owns rooted value records: the root frame that
+    holds the slots, the scope token, and the typed reads. A record uses no
+    heap kind, code ID, or intrinsic slot.
+    *packages/backend-c/src/ffi/record.ts* emits the layout that binds a record
+    to its one trusted entry, and *runtime\_private\_record.h* declares the
+    view that the entry releases on exit.
 
 
 Component ownership after extraction

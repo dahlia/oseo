@@ -1,0 +1,5 @@
+import { openRecord, recordValue } from "oseo:private/record";
+
+export function wide(token, index) {
+  return recordValue(openRecord(token), index);
+}
