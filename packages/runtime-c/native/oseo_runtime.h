@@ -649,6 +649,10 @@ typedef struct {
 struct OseoContext {
     /* F5-01: at most one live scratch lease across all agent realms. */
     struct OseoPrivateLease *ffi_lease;
+    /* F5-07: the thread that initialized the context, which never changes,
+     * and whether this context's collector is running. */
+    uint64_t ffi_thread;
+    bool ffi_collecting;
     const OseoHostScript *host_scripts;
     size_t host_script_count;
     OseoRootFrame *roots;

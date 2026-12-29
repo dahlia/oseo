@@ -155,6 +155,7 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_agent.c"],
       ["source", "runtime_realm.c"],
       ["source", "runtime_ffi_lease.c"],
+      ["source", "runtime_ffi_hook.c"],
     ],
   );
 });
@@ -240,6 +241,7 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_lease_u16",
       "oseo_private_lease_u32",
       "oseo_private_lease_u64",
+      "oseo_private_lease_open",
       "oseo_private_lease_read",
       "oseo_private_lease_write",
       "oseo_private_lease_close",

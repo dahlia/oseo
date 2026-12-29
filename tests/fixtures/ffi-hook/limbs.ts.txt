@@ -1,0 +1,9 @@
+import { openLease, readLease, writeLease } from "oseo:private/lease";
+import { fill } from "./lease.ffi.js";
+
+export function limbs(index, token) {
+  const source = openLease(token);
+  if (index === -1) return writeLease(source, 0, 1);
+  if (index === -2) return fill(source, 1);
+  return [readLease(source, index)];
+}

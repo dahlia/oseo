@@ -516,6 +516,7 @@ async function generatePrivateModule(
   privateIntrinsicModule: PrivateIntrinsicRegistration | undefined,
   grants: readonly RegisteredFfiCapability[],
   assets: RuntimeInput["assets"],
+  abiVersion: string,
 ): Promise<string> {
   const sourceId = entry.url.href;
   const admission = inspectPrivateFfiEntry(
@@ -569,7 +570,12 @@ async function generatePrivateModule(
   );
   let declarations: string;
   try {
-    declarations = emitFfiCapabilityDeclarations(compiled.mir, grants, assets);
+    declarations = emitFfiCapabilityDeclarations(compiled.mir, grants, assets, {
+      symbol: entry.symbol,
+      parameterCount: compiled.mir.functions[0]?.parameterCount ?? 0,
+      abiVersion,
+      leaseWidths,
+    });
   } catch (error) {
     throw new GeneratedRuntimeInputError(
       sourceId,
@@ -825,6 +831,7 @@ export async function generateRuntimeAssets(
           privateIntrinsicModule,
           ffiCapabilitiesFor(capabilities, input.url.href),
           runtime.assets,
+          runtime.abiVersion,
         );
         contents =
           `/* ${generator}${intrinsicProvenance}` +

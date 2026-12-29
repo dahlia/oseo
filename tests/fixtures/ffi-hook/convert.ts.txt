@@ -1,0 +1,5 @@
+export function convert(value) {
+  const number = +value;
+  if (number !== number) return value;
+  return number * 2 + 1;
+}

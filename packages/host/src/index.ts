@@ -959,7 +959,7 @@ export function hashModuleSource(source: string): string {
 /** Load canonical file URLs through one explicit compiler host. */
 export function createFileModuleLoader(
   host: CompilerHost,
-  runtimeAbiVersion = "m5-164",
+  runtimeAbiVersion = "m5-165",
 ): ModuleLoader {
   return {
     async load(canonicalId, referrer) {

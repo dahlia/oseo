@@ -70,6 +70,32 @@ export interface FfiHookSite {
   readonly name: string;
 }
 
+/** A scratch lease that a hook site lends to the entry it calls. */
+export interface FfiHookLease {
+  readonly access: "in" | "out" | "inout";
+  readonly width: FfiScalarBits;
+}
+
+/**
+ * What the entry returns. A `status` is a count of elements in the writable
+ * lease, or zero without one, or `-n` for the declared failure `n`.
+ */
+export type FfiHookResult =
+  | { readonly kind: "value" }
+  | { readonly kind: "number" }
+  | { readonly kind: "status"; readonly failures: number };
+
+/**
+ * The call a hook site makes. The entry takes the managed values in order,
+ * then the token of the lease if there is one.
+ */
+export interface FfiHookContract {
+  /** Number of managed values, each rooted by the adapter. */
+  readonly values: number;
+  readonly lease?: FfiHookLease;
+  readonly result: FfiHookResult;
+}
+
 /** Declared use of one slot in a rooted value record. */
 export type FfiValueSlot = "key" | "value" | "callable";
 
@@ -78,7 +104,12 @@ export type FfiCapability =
   | { readonly kind: "lease"; readonly width: FfiScalarBits }
   | { readonly kind: "arena"; readonly records: readonly FfiRecordLayout[] }
   | { readonly kind: "table"; readonly table: FfiTableLayout }
-  | { readonly kind: "hook"; readonly site: FfiHookSite }
+  | {
+      readonly kind: "hook";
+      readonly site: FfiHookSite;
+      /** A site without a contract is recorded and gets no adapter. */
+      readonly contract?: FfiHookContract;
+    }
   | { readonly kind: "record"; readonly slots: readonly FfiValueSlot[] };
 
 /**
@@ -126,11 +157,14 @@ export const ffiCapabilityLimits = {
   recordFields: 64,
   recordBytes: 4096,
   valueSlots: 64,
+  hookValues: 8,
+  hookFailures: 255,
 } as const;
 
 const scalarBits = new Set<number>([8, 16, 32, 64]);
 const alignments = new Set<number>([1, 2, 4, 8]);
 const valueSlots = new Set<string>(["key", "value", "callable"]);
+const leaseAccesses = new Set<string>(["in", "out", "inout"]);
 const capabilityIdentity = /^[a-z][a-z0-9_]{0,62}$/u;
 const cIdentifier = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/u;
 
@@ -203,6 +237,21 @@ function copyElement(element: FfiTableElement): FfiTableElement {
   }
 }
 
+function copyContract(contract: FfiHookContract): FfiHookContract {
+  const { values, lease, result } = contract;
+  const copy = {
+    values,
+    result: Object.freeze(
+      result.kind === "status"
+        ? { kind: result.kind, failures: result.failures }
+        : { kind: result.kind },
+    ),
+  };
+  if (lease == null) return Object.freeze(copy);
+  const { access, width } = lease;
+  return Object.freeze({ ...copy, lease: Object.freeze({ access, width }) });
+}
+
 function copyCapability(capability: FfiCapability): FfiCapability {
   switch (capability.kind) {
     case "lease":
@@ -227,6 +276,9 @@ function copyCapability(capability: FfiCapability): FfiCapability {
           source: capability.site.source,
           name: capability.site.name,
         }),
+        ...(capability.contract == null
+          ? undefined
+          : { contract: copyContract(capability.contract) }),
       });
     case "record":
       return Object.freeze({
@@ -318,6 +370,32 @@ function isTableElement(element: FfiTableElement): boolean {
   }
 }
 
+/** Whether a value is an integer from zero to a limit. */
+function isCount(value: number, limit: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0 && value <= limit;
+}
+
+function isHookContract(contract: FfiHookContract): boolean {
+  const { values, lease, result } = contract;
+  if (!isCount(values, ffiCapabilityLimits.hookValues)) return false;
+  if (
+    lease != null &&
+    (!leaseAccesses.has(lease.access) || !scalarBits.has(lease.width))
+  ) {
+    return false;
+  }
+  switch (result.kind) {
+    case "value":
+    case "number":
+      // Only a status says how much of a writable lease was filled.
+      return lease == null || lease.access === "in";
+    case "status":
+      return isCount(result.failures, ffiCapabilityLimits.hookFailures);
+    default:
+      return false;
+  }
+}
+
 /** Judge one capability and return the fault, if it has one. */
 function capabilityFault(
   capability: FfiCapability,
@@ -342,9 +420,11 @@ function capabilityFault(
         ? undefined
         : "has an invalid table layout";
     case "hook": {
-      const { site } = capability;
+      const { site, contract } = capability;
       if (!isNamed(capabilityIdentity, site.name))
         return "has an invalid hook site";
+      if (contract != null && !isHookContract(contract))
+        return "has an invalid hook contract";
       return context.assets.some(
         (asset) => asset.kind === "source" && asset.name === site.source,
       )
@@ -381,6 +461,7 @@ export function checkFfiCapabilities(
   const identities = new Set<string>();
   const tables = new Set<string>();
   const sites = new Set<string>();
+  const adapters = new Set<string>();
   for (const registration of registrations) {
     if (registration == null) {
       return { reason: "An FFI capability registration is missing." };
@@ -431,6 +512,15 @@ export function checkFfiCapabilities(
       ]);
       if (sites.has(site)) return refuse("registers a hook site twice");
       sites.add(site);
+      if (capability.contract != null) {
+        // The site's name is a C symbol, and one adapter defines it.
+        if (trustedEntries.length !== 1) {
+          return refuse("needs exactly one entry for its hook");
+        }
+        const { name } = capability.site;
+        if (adapters.has(name)) return refuse("defines a hook site twice");
+        adapters.add(name);
+      }
     }
   }
   return undefined;
@@ -484,6 +574,20 @@ function elementRecord(element: FfiTableElement): FfiCapabilityRecord {
   }
 }
 
+/** Empty without a contract, so that a bare site keeps its own record. */
+function contractRecord(
+  contract: FfiHookContract | undefined,
+): FfiCapabilityRecord {
+  if (contract == null) return [];
+  const { values, lease, result } = contract;
+  return [
+    values,
+    lease == null ? [] : [lease.access, lease.width],
+    result.kind,
+    ...(result.kind === "status" ? [result.failures] : []),
+  ];
+}
+
 function capabilityRecord(capability: FfiCapability): FfiCapabilityRecord {
   switch (capability.kind) {
     case "lease":
@@ -497,7 +601,12 @@ function capabilityRecord(capability: FfiCapability): FfiCapabilityRecord {
         elementRecord(capability.table.element),
       ];
     case "hook":
-      return [capability.kind, capability.site.source, capability.site.name];
+      return [
+        capability.kind,
+        capability.site.source,
+        capability.site.name,
+        ...contractRecord(capability.contract),
+      ];
     case "record":
       return [capability.kind, capability.slots];
     default:

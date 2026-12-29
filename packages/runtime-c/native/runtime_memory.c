@@ -731,7 +731,7 @@ void oseo_internal_clear_heap_marks(OseoContext *context) {
     }
 }
 
-void oseo_collect(OseoContext *context) {
+static void collect(OseoContext *context) {
     if (context->observe_specialization) context->collections += 1u;
     OseoHeapObject *worklist = NULL;
     for (OseoRootFrame *frame = context->roots;
@@ -837,6 +837,13 @@ void oseo_collect(OseoContext *context) {
             destroy_heap_object(object);
         }
     }
+}
+
+/* The only caller, so that every way out of a collection clears the flag. */
+void oseo_collect(OseoContext *context) {
+    context->ffi_collecting = true;
+    collect(context);
+    context->ffi_collecting = false;
 }
 
 void *oseo_internal_allocate_heap_bytes(OseoContext *context, size_t size) {
