@@ -42,10 +42,25 @@ import {
   renameClaimedCacheLockDirectory,
 } from "./cache-files.ts";
 
+import type { PackageIndex } from "./package-index.ts";
+import {
+  createIndexedFileModuleResolution,
+  type FileModuleResolution,
+  type FileModuleResolutionOptions,
+} from "./package-resolution.ts";
+
 import {
   isClosedInputError,
   validateProcessStreams,
 } from "./spawn-protocol.ts";
+
+export { createPackageIndex } from "./package-index.ts";
+export type { PackageIndex, PackageIndexFailure } from "./package-index.ts";
+export { fileModuleResolutionFindings } from "./package-resolution.ts";
+export type {
+  FileModuleResolution,
+  FileModuleResolutionOptions,
+} from "./package-resolution.ts";
 
 function includePropertiesWhen<const Properties extends object>(
   properties: () => Properties | undefined,
@@ -954,6 +969,14 @@ export function hashModuleSource(source: string): string {
     hash = BigInt.asUintN(64, hash * 0x0000_0100_0000_01b3n);
   }
   return `fnv1a64:${hash.toString(16).padStart(16, "0")}`;
+}
+
+/** Pair exact file resolution and loading over one build's package index. */
+export function createFileModuleResolution(
+  index: PackageIndex,
+  options?: FileModuleResolutionOptions,
+): FileModuleResolution {
+  return createIndexedFileModuleResolution(index, hashModuleSource, options);
 }
 
 /** Load canonical file URLs through one explicit compiler host. */

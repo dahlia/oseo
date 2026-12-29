@@ -1,0 +1,180 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import assert from "node:assert/strict";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+import {
+  createFileModuleResolution,
+  createPackageIndex,
+} from "../src/index.ts";
+
+async function temporaryTree(
+  run: (file: (name: string) => URL) => Promise<void>,
+): Promise<void> {
+  const directory = await mkdtemp(join(tmpdir(), "oseo-package-index-"));
+  try {
+    const root = await realpath(directory);
+    await run((name) => pathToFileURL(join(root, name)));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+test("pins file bytes, manifest bytes and symlink targets for one build", () =>
+  temporaryTree(async (file) => {
+    const target = file("actual/module.ts");
+    const other = file("actual/other.ts");
+    const alias = file("entry.ts");
+    const manifest = file("actual/package.json");
+    await mkdir(file("actual"));
+    await writeFile(file("package.json"), '{"name":"alias-directory"}');
+    await writeFile(target, "export const value = 1;");
+    await writeFile(other, "export const value = 2;");
+    await writeFile(manifest, '{"name":"one","version":"1"}');
+    await symlink("actual/module.ts", alias, "file");
+
+    const index = createPackageIndex();
+    const resolution = createFileModuleResolution(index);
+    const selected = await resolution.resolveEntry(alias.href);
+    assert.equal(selected.canonicalId, target.href);
+    assert.equal(selected.observation?.selectedUrl, alias.href);
+    assert.equal(selected.observation?.scopeManifestUrl, manifest.href);
+    const first = await resolution.loader.load(target.href);
+
+    await writeFile(target, "export const value = 3;");
+    await writeFile(manifest, '{"name":"two","version":"2"}');
+    await rm(alias);
+    await symlink("actual/other.ts", alias, "file");
+    assert.deepEqual(await resolution.resolveEntry(alias.href), selected);
+    assert.deepEqual(await resolution.loader.load(target.href), first);
+
+    const fresh = createFileModuleResolution(createPackageIndex());
+    const next = await fresh.resolveEntry(alias.href);
+    assert.equal(next.canonicalId, other.href);
+    assert.equal(next.observation?.manifests?.[0]?.name, "two");
+    assert.notEqual(
+      next.observation?.manifests?.[0]?.digest,
+      selected.observation?.manifests?.[0]?.digest,
+    );
+    const changed = await fresh.loader.load(target.href);
+    assert.equal(changed.source?.source, "export const value = 3;");
+    assert.notEqual(
+      changed.observation?.sourceDigest,
+      first.observation?.sourceDigest,
+    );
+  }));
+
+test("distinguishes misses, directories, symlink loops and hard links", () =>
+  temporaryTree(async (file) => {
+    const index = createPackageIndex();
+    const absent = file("absent.js");
+    const target = file("space #%.js");
+    const hardLink = file("hard-link.js");
+    const alias = file("alias.js");
+    const loop = file("loop.js");
+    const directory = file("directory");
+    await writeFile(target, "original");
+    await link(target, hardLink);
+    await symlink("space #%.js", alias, "file");
+    await symlink("loop.js", loop, "file");
+    await mkdir(directory);
+
+    assert.deepEqual(await index.probe(absent.href), { kind: "missing" });
+    await writeFile(absent, "");
+    assert.deepEqual(await index.read(absent.href), { kind: "missing" });
+    assert.equal((await createPackageIndex().probe(absent.href)).kind, "file");
+    assert.equal((await index.probe(loop.href)).kind, "io-error");
+    assert.deepEqual(await index.probe(directory.href), {
+      kind: "directory",
+      canonicalUrl: directory.href,
+    });
+    assert.equal((await index.read(directory.href)).kind, "io-error");
+
+    const resolution = createFileModuleResolution(index);
+    const results = await Promise.all([
+      resolution.resolveEntry(alias.href + "?alias#first"),
+      resolution.resolveEntry(target.href + "#second"),
+      resolution.resolveEntry(hardLink.href),
+    ]);
+    assert.deepEqual(
+      results.map((result) => result.canonicalId),
+      [target.href, target.href, hardLink.href],
+    );
+    const dependency = await resolution.resolver.resolve(
+      file("entry.js").href,
+      {
+        value: "./alias.js",
+        byteRange: { start: 0, end: 10 },
+        range: {
+          start: { line: 1, column: 1 },
+          end: { line: 1, column: 11 },
+        },
+      },
+    );
+    assert.equal(dependency.canonicalId, target.href);
+    assert.equal(dependency.observation?.selectedUrl, alias.href);
+    const [a, b] = await Promise.all([
+      index.read(alias.href),
+      index.read(target.href),
+    ]);
+    assert.equal(a.kind, "file");
+    assert.equal(b.kind, "file");
+    assert.equal(a.bytes, b.bytes);
+    assert.equal(new TextDecoder().decode(a.bytes), "original");
+  }));
+
+test("refuses a replacement between the path probe and the byte read", () =>
+  temporaryTree(async (file) => {
+    const entry = file("entry.js");
+    const replacement = file("replacement.js");
+    await writeFile(entry, "first");
+    await writeFile(replacement, "second");
+    const index = createPackageIndex();
+    const resolution = createFileModuleResolution(index);
+    assert.equal(
+      (await resolution.resolveEntry(entry.href)).canonicalId,
+      entry.href,
+    );
+    await rename(replacement, entry);
+
+    const failed = await resolution.loader.load(entry.href);
+    assert.equal(failed.source, undefined);
+    assert.equal(failed.diagnostics[0]?.sourceId, entry.href);
+    assert.equal(failed.diagnostics[0]?.code, "OSEO3001");
+    assert.equal(failed.observation?.sourceDigest, undefined);
+
+    const fresh = createFileModuleResolution(createPackageIndex());
+    assert.equal(
+      (await fresh.loader.load(entry.href)).source?.source,
+      "second",
+    );
+  }));
