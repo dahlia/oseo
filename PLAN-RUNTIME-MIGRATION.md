@@ -20,8 +20,8 @@ It adopted nothing. Nineteen units are deferred, two moved to Type 3, and
 every C implementation in its scope stays. The
 [FFI stage](#complete-the-expanded-ffi-plan) is in progress. Its
 [status record](./docs/evidence/ffi-rollout/STATUS.md) lists the finished
-units and the maintainer decisions that the rest wait for. Both FFI previews
-remain pending, because no built-in has qualified through a generated
+units and the maintainer decisions that opened the remaining ones. Both FFI
+previews remain pending, because no built-in has qualified through a generated
 adapter.
 
 The private build path from the original pilot is available. A runtime provider
@@ -238,22 +238,22 @@ attempt needs an entry lowering that the first stage's boundary excluded.
 That makes the attempt a Type 3 migration, which waits for this stage to
 close.
 
-The working interpretation, pending the maintainer's confirmation, breaks
-that cycle and leaves the gate as written. Build a frame-preserving scalar
-entry lowering during this stage: one that calls a scalar body without a
+The following interpretation, which the maintainer confirmed on 2026-12-29,
+breaks that cycle and leaves the gate as written. Build a frame-preserving
+scalar entry lowering during this stage: one that calls a scalar body without a
 frame charge that the C path does not make. Exercise it only in private
-fixtures, as this stage already allows for a Type 3 prerequisite. Then make
-a new qualification attempt for a built-in that calls a version 1 binding
-through its generated adapter. Apply
+fixtures, as this stage already allows for a Type 3 prerequisite. Then make a
+new qualification attempt for a built-in that calls a version 1 binding through
+its generated adapter. Apply
 [the qualification rules](#qualify-and-land-each-unit) and the unit's frozen
-protocol unchanged, starting with the resource criteria that the first
-stage's candidates failed.
+protocol unchanged, starting with the resource criteria that the first stage's
+candidates failed.
 
-The interpretation rests on two readings that the plans do not state. The
-gate's built-in may enter through the new lowering as long as its binding and
-adapter are version 1. That one attempt may also run before this stage
-closes. If the maintainer rejects either reading, or the attempt fails, both
-previews stay pending and this stage stays open.
+The confirmation covers two readings that the plans did not state. The
+gate's built-in may enter through the new lowering, and that attempt may run
+before this stage closes. The maintainer also accepts a built-in whose
+binding uses a step 4 descriptor. If no attempt qualifies, both previews stay
+pending and this stage stays open.
 
 ### Migrate Type 3 in dependency order
 

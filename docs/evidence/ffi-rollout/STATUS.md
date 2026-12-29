@@ -2,7 +2,7 @@ FFI rollout status
 ==================
 
 As of 2026-12-29, 27 of the 38 units in the [work graph](./WORK-GRAPH.md)
-have landed on the integration branch. The other 11 wait for the
+have landed on the integration branch. The other 11 waited for the
 maintainer's decisions below, either directly or through a unit they depend
 on. No unit has run on `macos-aarch64`, so every unit's `exec-macos` lane is
 open, and no timing in these records comes from an exclusive host.
@@ -14,8 +14,9 @@ Finished units
 Step 4 has its synchronous contracts, F4-00 through
 [F4-08](./F4-08.md). The completion contract of [F4-09](./F4-09.md) exists
 only as a candidate that test fixtures compose. The default runtime does not
-contain it, and [ADR 0039](../../adr/0039-native-operation-completion.md)
-is still proposed.
+contain it yet. The maintainer has accepted
+[ADR 0039](../../adr/0039-native-operation-completion.md), so it can now land
+there.
 
 Step 5 has all eight trusted extensions and their five probes on
 `linux-x86_64-gnu`, recorded in [F5-00](./F5-00.md) through
@@ -40,26 +41,32 @@ body behind such an entry will meet the same limits, so the entry lowering
 has to change first.
 
 
-Decisions the maintainer has to make
-------------------------------------
+Maintainer decisions of 2026-12-29
+----------------------------------
 
-The work graph describes each gate under
-[blocked steps](./WORK-GRAPH.md#blocked-steps).
+The maintainer settled the gates that the work graph lists under
+[blocked steps](./WORK-GRAPH.md#blocked-steps) as follows.
 
-| Gate             | Question                                                                                       | Blocks               |
-| ---------------- | ---------------------------------------------------------------------------------------------- | -------------------- |
-| `G-STAGE1`       | May a built-in that uses a step 4 descriptor or a new entry lowering satisfy the preview gate? | F6-05, F7-04, F8     |
-| `G-CRYPTO`       | Which SHA-256 provider may the probe use on each execution target?                             | F4-10                |
-| `G-M6-ERROR`     | May the digest probe use a stand-in for `OperationError` until M6 supplies `DOMException`?     | F4-10                |
-| `G-NIO`          | Is ADR 0039 accepted, and is the positioned read its first consumer?                           | F4-09 landing, F4-11 |
-| `G-M6-ABORT`     | May the cancellation tests use a private signal until M6 supplies `AbortSignal`?               | Part of F4-11        |
-| `G-USER-ADAPTER` | Is a user binding's adapter a second generated unit, or does it use a public accessor ABI?     | F6-03                |
-| `G-PKG`          | What identity does an approval bind to, and how does a package name its declaration files?     | F7                   |
+ -  `G-STAGE1`: the gate accepts a built-in that enters through a scalar entry
+    lowering with no frame charge, and one that uses a step 4 descriptor. The
+    qualification attempt may run while this stage is open. The frozen limits
+    stay as they are.
+ -  `G-NIO`: ADR 0039 is accepted. The positioned file read is its first
+    consumer.
+ -  `G-M6-ABORT`: until M6 supplies `AbortSignal`, the cancellation tests use
+    a private signal. The two tests of the `abort` event stay open.
+ -  `G-CRYPTO`: the digest probe uses OpenSSL's libcrypto on Linux and
+    CommonCrypto on macOS. This admits a provider for the probe only and does
+    not decide the M6 provider.
+ -  `G-M6-ERROR`: the probe reports failures with a realm `Error` whose
+    `name` is `OperationError` until M6 supplies `DOMException`.
+ -  `G-USER-ADAPTER`: a user binding's adapter is a second generated unit,
+    compiled against the staged runtime headers. No public accessor ABI is
+    introduced.
+ -  `G-PKG`: delivery steps 1 to 3 of [*PLAN-PKG.md*](../../../PLAN-PKG.md)
+    proceed as part of this stage. The identity that an approval binds to and
+    the way a package names its declaration files are still to be drafted
+    and confirmed by the maintainer.
 
-`G-PKG` also needs delivery steps 1 to 3 of
-[*PLAN-PKG.md*](../../../PLAN-PKG.md), which have not started, and
-[ADR 0033](../../adr/0033-installed-package-resolution.md) is proposed, not
-accepted.
-
-Until these are settled, step 8 cannot run, the FFI stage stays open, and
-production Type 3 migrations do not start.
+The FFI stage stays open until both previews and step 8 have evidence, and
+production Type 3 migrations start after that.

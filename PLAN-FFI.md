@@ -739,7 +739,7 @@ both previews have evidence. Record that result in the
 [runtime migration work plan][migration-work-plan] before starting Type 3
 migrations. With no qualifying built-in, that condition cannot yet be met.
 The [FFI stage][ffi-stage] of the work plan records the ordering problem and
-a working interpretation that awaits the maintainer's confirmation.
+the interpretation that the maintainer confirmed.
 
 Record compile and link evidence separately from native execution.
 The pilot requires native execution on `linux-x86_64-gnu` and
