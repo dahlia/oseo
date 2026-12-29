@@ -58,6 +58,7 @@ import {
 export function build(mode, n, value) {
   if (mode === -1) return 0;
   defineArray(0, n, 2);
+  if (mode === 13) return defineArray(1, value, 1);
   defineArray(1, 8, 1);
   if (mode === 1) return readField(0, 0, 0);
   if (mode === 2) return writeField(0, 1, 0, 1);
@@ -67,11 +68,15 @@ export function build(mode, n, value) {
   if (mode === 5) return readField(0, 0, 0);
   writeField(0, 0, 1, -32768);
   writeField(0, 0, 2, 255);
+  writeField(0, 0, 3, 0);
+  writeField(0, 0, 4, 0);
   let i = 1;
   while (i < 5) {
     writeField(0, i, 0, i);
     writeField(0, i, 1, -i);
     writeField(0, i, 2, i);
+    writeField(0, i, 3, i * 2);
+    writeField(0, i, 4, i + 1);
     i++;
   }
   writeField(1, 0, 0, readField(0, 0, 1));
@@ -91,18 +96,25 @@ export function build(mode, n, value) {
 
 const header = `
 #include <stdint.h>
-typedef struct { uint32_t pc; int16_t change; uint8_t op; } Frame;
+typedef struct {
+    uint32_t pc;
+    int16_t change;
+    uint8_t op;
+    uint64_t input, trail;
+} Frame;
 typedef struct { int64_t slot; } Register;
 `;
 const records: readonly FfiRecordLayout[] = [
   {
     name: "Frame",
-    size: 8,
-    alignment: 4,
+    size: 24,
+    alignment: 8,
     fields: [
       { name: "pc", bits: 32, signed: false, offset: 0 },
       { name: "change", bits: 16, signed: true, offset: 4 },
       { name: "op", bits: 8, signed: false, offset: 6 },
+      { name: "input", bits: 64, signed: false, offset: 8 },
+      { name: "trail", bits: 64, signed: false, offset: 16 },
     ],
   },
   {
@@ -248,6 +260,8 @@ int main(void) {
             assert(a->registers[1].slot == -9007199254740991LL);
             for (int j = 1; j < 5; ++j) {
                 assert(a->frames[j].change == -j && a->frames[j].op == j);
+                assert(a->frames[j].input == (uint64_t)j * 2);
+                assert(a->frames[j].trail == (uint64_t)j + 1);
             }
             assert(oseo_internal_ffi_handle_close(&ctx, handle));
             assert(!oseo_internal_ffi_handle_address(handle, type));
@@ -267,6 +281,11 @@ int main(void) {
         assert(bad.status == OSEO_STATUS_THROW && !ctx.has_diagnostic);
         if (mode == 6) assert(bad.value == oseo_number(42));
     }
+    /* The byte cap binds first for frames, the row cap for registers. */
+    assert(build(&ctx, 13, 2796202, 4194304).status == OSEO_STATUS_NORMAL);
+    assert(build(&ctx, 13, 2796203, 4194304).status == OSEO_STATUS_THROW);
+    assert(build(&ctx, 13, 2796202, 4194305).status == OSEO_STATUS_THROW);
+    assert(!ctx.has_diagnostic);
     double invalid[] = {-1, 0, 4, NAN, 0.5, INFINITY, 0x1p64};
     for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
         assert(build(&ctx, 0, invalid[i], 0).status == OSEO_STATUS_THROW);

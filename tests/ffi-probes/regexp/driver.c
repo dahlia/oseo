@@ -139,7 +139,12 @@ static char *repeat(const char *part, size_t n) {
 }
 
 static void limits(void) {
-    char *source = repeat("a", 1048576 - 3);
+    /* One instruction per class, despite five UTF-16 units per atom. */
+    char *source = repeat("[a-c]", 209716);
+    compare(source, "", false, false);
+    free(source);
+
+    source = repeat("a", 1048576 - 3);
     compare(source, "", true, false);
     source[1048576 - 4] = 0;
     compare(source, "", false, false);

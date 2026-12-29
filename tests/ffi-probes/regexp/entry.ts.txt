@@ -8,7 +8,6 @@ import { codeUnitAt as unit, length } from "oseo:private/string";
 export function compile(source: string, control: boolean) {
   if (control) return 0;
   const size = length(source);
-  if (size > 1048576) return null;
   const capture = size >= 2 && unit(source, 0) === 40 &&
     unit(source, 1) !== 63 && unit(source, size - 1) === 41;
   const start = capture ? 1 : 0;
