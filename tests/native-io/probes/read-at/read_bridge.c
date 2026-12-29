@@ -224,14 +224,15 @@ int read_reserve(read_file *file, off_t offset, size_t length) {
 
 /* The first commitment is final even if the observer runs before posting.
  * Only an explicit backend cancellation can lose the bytes or errno. */
-static void complete(Read *job, int error, size_t count) {
+static void complete(Read *job, int error, size_t count, int producer) {
     pthread_mutex_lock(&lock);
     job->committed = 1;
     OseoCompletionStatus status = !error ? OSEO_COMPLETION_OK :
         error == ECANCELED && job->cancelled ? OSEO_COMPLETION_CANCELLED :
         OSEO_COMPLETION_FAILED;
     pthread_mutex_unlock(&lock);
-    if (probe.mode == LOSE_OK || probe.mode == LOSE_ERROR) pause_read(job);
+    if (producer && (probe.mode == LOSE_OK || probe.mode == LOSE_ERROR))
+        pause_read(job);
     void *storage = job->buffer;
     job->buffer = NULL;
     if (!oseo_ffi_completion_post(job->queue, job->token, status, error,
@@ -273,7 +274,7 @@ static void *produce(void *request) {
     }
     if (mode == UNSOLICITED) error = ECANCELED;
     if (mode == BAD_COUNT) count = job->length + 1;
-    complete(job, error, count);
+    complete(job, error, count, 1);
     return NULL;
 }
 
@@ -284,8 +285,8 @@ void read_publish(void) {
         oseo_internal_ffi_operation_context(offer), offer);
     offer = NULL;
     probe.publications++;
-    int error = probe.mode == SUBMIT_ERROR ? EAGAIN :
+    int error = probe.fail_launch ? EAGAIN :
         pthread_create(&job->thread, NULL, produce, job);
-    if (error) complete(job, error, 0);
+    if (error) complete(job, error, 0, 0);
     else job->running = 1;
 }

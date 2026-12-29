@@ -498,7 +498,7 @@ mise exec -- zig cc -target aarch64-macos -std=c11 -Wall -Wextra \
 ~~~~
 
 There was no previous asynchronous file reader. The new bridge, including
-its header and both platform headers, adds 498 handwritten C lines.
+its header and both platform headers, adds 499 handwritten C lines.
 The generated adapter and the test driver are separate. TypeScript owns
 validation, the abort checks and the mapping to promise results.
 

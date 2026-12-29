@@ -22,7 +22,7 @@ enum ReadMode {
 typedef struct {
     enum ReadMode mode;
     const char *path;
-    int descriptor, fallback;
+    int descriptor, fallback, fail_launch;
     uint64_t observer;
     unsigned closes, finishes, registrations, removals, publications;
     unsigned buffers, releases, cancels, refused, native_cancels;

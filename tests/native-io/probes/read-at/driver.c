@@ -214,12 +214,16 @@ static void sweep(const char *path) {
 }
 
 static void report_backend(void) {
+    assert(probe.backend);
     printf("backend=%s fallback=%d\n", probe.backend, probe.fallback);
 }
 
+enum Scenario { FIXED, GENERATED, FAIL_LAUNCH };
+
 static void check(const char *path, enum ReadMode mode, double offset,
-    double length, int generated) {
+    double length, enum Scenario scenario) {
     init(path, mode, offset, length);
+    probe.fail_launch = scenario == FAIL_LAUNCH || mode == SUBMIT_ERROR;
     int early = mode == NO_JOB || mode == NO_BUFFER || mode == REFUSE ||
         mode == PRE_ABORT || mode == RECHECK;
     live[PROMISE] = ok(start());
@@ -229,10 +233,15 @@ static void check(const char *path, enum ReadMode mode, double offset,
     assert(probe.registrations == (unsigned)(!early ||
         mode == RECHECK || mode == REFUSE));
     assert(!!probe.observer == !early);
+    if (probe.fail_launch) {
+        assert(!read_wait());
+        /* Only the driver changes expectations. The bridge still sees
+         * the original mode, including its producer pause points. */
+        mode = SUBMIT_ERROR;
+    }
     if (mode == WORKER || mode == WIN || mode == LOSE_OK ||
         mode == LOSE_ERROR || mode == TEARDOWN || mode == ACTIVE_CANCEL ||
         mode == ACTIVE_TEARDOWN || mode == WAKE_FAILURE) assert(read_wait());
-    if (mode == SUBMIT_ERROR) assert(!read_wait());
     if (mode == WORKER) {
         live[EXTRA] = ok(start());
         assert(oseo_promise_state(live[EXTRA]) == OSEO_PROMISE_REJECTED);
@@ -323,7 +332,7 @@ static void check(const char *path, enum ReadMode mode, double offset,
         assert(is_array_buffer(live[VALUE]));
         OseoArrayBuffer *buffer = array_buffer_object(live[VALUE]);
         assert(!buffer->shared);
-        if (generated) {
+        if (scenario == GENERATED) {
             for (size_t i = 0; i < buffer->byte_length; i++)
                 printf("%02x", (unsigned)buffer->data[i]);
             puts("");
@@ -348,9 +357,10 @@ static void check(const char *path, enum ReadMode mode, double offset,
 
 int main(int argc, char **argv) {
     if (argc == 4) {
-        check(argv[1], AUTO, strtod(argv[2], NULL), strtod(argv[3], NULL), 1);
+        check(argv[1], AUTO, strtod(argv[2], NULL),
+            strtod(argv[3], NULL), GENERATED);
         check(argv[1], UNAVAILABLE, strtod(argv[2], NULL),
-            strtod(argv[3], NULL), 1);
+            strtod(argv[3], NULL), GENERATED);
         return 0;
     }
     char path[] = "original-XXXXXX";
@@ -359,7 +369,9 @@ int main(int argc, char **argv) {
     assert(read_fits(INT64_MAX, 1) && !read_fits(INT64_MAX, 2));
     assert(!read_fits(INT64_MAX - 65534, 65536));
     for (int mode = AUTO; mode <= WAKE_FAILURE; mode++)
-        check(path, mode, 1, 3, 0);
+        check(path, mode, 1, 3, FIXED);
+    check(path, LOSE_OK, 1, 3, FAIL_LAUNCH);
+    check(path, LOSE_ERROR, 1, 3, FAIL_LAUNCH);
     rejected(1, 1, 1, path);
     rejected(-1, 1, 0, path);
     rejected(0.5, 1, 0, path);
