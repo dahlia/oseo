@@ -303,10 +303,32 @@ only module-specific syntax is top-level `await`; goal-symbol sniffing
 cannot distinguish every such source from a script.
 
 Relative `./` and `../` imports resolve against the real path of the importing
-file, after symbolic links are followed. Every path to one file, with or without
-a query, is the same module. Bare specifiers and *package.json* resolution
-remain unsupported, but the nearest *package.json* above each file must be
-readable and valid.
+file, after symbolic links are followed. Local absolute `file:` URLs also
+resolve. File module identity uses the real path, so symlink aliases, queries,
+and fragments share one instance. A manifest consulted during resolution must
+be readable and valid if present.
+
+Install dependencies in *node\_modules/* with your package manager. For a
+bare name such as `cookie` or `@scope/name/subpath`, Oseo looks for the
+nearest package from the importer's real directory. It reads `exports`,
+including subpaths, and resolves a package's self-references and `#` imports
+through its own manifest. With absent or null `exports`, the resolver tries
+legacy `main` and index entries for a root import and an exact file for a
+deep import. A blocked or missing target in the nearest package fails at
+that package.
+
+The active conditions are `oseo` and `import`, and `default` always matches.
+The order in the manifest controls selection. Pass `--conditions NAME` on
+`oseo run` or `oseo build` to activate another condition. Repeat the flag to
+add more conditions. `types` is reserved for declaration consumers, so the
+CLI rejects it as a condition for executable source.
+
+Installed *.mjs* files are ESM. Installed *.js* files require
+`"type": "module"` in the nearest package scope to be treated as ESM.
+An installed CommonJS file, a `require`-only export, or a native addon produces
+a build diagnostic. Package diagnostics include selection and importer notes
+when those facts are available. See the [rung 1a cases][package-rung-1a] for
+the exact package versions and operations exercised so far.
 
 `import()` with one string literal argument resolves during the build, in a
 module and in a script entry alike; a script resolves it against its own
@@ -320,6 +342,8 @@ function, and lexical declarations form the global environment of every
 module in the graph, including imported ones; a module's own declarations
 and imports hide them. The option applies only to a module entry, and a
 script entry is rejected with a diagnostic.
+
+[package-rung-1a]: ../evidence/package-resolution/PKG-3C.md
 
 
 Source-language limits

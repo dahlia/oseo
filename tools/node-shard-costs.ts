@@ -44,6 +44,8 @@ export const nodeShardCosts = {
     "tests/runtime-scalar-entry.test.ts": 122,
     // It runs for less than 0.1 seconds, far below the fallback.
     "packages/cli/tests/generate-math-scalar.test.ts": 1,
+    // Provisional: loaded Linux case sum scaled by the residual ratio.
+    "tests/package-rung-1a.test.ts": 232,
     // Provisional placement pending CI measurements.
     "tests/property/ffi-scalars.property.test.ts": 30,
     "tests/runtime-ffi-capabilities.test.ts": 90,
@@ -236,6 +238,8 @@ export const nodeShardCosts = {
     "tests/runtime-scalar-entry.test.ts": 94,
     // It runs for less than 0.1 seconds, far below the fallback.
     "packages/cli/tests/generate-math-scalar.test.ts": 1,
+    // Provisional: twelve of the eighteen builds in the Linux case sum.
+    "tests/package-rung-1a.test.ts": 60,
     // Provisional placement pending CI measurements.
     "tests/ffi-combinations.test.ts": 330,
     "tests/user-ffi-root.test.ts": 180,

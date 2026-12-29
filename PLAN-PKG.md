@@ -4,8 +4,10 @@ Package track plan
 Status
 ------
 
-Implementation status: planned. The maintainer approved this
-track on 2026-11-02 and accepted its resolver contract on 2026-12-29.
+Installed ESM resolution is implemented. The maintainer approved this track
+on 2026-11-02 and accepted its resolver contract on 2026-12-29.
+The [rung 1a record](./docs/evidence/package-resolution/PKG-3C.md) reports the
+Linux x86-64 scenarios and the remaining macOS and checkpoint gates.
 The track separates the use of installed ecosystem packages from
 Node.js compatibility: a program should be able to `import` a package that
 npm, pnpm, or Yarn installed into *node\_modules*, and the build should
@@ -17,9 +19,8 @@ needs from each.
 The track has no milestone number and runs alongside M6. It extends the
 resolver used by the
 [*static-specifier import design*](./docs/static-specifier-import-design.md).
-It adds no installer, package manager, or repository command. The implemented
-resolver remains the one that [*docs/using/cli.md*](./docs/using/cli.md)
-describes until a tested implementation and its documentation land together.
+The [CLI guide](./docs/using/cli.md#module-entries) describes the resolver.
+Continue to install packages with the project's package manager.
 
 This plan is governed by [*WHITEPAPER.md*](./WHITEPAPER.md),
 [*DESIGN.md*](./DESIGN.md), [*ROADMAP.md*](./ROADMAP.md),
@@ -83,14 +84,15 @@ Out of scope
 Starting point
 --------------
 
-The file resolver in *packages/host/src/package-resolution.ts* accepts exact
-relative requests and the existing explicit built-in and private intrinsic
-IDs. It rejects bare packages and absolute `file:` requests. It identifies files
-by real path through an index that lives for one build. Discovery awaits the
-resolver and returns a resolution trace on success and failure. The CLI prints
-every graph diagnostic with its provenance. The
-[step 2 record](./docs/evidence/package-resolution/PKG-2C.md) lists what
-changed.
+Step 2 moved exact relative requests and the explicit built-in and private
+intrinsic IDs to a shared host index. It identifies files by real path for one
+build. Discovery awaits the resolver and returns a trace on success and
+failure. The CLI prints every graph diagnostic with its provenance. The
+[step 2 record](./docs/evidence/package-resolution/PKG-2C.md) lists those
+changes. The
+[installed resolution record](./docs/evidence/package-resolution/PKG-3A.md)
+describes bare specifiers, package maps, and local `file:` requests added in
+step 3.
 
 Literal `import()` already enters the
 [closed discovery graph](./docs/static-specifier-import-design.md).
@@ -355,7 +357,9 @@ Delivery order
     `imports`, self-references, patterns, the legacy fallback, and format
     classification, with the npm and pnpm fixtures. Run rung 1a natively on
     both execution targets and publish the first scenario records. This is
-    the track's first checkpoint.
+    the track's first checkpoint. It remains open. The
+    [rung 1a record](./docs/evidence/package-resolution/PKG-3C.md) tracks the
+    Linux results and the outstanding evidence.
 4.  Expand the corpus through rungs 1b and 1c, land the negative fixtures,
     and publish the laboratory records with the reproducible install step.
 5.  When the HTTP objects checkpoint in [*PLAN-M6.md*](./PLAN-M6.md) lands,
@@ -403,12 +407,12 @@ Open questions
     `.js` file in a scope without `type`, or to keep the explicit CommonJS
     classification. The audit found no early candidate that needs
     detection; the first corpus checkpoint revisits this.
- -  The command-line spelling for extra conditions and whether a project
-    manifest may also declare them.
+ -  Whether a project manifest may declare extra conditions alongside the
+    CLI's `--conditions` option.
  -  Whether a source-resolution profile that rewrites `.js` to `.ts` for
     opted-in packages is worth its ambiguity.
  -  Whether `.d.ts` boundary hints at call sites into published JavaScript
     recover enough of the source unit's benefit to make a separate unit.
- -  Whether the corpus scenarios run in continuous integration from vendored
-    install trees or only from a documented local task, given that the
-    install step needs the network.
+ -  How later rungs should provide their installed trees in continuous
+    integration. Rung 1a uses the original registry tarballs as offline
+    fixtures.

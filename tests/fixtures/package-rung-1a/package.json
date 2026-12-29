@@ -1,0 +1,10 @@
+{
+  "name": "oseo-package-rung-1a",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "cookie": "2.0.1",
+    "regexparam": "3.0.0",
+    "smol-toml": "1.9.1"
+  }
+}

@@ -340,8 +340,10 @@ resolution trace to every failure. CommonJS, `node:*` modules, `Buffer`,
 `process`, and native addons stay in M7; the track detects and classifies
 them and runs nothing of them.
 
-This track is planned and its implementation has not started. Its corpus
-order comes from the audit in
+Installed ESM resolution is implemented. The first checkpoint is open. The
+[rung 1a record](./docs/evidence/package-resolution/PKG-3C.md) lists the
+Linux x86-64 scenarios, static AArch64 Linux cross-links, and remaining
+native macOS and gate evidence. The corpus order comes from the audit in
 [*docs/evidence/package-audit/README.md*](./docs/evidence/package-audit/README.md):
 dependency-free parsers and routers first, then Hono's routers and helpers,
 then an in-memory Hono request once M6 supplies `Request`, `Response`, and
