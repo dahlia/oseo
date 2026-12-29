@@ -1126,6 +1126,14 @@ test("an invalid registry is refused before any tool runs", async () => {
     state.prepare(runtimeWith(registry, [{ ...entry, kind: "private-entry" }])),
     /scratch names an unregistered trusted entry/u,
   );
+  // Two units generated from one source would both define the hook site.
+  const twice = [entry, { ...other, url: entryUrl }];
+  await assert.rejects(
+    state.prepare(runtimeWith(withHook(contract), twice)),
+    /convert hooks an entry that is generated twice/u,
+  );
+  assert.deepEqual(state.runs, []);
+  await state.prepare(runtimeWith(registry, twice));
 });
 
 test("an unprepared build validates the registry", async () => {

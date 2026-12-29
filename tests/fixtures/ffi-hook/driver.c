@@ -33,8 +33,6 @@ static bool diagnosed(const OseoContext *context, const char *code) {
     return context->has_diagnostic && strcmp(context->error_code, code) == 0;
 }
 
-/* Every outcome leaves the context as the call found it. */
-#define BALANCED(context, call) balanced(context, snapshot(context), call)
 typedef struct {
     OseoRootFrame *roots;
     OseoActivation *activation;
@@ -51,9 +49,16 @@ static Snapshot snapshot(const OseoContext *context) {
     };
 }
 
+/* Every outcome leaves the context as the call found it. Arguments have no
+ * order in C, so the snapshot is taken before the call that has one. */
+static Snapshot before_call;
+#define BALANCED(context, call) \
+    (before_call = snapshot(context), balanced(context, call))
+
 static OseoHookResult balanced(
-    const OseoContext *context, Snapshot before, OseoHookResult result
+    const OseoContext *context, OseoHookResult result
 ) {
+    Snapshot before = before_call;
     Snapshot after = snapshot(context);
     assert(after.roots == before.roots && after.realm == before.realm);
     assert(after.activation == before.activation);

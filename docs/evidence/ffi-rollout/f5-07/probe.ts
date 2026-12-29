@@ -312,6 +312,17 @@ for (const [selection, candidate] of observations) {
               : [figure("scalar at", completed, stack(candidate, 6))]),
           ].join(", "),
       );
+      // Ranges can overlap while one row is over, and a limit is per row.
+      for (const [column, name] of ["peak", "callback"].entries()) {
+        for (const row of completed) {
+          const limit = stack(control, column)(row);
+          const used = stack(candidate, column)(row);
+          if (used > limit) {
+            const [label] = control.rows[row]!;
+            console.log(`    over: ${label} | ${name} ${used} > ${limit}`);
+          }
+        }
+      }
       for (const row of rows.filter((each) => !same(each))) {
         console.log(
           `    differs: C ${control.rows[row]![0]} | ` +

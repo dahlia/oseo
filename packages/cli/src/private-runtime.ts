@@ -148,14 +148,29 @@ export class GeneratedRuntimeInputError extends Error {
 export function ffiCapabilityRefusal(
   runtime: RuntimeInput,
 ): FfiCapabilityRefusal | undefined {
-  return checkFfiCapabilities(runtime.ffiCapabilities ?? [], {
+  const capabilities = runtime.ffiCapabilities ?? [];
+  const entries = (runtime.generatedInputs ?? [])
+    .filter((input) => input.kind === "private-ffi-entry")
+    .map((input) => input.url.href);
+  const refusal = checkFfiCapabilities(capabilities, {
     assets: runtime.assets,
-    entries: new Set(
-      (runtime.generatedInputs ?? [])
-        .filter((input) => input.kind === "private-ffi-entry")
-        .map((input) => input.url.href),
-    ),
+    entries: new Set(entries),
   });
+  if (refusal != null) return refusal;
+  // One source can be generated under several symbols. Each unit would then
+  // define the site's constant.
+  const shared = capabilities.find(
+    ({ capability, trustedEntries }) =>
+      capability.kind === "hook" &&
+      capability.contract != null &&
+      entries.filter((entry) => entry === trustedEntries[0]).length > 1,
+  );
+  if (shared == null) return undefined;
+  const { id } = shared;
+  return {
+    id,
+    reason: `FFI capability ${id} hooks an entry that is generated twice.`,
+  };
 }
 
 /** Return a runtime's capability registry, or refuse an invalid one. */
