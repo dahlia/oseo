@@ -18,7 +18,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -28,7 +28,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import {
@@ -338,7 +338,19 @@ test(
         const result = await concrete.run(request);
         assert.equal(result.exitStatus, 0, result.stderr);
       }
-      const built = await concrete.run({ ...link, args: [...link.args, "-v"] });
+      // Zig's ELF driver prints the explicit -o value before the input
+      // files. Use a bare filename so this boundary has no temporary
+      // directory spelling or unquoted whitespace to recover.
+      const output = basename(plan.executablePath);
+      const built = await concrete.run({
+        ...link,
+        args: [
+          ...link.args.map((arg) =>
+            arg === plan.executablePath ? output : arg,
+          ),
+          "-v",
+        ],
+      });
       assert.equal(built.exitStatus, 0, built.stderr);
       const image = await readFile(plan.executablePath);
       assert.equal(image.subarray(0, 4).toString("hex"), "7f454c46");
@@ -355,18 +367,20 @@ test(
       // Zig prints unquoted paths, including its cache directories.
       // After the output, this static link takes object files, archives
       // and single-word flags. Keep spaces inside each input path.
-      const [flags, inputs] = invocation.split(` -o ${plan.executablePath} `);
-      assert.ok(flags && inputs);
-      const archive = plan.runtimeArchivePath!;
+      const [flags, inputs] = invocation.split(` -o ${output} `);
+      assert.ok(flags && inputs, invocation);
+      const archive = realpathSync(plan.runtimeArchivePath!);
       const { variables } = prepared.toolchainEnvironment;
       const paths = [
         archive,
+        plan.runtimeArchivePath,
         variables.ZIG_GLOBAL_CACHE_DIR,
         variables.ZIG_LOCAL_CACHE_DIR,
         variables.XDG_CACHE_HOME,
         variables.HOME,
       ];
       const files: string[] = [];
+      let containsArchive = false;
       let path = "";
       for (const word of inputs.split(" ")) {
         if (!path && (word === "--as-needed" || word === "-L/")) {
@@ -377,18 +391,20 @@ test(
         if (!/\.[oa]$/u.test(path)) continue;
         // A shorter prefix can itself be an unrelated existing file.
         if (paths.some((input) => input?.startsWith(path + " "))) continue;
-        if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+        const input = resolve(link.cwd, path);
+        if (!statSync(input, { throwIfNoEntry: false })?.isFile()) continue;
+        containsArchive ||= realpathSync(input) === archive;
         files.push(path);
         path = "";
       }
-      assert.equal(path, "", "unrecognized Zig linker input");
-      assert.ok(files.includes(archive));
+      assert.equal(path, "", `unrecognized Zig linker input: ${invocation}`);
+      assert.ok(containsArchive, invocation);
       const traced = await concrete.run({
         ...link,
         args: [
           ...flags.split(" "),
           "-o",
-          plan.executablePath,
+          output,
           ...files,
           "--trace-symbol=ldexp",
           "--trace-symbol=inventory_exponent",
