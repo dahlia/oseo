@@ -1,0 +1,26 @@
+import { openLease, readLease, writeLease } from "oseo:private/lease";
+
+export function digits(value, token) {
+  let rest = +value;
+  // The first two tests also refuse NaN, because neither accepts it.
+  if (!(rest >= 0 && rest <= 4294967295) || rest % 1 !== 0) return -1;
+  const bytes = openLease(token);
+  let length = 0;
+  let digit = 0;
+  do {
+    digit = rest % 10;
+    writeLease(bytes, length, 48 + digit);
+    rest = (rest - digit) / 10;
+    length = length + 1;
+  } while (rest > 0);
+  let first = 0;
+  let last = length - 1;
+  while (first < last) {
+    digit = readLease(bytes, first);
+    writeLease(bytes, first, readLease(bytes, last));
+    writeLease(bytes, last, digit);
+    first = first + 1;
+    last = last - 1;
+  }
+  return length;
+}

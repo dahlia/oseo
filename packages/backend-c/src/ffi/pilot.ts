@@ -20,7 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { FfiBinding, FfiParameter } from "@oseo/compiler";
+import type { FfiBinding, FfiHandle, FfiParameter } from "@oseo/compiler";
 
 /** One descriptor family on the generator side. */
 export interface FfiDescriptorEmitter<P extends FfiParameter> {
@@ -46,7 +46,7 @@ export interface FfiDescriptorEmitter<P extends FfiParameter> {
 /** The generator normalizes legacy result strings for emitter dispatch. */
 export type FfiResultDescriptor =
   | { readonly kind: Extract<FfiBinding["result"], string> }
-  | Exclude<FfiBinding["result"], string>;
+  | Exclude<FfiBinding["result"], string | FfiHandle>;
 
 /** Defines the C prototype and how its result reaches the runtime. */
 export interface FfiResultEmitter<R extends FfiResultDescriptor> {

@@ -30,6 +30,7 @@ import type {
   NativeToolchain,
   PrivateFfiEntry,
   FfiCapability,
+  FfiHookContract,
   GeneratedRuntimeInput,
   RegisteredFfiCapability,
   RuntimeArchiveKeyInput,
@@ -40,6 +41,7 @@ import {
   describeTarget,
   ffiCapabilitiesFor,
   ffiCapabilityLimits,
+  ffiCapabilityRecord,
 } from "@oseo/compiler";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -310,7 +312,25 @@ const hook = (source: string, name: string): RegisteredFfiCapability => ({
   ...convert,
   capability: { kind: "hook", site: { source, name } },
 });
+/** A contract that the fixture entry's one parameter satisfies. */
+const contract = {
+  values: 0,
+  lease: { access: "inout", width: 16 },
+  result: { kind: "status", failures: 2 },
+} as const satisfies FfiHookContract;
+const contracted = (value: FfiHookContract): RegisteredFfiCapability => ({
+  ...convert,
+  capability: { ...convert.capability, contract: value },
+});
+const withHook = (value: FfiHookContract): Registry => [
+  scratch,
+  work,
+  caseTable,
+  contracted(value),
+  fields,
+];
 const changes: readonly (readonly [string, Registry])[] = [
+  ["hook contract", withHook(contract)],
   [
     "table layout",
     [
@@ -441,6 +461,53 @@ test("a changed registration refuses the earlier preparation", async () => {
   assert.ok(state.runs.every((step) => step === "identity"));
 });
 
+test("a hook contract extends only its own record", async () => {
+  // The record of a bare site is what it was before contracts existed.
+  assert.deepEqual(ffiCapabilityRecord(convert), [
+    "convert",
+    ["hook", "capability_site.c", "convert"],
+    [entryUrl.href],
+    [],
+  ]);
+  const contracts: readonly FfiHookContract[] = [
+    contract,
+    { ...contract, values: 1 },
+    { ...contract, lease: { access: "out", width: 16 } },
+    { ...contract, lease: { access: "inout", width: 8 } },
+    { ...contract, result: { kind: "status", failures: 3 } },
+    { values: 0, result: contract.result },
+    { values: 1, result: { kind: "value" } },
+    { values: 1, result: { kind: "number" } },
+  ];
+  const records = [convert, ...contracts.map(contracted)].map((hooked) =>
+    JSON.stringify(ffiCapabilityRecord(hooked)),
+  );
+  assert.equal(new Set(records).size, records.length);
+
+  const state = fixture();
+  const prepared = await state.prepare(runtimeWith(withHook(contract)));
+  assert.deepEqual(prepared.ffiCapabilities, withHook(contract));
+  const unit = unitOf(state.keys[0], entry.name);
+  // The adapter lives in the entry's own translation unit.
+  assert.match(unit, /oseo_ffi_site_convert = oseo_ffi_\w+_hconvert;/u);
+  assert.doesNotMatch(unitOf(state.keys[0], other.name), /oseo_ffi_site_/u);
+  await assert.rejects(
+    state.run(
+      runtimeWith(
+        withHook({ ...contract, result: { kind: "status", failures: 3 } }),
+      ),
+      prepared,
+    ),
+    mismatch(/FFI capability registration/u),
+  );
+  // An unknown property is neither copied nor keyed.
+  const respelled = { flags: 1, ...contract };
+  assert.equal(
+    (await state.run(runtimeWith(withHook(respelled)), prepared)).stdout,
+    "ran\n",
+  );
+});
+
 test("only the fields of the record reach the key", async () => {
   const state = fixture();
   const respelled = [
@@ -515,6 +582,13 @@ interface UncheckedCapability {
   readonly records?: readonly UncheckedLayout[];
   readonly table?: UncheckedTable;
   readonly slots?: readonly string[];
+  readonly site?: { readonly source: string; readonly name: string };
+  readonly contract?: UncheckedContract;
+}
+interface UncheckedContract {
+  readonly values: number | string;
+  readonly lease?: { readonly access: string; readonly width: number };
+  readonly result: { readonly kind: string; readonly failures?: number };
 }
 interface UncheckedLayout extends Omit<
   FfiRecordLayout,
@@ -576,6 +650,12 @@ const arena = (record: FfiRecordLayout) =>
   withEntry(1, { ...work, capability: { kind: "arena", records: [record] } });
 const slots = (kinds: readonly FfiValueSlot[]) =>
   withEntry(4, { ...fields, capability: { kind: "record", slots: kinds } });
+const site = { source: "capability_site.c", name: "convert" };
+const unchecked = (value: UncheckedContract) =>
+  withEntry(3, {
+    ...convert,
+    capability: untyped({ kind: "hook", site, contract: value }),
+  });
 const field = (name: string, offset: number, bits: FfiScalarBits = 8) => ({
   name,
   bits,
@@ -583,6 +663,16 @@ const field = (name: string, offset: number, bits: FfiScalarBits = 8) => ({
   offset,
 });
 
+/** The same site name in another registered source. */
+const elsewhere = (value?: FfiHookContract): RegisteredFfiCapability => ({
+  ...convert,
+  id: "convert_again",
+  capability: {
+    kind: "hook",
+    site: { source: "capability_second.c", name: "convert" },
+    ...(value == null ? undefined : { contract: value }),
+  },
+});
 const refusals: readonly (readonly [string, Registry, RegExp])[] = [
   [
     "an unregistered trusted entry",
@@ -636,6 +726,89 @@ const refusals: readonly (readonly [string, Registry, RegExp])[] = [
     "a hook site name that is not an identifier",
     withEntry(3, hook("capability_site.c", "convert */ int x;")),
     /convert has an invalid hook site/u,
+  ],
+  [
+    "a negative value count",
+    unchecked({ ...contract, values: -1 }),
+    /convert has an invalid hook contract/u,
+  ],
+  [
+    "a fractional value count",
+    unchecked({ ...contract, values: 0.5 }),
+    /convert has an invalid hook contract/u,
+  ],
+  [
+    "a value count that is not a number",
+    unchecked({ ...contract, values: "1" }),
+    /convert has an invalid hook contract/u,
+  ],
+  [
+    "a value count past its bound",
+    unchecked({ ...contract, values: ffiCapabilityLimits.hookValues + 1 }),
+    /convert has an invalid hook contract/u,
+  ],
+  [
+    "an unknown lease access",
+    unchecked({ ...contract, lease: { access: "own", width: 16 } }),
+    /convert has an invalid hook contract/u,
+  ],
+  [
+    "a hook lease of 24 bits",
+    unchecked({ ...contract, lease: { access: "in", width: 24 } }),
+    /convert has an invalid hook contract/u,
+  ],
+  [
+    "an unknown result",
+    unchecked({ values: 1, result: { kind: "pointer" } }),
+    /convert has an invalid hook contract/u,
+  ],
+  [
+    "a status without a failure count",
+    unchecked({ values: 1, result: { kind: "status" } }),
+    /convert has an invalid hook contract/u,
+  ],
+  [
+    "too many failures",
+    unchecked({ values: 1, result: { kind: "status", failures: 256 } }),
+    /convert has an invalid hook contract/u,
+  ],
+  [
+    "a writable lease without a length",
+    unchecked({ ...contract, result: { kind: "value" } }),
+    /convert has an invalid hook contract/u,
+  ],
+  [
+    "a contract whose hook trusts two entries",
+    withEntry(3, {
+      ...contracted(contract),
+      trustedEntries: [entryUrl.href, otherUrl.href],
+    }),
+    /convert needs exactly one entry for its hook/u,
+  ],
+  [
+    "one contracted site name in two sources",
+    [...withHook(contract), elsewhere(contract)],
+    /convert_again shares a contracted hook site's name/u,
+  ],
+  [
+    "a bare site after a contracted site of its name",
+    [...withHook(contract), elsewhere()],
+    /convert_again shares a contracted hook site's name/u,
+  ],
+  [
+    "a contracted site after a bare site of its name",
+    [...registry, elsewhere(contract)],
+    /convert_again shares a contracted hook site's name/u,
+  ],
+  [
+    "a contract with more values than its entry has parameters",
+    withHook({ ...contract, values: 1 }),
+    /convert does not match its entry's parameters/u,
+  ],
+  [
+    "a contract whose lease its entry is not granted",
+    withHook({ ...contract, lease: { access: "in", width: 32 } }),
+    /convert lends a 32-bit lease that its entry has no grant for/u,
   ],
   [
     "a hook site registered twice",
@@ -953,6 +1126,14 @@ test("an invalid registry is refused before any tool runs", async () => {
     state.prepare(runtimeWith(registry, [{ ...entry, kind: "private-entry" }])),
     /scratch names an unregistered trusted entry/u,
   );
+  // Two units generated from one source would both define the hook site.
+  const twice = [entry, { ...other, url: entryUrl }];
+  await assert.rejects(
+    state.prepare(runtimeWith(withHook(contract), twice)),
+    /convert hooks an entry that is generated twice/u,
+  );
+  assert.deepEqual(state.runs, []);
+  await state.prepare(runtimeWith(registry, twice));
 });
 
 test("an unprepared build validates the registry", async () => {
@@ -984,6 +1165,17 @@ test("the validator reads only the registration it is given", () => {
   };
   assert.equal(checkFfiCapabilities([scratch, convert], context), undefined);
   assert.equal(checkFfiCapabilities([], context), undefined);
+  // Two bare sites may share a name, as they could before contracts.
+  assert.equal(
+    checkFfiCapabilities([convert, elsewhere()], {
+      ...context,
+      assets: [
+        ...context.assets,
+        { kind: "source", name: "capability_second.c" },
+      ],
+    }),
+    undefined,
+  );
   assert.deepEqual(checkFfiCapabilities([caseTable], context), {
     id: "case_table",
     reason: "FFI capability case_table names an unregistered native input.",

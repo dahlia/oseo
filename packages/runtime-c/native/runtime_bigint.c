@@ -26,6 +26,7 @@
  */
 
 #include "runtime_internal.h"
+#include "runtime_private_bigint.h"
 
 #include <float.h>
 #include <math.h>
@@ -1383,5 +1384,146 @@ OseoResult oseo_internal_bigint_as_width(
     OseoResult result =
         bigint_as_width_rooted(context, slot, bits, signed_result);
     oseo_roots_pop(context, &frame);
+    return result;
+}
+
+/* Private BigInt limb views (F5-03). */
+
+static OseoResult invalid_bigint_view(OseoContext *context) {
+    return oseo_internal_throw_error(
+        context, OSEO_ERROR_TYPE, "Invalid BigInt limb view or scratch lease.");
+}
+
+static OseoResult invalid_bigint_limb_range(OseoContext *context) {
+    return oseo_internal_throw_error(
+        context, OSEO_ERROR_RANGE, "BigInt limb range exceeded.");
+}
+
+static bool bigint_limb_index(double value, size_t max) {
+    return value >= 0 && value <= (double)max && trunc(value) == value;
+}
+
+static const OseoBigInt *bigint_view(
+    OseoContext *context, const OseoPrivateBigIntViews *views, OseoValue token
+) {
+    if (views->owner != context) return NULL;
+    for (size_t i = 0; i < views->count; i++) {
+        if (views->slots[2u * i + 1u] == token) {
+            return bigint_object(views->slots[2u * i]);
+        }
+    }
+    return NULL;
+}
+
+void oseo_private_bigint_release(OseoPrivateBigIntViews *views) {
+    if (views->owner == NULL) return;
+    OseoRootFrame **link = &views->owner->roots;
+    while (*link != &views->frame) link = &(*link)->previous;
+    *link = views->frame.previous;
+    *views = (OseoPrivateBigIntViews){0};
+}
+
+OseoResult oseo_private_bigint_open(
+    OseoContext *context, OseoPrivateBigIntViews *views, OseoValue value
+) {
+    if (!is_bigint(value) || views->count == OSEO_BIGINT_VIEW_COUNT ||
+        (views->owner != NULL && views->owner != context)) {
+        return invalid_bigint_view(context);
+    }
+    if (views->owner == NULL) {
+        views->owner = context;
+        /* Keep the caller's top frame in place. A scratch lease may have
+         * been acquired first, and adapters require it directly below
+         * their frame. Either activation may be released first.
+         */
+        OseoRootFrame **link = context->roots == NULL
+            ? &context->roots : &context->roots->previous;
+        views->frame = (OseoRootFrame){*link, views->slots, 0u};
+        *link = &views->frame;
+    }
+    size_t slot = 2u * views->count;
+    views->slots[slot] = value;
+    views->frame.slot_count = slot + 1u;
+    OseoResult token = oseo_internal_symbol_create(context, oseo_undefined());
+    if (token.status != OSEO_STATUS_NORMAL) {
+        views->frame.slot_count = slot;
+        if (slot == 0u) oseo_private_bigint_release(views);
+        return token;
+    }
+    views->slots[slot + 1u] = token.value;
+    views->frame.slot_count = slot + 2u;
+    views->count++;
+    return token;
+}
+
+OseoResult oseo_private_bigint_limb_count(
+    OseoContext *context, OseoPrivateBigIntViews *views, OseoValue token
+) {
+    const OseoBigInt *integer = bigint_view(context, views, token);
+    if (integer == NULL) return invalid_bigint_view(context);
+    return normal(oseo_number((double)integer->length));
+}
+
+OseoResult oseo_private_bigint_is_negative(
+    OseoContext *context, OseoPrivateBigIntViews *views, OseoValue token
+) {
+    const OseoBigInt *integer = bigint_view(context, views, token);
+    if (integer == NULL) return invalid_bigint_view(context);
+    return normal(oseo_boolean(integer->negative));
+}
+
+OseoResult oseo_private_bigint_limb_at(
+    OseoContext *context, OseoPrivateBigIntViews *views, OseoValue token,
+    OseoValue index
+) {
+    const OseoBigInt *integer = bigint_view(context, views, token);
+    if (integer == NULL || !is_number(index)) {
+        return invalid_bigint_view(context);
+    }
+    double position = number_value(index);
+    if (!bigint_limb_index(position, integer->length - 1u)) {
+        return invalid_bigint_limb_range(context);
+    }
+    return normal(oseo_number((double)integer->limbs[(size_t)position]));
+}
+
+/* The scratch buffer contains only untraced native storage. It stays owned
+ * by the caller's lease across allocation and collection inside publication.
+ */
+static OseoResult publish_scratch_bigint(
+    OseoContext *context, const uint32_t *limbs, size_t length, bool negative
+) {
+    if (length == 0u) return small_bigint(context, false, 0);
+    for (size_t i = 0; i < length; i++) {
+        if (limbs[i] > BIGINT_MASK) return invalid_bigint_limb_range(context);
+    }
+    return publish_bigint(context, negative, limbs, length);
+}
+
+OseoResult oseo_private_bigint_publish(
+    OseoContext *context, OseoPrivateBigIntViews *views,
+    OseoValue scratch, OseoValue count, OseoValue negative
+) {
+    OseoPrivateLease *output =
+        oseo_internal_ffi_lease_lookup(context, scratch, 32u);
+    if (views->owner != context || output == NULL ||
+        context->roots != &output->frame ||
+        !is_number(count) || tag_of(negative) != OSEO_TAG_BOOLEAN) {
+        return invalid_bigint_view(context);
+    }
+    OseoResult result;
+    double length = number_value(count);
+    if (!bigint_limb_index(length, output->written)) {
+        result = invalid_bigint_limb_range(context);
+    } else {
+        const uint32_t *limbs = oseo_internal_ffi_lease_borrow(
+            output, OSEO_LEASE_IN, (size_t)length);
+        if (limbs == NULL) return invalid_bigint_view(context);
+        result = publish_scratch_bigint(
+            context, limbs, (size_t)length, negative == oseo_boolean(true));
+        oseo_internal_ffi_lease_finish(output, 0);
+    }
+    oseo_private_lease_release(output);
+    oseo_private_bigint_release(views);
     return result;
 }

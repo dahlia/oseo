@@ -33,6 +33,15 @@ boundary changes.
     scratch borrows and validate output lengths. The runtime sources
     *runtime\_ffi\_lease.c* and *runtime\_private\_lease.h* under
     *packages/runtime-c/native/* carry the MIT notice.
+ -  The fixed C templates in *packages/backend-c/src/ffi/cstring.ts*
+    validate bounded ASCII strings and convert end pointers to offsets.
+ -  The fixed C templates in *packages/backend-c/src/ffi/format.ts*
+    pass constant decimal formats and verify the output prefix.
+ -  The fixed C templates in *packages/backend-c/src/ffi/handles.ts* cover
+    resource type records, handle arguments, and ownership transfer.
+ -  The fixed C template in *packages/backend-c/src/ffi/hook.ts* emits the
+    reverse adapter of a registered native site. Its runtime source,
+    *packages/runtime-c/native/runtime\_ffi\_hook.c*, carries the MIT notice.
 
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in
@@ -69,6 +78,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_enumeration.c`
  -  `runtime_error.c`
  -  `runtime_event_loop.c`
+ -  `runtime_ffi_handle.c`
  -  `runtime_function.c`
  -  `runtime_generator.c`
  -  `runtime_internal.h`
@@ -82,6 +92,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_object.c`
  -  `runtime_object_builtin.c`
  -  `runtime_primitive.c`
+ -  `runtime_private_bigint.h`
  -  `runtime_private_realm.h`
  -  `runtime_private_string.h`
  -  `runtime_private_table.h`

@@ -50,6 +50,12 @@ typedef struct OseoPrivateLease {
     unsigned width;
     OseoLeaseAccess access;
     size_t bound;
+    /* A lease that a hook lends is out while `hook` names the adapter's
+     * roots. `grant` is the declared access until the storage comes back.
+     * The entry's own record names its `lender` and never frees. */
+    const OseoRootFrame *hook;
+    struct OseoPrivateLease *lender;
+    OseoLeaseAccess grant;
 } OseoPrivateLease;
 
 OseoResult oseo_private_lease_u8(
@@ -60,6 +66,9 @@ OseoResult oseo_private_lease_u32(
     OseoContext *, OseoPrivateLease *, OseoValue capacity);
 OseoResult oseo_private_lease_u64(
     OseoContext *, OseoPrivateLease *, OseoValue capacity);
+/* Adopts the lease lent to the entry that a hook entered directly. */
+OseoResult oseo_private_lease_open(
+    OseoContext *, OseoPrivateLease *, OseoValue token);
 OseoResult oseo_private_lease_read(
     OseoContext *, OseoPrivateLease *, OseoValue token, OseoValue index);
 OseoResult oseo_private_lease_write(

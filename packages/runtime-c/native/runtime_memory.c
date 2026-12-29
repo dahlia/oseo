@@ -198,7 +198,8 @@ static void trace_object(
                object->kind == OSEO_HEAP_WEAK_SET ||
                object->kind == OSEO_HEAP_WEAK_REF ||
                object->kind == OSEO_HEAP_FINALIZATION_REGISTRY_OBJECT ||
-               object->kind == OSEO_HEAP_DISPOSABLE_STACK) {
+               object->kind == OSEO_HEAP_DISPOSABLE_STACK ||
+               object->kind == OSEO_HEAP_NATIVE_HANDLE) {
         OseoOrdinaryObject *ordinary = (OseoOrdinaryObject *)object;
         mark_value(ordinary->prototype, worklist);
         if (ordinary->primitive_data) {
@@ -655,7 +656,8 @@ static void destroy_heap_object(OseoHeapObject *object) {
         object->kind == OSEO_HEAP_WEAK_SET ||
         object->kind == OSEO_HEAP_WEAK_REF ||
         object->kind == OSEO_HEAP_FINALIZATION_REGISTRY_OBJECT ||
-        object->kind == OSEO_HEAP_DISPOSABLE_STACK) {
+        object->kind == OSEO_HEAP_DISPOSABLE_STACK ||
+        object->kind == OSEO_HEAP_NATIVE_HANDLE) {
         OseoOrdinaryObject *ordinary = (OseoOrdinaryObject *)object;
         free(ordinary->properties);
         free(ordinary->private_elements);
@@ -731,7 +733,7 @@ void oseo_internal_clear_heap_marks(OseoContext *context) {
     }
 }
 
-void oseo_collect(OseoContext *context) {
+static void collect(OseoContext *context) {
     if (context->observe_specialization) context->collections += 1u;
     OseoHeapObject *worklist = NULL;
     for (OseoRootFrame *frame = context->roots;
@@ -834,9 +836,19 @@ void oseo_collect(OseoContext *context) {
             *link = object->next;
             size_t *count = weak_record_count(context, object->kind);
             if (count != NULL) *count -= 1u;
+            if (object->kind == OSEO_HEAP_NATIVE_HANDLE) {
+                oseo_internal_ffi_handle_sweep(context, object);
+            }
             destroy_heap_object(object);
         }
     }
+}
+
+/* The only caller, so that every way out of a collection clears the flag. */
+void oseo_collect(OseoContext *context) {
+    context->ffi_collecting = true;
+    collect(context);
+    context->ffi_collecting = false;
 }
 
 void *oseo_internal_allocate_heap_bytes(OseoContext *context, size_t size) {

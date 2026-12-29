@@ -54,6 +54,77 @@ void *oseo_internal_ffi_lease_borrow(
 bool oseo_internal_ffi_lease_finish(
     OseoPrivateLease *, double reported);
 
+/* F5-07: reverse entries. A registered native site calls one private entry
+ * through the constant that its generated adapter defines:
+ *
+ *     OSEO_FFI_HOOK_SITE(text);
+ *     OseoHookResult r = oseo_ffi_site_text(context, values, count, lease);
+ *
+ * The call takes and returns no address. End every borrow of the lease
+ * before it, borrow again after it, and keep the lease alive and untouched
+ * during it. `values` are rooted for the call; root a managed result before
+ * the next safepoint.
+ */
+typedef enum {
+    /* The contract holds. `value` or `length` has the result. */
+    OSEO_HOOK_NORMAL,
+    /* `value` was thrown, or the context holds a fatal diagnostic. */
+    OSEO_HOOK_THROW,
+    /* The entry returned the declared failure numbered `failure`. */
+    OSEO_HOOK_DECLINED,
+    /* The caller is another thread or the collector. The entry did not run
+     * and the context was not touched, so no diagnostic explains it. */
+    OSEO_HOOK_REFUSED,
+} OseoHookStatus;
+
+typedef struct {
+    OseoHookStatus status;
+    unsigned failure;
+    /* Elements of a writable lease that hold the output. */
+    size_t length;
+    OseoValue value;
+} OseoHookResult;
+
+typedef OseoHookResult (*OseoHookEntry)(
+    OseoContext *, const OseoValue *values, size_t count, OseoPrivateLease *);
+
+#define OSEO_FFI_HOOK_SITE(name) extern const OseoHookEntry oseo_ffi_site_##name
+
+typedef enum {
+    OSEO_HOOK_VALUE, OSEO_HOOK_NUMBER, OSEO_HOOK_STATUS
+} OseoHookResultKind;
+
+/* The registered contract. `access` is idle when no lease is declared. */
+typedef struct {
+    size_t values;
+    unsigned width;
+    OseoLeaseAccess access;
+    OseoHookResultKind result;
+    unsigned failures;
+} OseoHookContract;
+
+typedef struct {
+    OseoRootFrame frame;
+    OseoPrivateLease *lease;
+} OseoHookCall;
+
+/* A nonzero number that no other thread of the process ever has. */
+uint64_t oseo_internal_ffi_hook_thread(void);
+bool oseo_internal_ffi_hook_enter(
+    OseoContext *, const OseoHookContract *, OseoHookCall *, OseoValue *roots,
+    const OseoValue *values, size_t count, OseoPrivateLease *,
+    OseoHookResult *refused);
+OseoHookResult oseo_internal_ffi_hook_leave(
+    OseoContext *, const OseoHookContract *, OseoHookCall *, OseoResult);
+
+/* The lender's half of an adopted lease, called only by the two above. */
+bool oseo_internal_ffi_lease_lendable(
+    const OseoContext *, const OseoPrivateLease *, unsigned width);
+OseoValue oseo_internal_ffi_lease_lend(
+    OseoPrivateLease *, const OseoRootFrame *hook, OseoLeaseAccess);
+void oseo_internal_ffi_lease_reclaim(
+    OseoPrivateLease *, OseoLeaseAccess, size_t length);
+
 #include <stdatomic.h>
 #include <string.h>
 
@@ -1193,6 +1264,14 @@ bool oseo_internal_ffi_lease_finish(
 #define OSEO_PROCESS_CODE_ID_RANGE_LAST \
     OSEO_BUILTIN_CODE_RANGE_LAST(OSEO_PROCESS_CODE_ID_RANGE_INDEX)
 
+/* FFI rollout functions own range 32. */
+#define OSEO_FFI_CODE_ID_RANGE_INDEX ((size_t)32u)
+#define OSEO_FFI_CODE_ID_RANGE_FIRST \
+    OSEO_BUILTIN_CODE_RANGE_FIRST(OSEO_FFI_CODE_ID_RANGE_INDEX)
+#define OSEO_FFI_CODE_ID_RANGE_LAST \
+    OSEO_BUILTIN_CODE_RANGE_LAST(OSEO_FFI_CODE_ID_RANGE_INDEX)
+#define OSEO_FFI_HANDLE_CLOSE_CODE_ID (OSEO_FFI_CODE_ID_RANGE_LAST - 0u)
+
 /* Well-known symbol table indexes shared with the public context. */
 #define OSEO_WELL_KNOWN_ASYNC_ITERATOR ((size_t)0u)
 #define OSEO_WELL_KNOWN_HAS_INSTANCE ((size_t)1u)
@@ -1266,6 +1345,8 @@ typedef enum {
     OSEO_HEAP_FINALIZATION_REGISTRY_OBJECT = 39,
     OSEO_HEAP_REALM = 40,
     OSEO_HEAP_DISPOSABLE_STACK = 41,
+    /* ADR 0038 holds 42 through 45. */
+    OSEO_HEAP_NATIVE_HANDLE = 46,
 } OseoHeapKind;
 
 typedef struct {
@@ -3107,7 +3188,8 @@ static inline bool is_object(OseoValue value) {
         kind == OSEO_HEAP_TYPED_ARRAY || kind == OSEO_HEAP_WEAK_MAP ||
         kind == OSEO_HEAP_WEAK_SET || kind == OSEO_HEAP_WEAK_REF ||
         kind == OSEO_HEAP_FINALIZATION_REGISTRY_OBJECT ||
-        kind == OSEO_HEAP_DISPOSABLE_STACK;
+        kind == OSEO_HEAP_DISPOSABLE_STACK ||
+        kind == OSEO_HEAP_NATIVE_HANDLE;
 }
 static inline bool is_enumeration(OseoValue value) {
     return tag_of(value) == OSEO_TAG_HEAP &&
@@ -5577,6 +5659,79 @@ OseoResult oseo_internal_await_step(OseoContext *context, OseoValue value);
 bool oseo_internal_async_iterator_key_matches(
     OseoContext *context,
     OseoValue key
+);
+
+/*
+ * Owned native handles of the FFI rollout, owned by runtime_ffi_handle.c.
+ *
+ * A generated adapter module defines one static type record per resource
+ * it declares. The record's address is the identity of the type and of its
+ * provider, so a handle from another module never matches.
+ *
+ * `release` runs on the agent that owns the context, outside collection. It
+ * must return normally and must not reenter the runtime.
+ */
+typedef struct {
+    void (*release)(void *address);
+} OseoNativeResourceType;
+
+/* The part of a handle that can outlive it in the cleanup queue. */
+typedef struct OseoNativeResource {
+    struct OseoNativeResource *next_cleanup;
+    const OseoNativeResourceType *type;
+    /* NULL until the provider's resource is adopted. */
+    void *address;
+} OseoNativeResource;
+
+/*
+ * The opaque object that owns a resource. `resource` is NULL once the
+ * handle is closed, and every alias reads that one field. The object has no
+ * prototype, cannot be extended, and has `close` as its only property.
+ */
+typedef struct {
+    OseoOrdinaryObject ordinary;
+    OseoNativeResource *resource;
+} OseoNativeHandle;
+
+/*
+ * Creates an empty handle, and drains the cleanup queue once its last
+ * allocation is done. An adapter calls this before the provider, so that
+ * adopting the provider's resource cannot fail.
+ */
+OseoResult oseo_internal_ffi_handle_prepare(
+    OseoContext *context,
+    const OseoNativeResourceType *type
+);
+/* Gives an empty handle its resource. A NULL address leaves it empty. */
+void oseo_internal_ffi_handle_adopt(OseoValue handle, void *address);
+/* The address of an open handle of exactly `type`, or NULL. */
+void *oseo_internal_ffi_handle_address(
+    OseoValue handle,
+    const OseoNativeResourceType *type
+);
+/*
+ * Closes an open handle, releases its resource, and drains the queue. Any
+ * other value is left alone. Returns whether this call released it.
+ */
+bool oseo_internal_ffi_handle_close(OseoContext *context, OseoValue handle);
+/* The collector's half: queues an open resource and never releases it. */
+void oseo_internal_ffi_handle_sweep(
+    OseoContext *context,
+    OseoHeapObject *object
+);
+/*
+ * Releases every queued resource, oldest entry first. Call it only on the
+ * owning agent, outside collection and outside any provider call.
+ */
+void oseo_internal_ffi_handles_drain(OseoContext *context);
+OseoResult oseo_internal_ffi_builtin_dispatch(
+    OseoContext *context,
+    size_t code_id,
+    OseoValue callee,
+    OseoValue receiver,
+    size_t argument_count,
+    const OseoValue *arguments,
+    OseoValue new_target
 );
 
 #endif

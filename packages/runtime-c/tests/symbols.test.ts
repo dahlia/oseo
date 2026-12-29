@@ -93,6 +93,9 @@ const privateRealmHeader = assets.find(
 const privateLeaseHeader = assets.find(
   (asset) => asset.name === "runtime_private_lease.h",
 );
+const privateBigIntHeader = assets.find(
+  (asset) => asset.name === "runtime_private_bigint.h",
+);
 const privateTableHeader = assets.find(
   (asset) => asset.name === "runtime_private_table.h",
 );
@@ -163,6 +166,9 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_ffi_lease.c"],
       ["header", "runtime_private_table.h"],
       ["header", "runtime_unicode_table_views.h"],
+      ["source", "runtime_ffi_handle.c"],
+      ["header", "runtime_private_bigint.h"],
+      ["source", "runtime_ffi_hook.c"],
     ],
   );
 });
@@ -187,8 +193,15 @@ test("keeps the internal header out of the generated-code boundary", () => {
   assert.deepEqual(quotedIncludes(privateRealmHeader.source), [
     "oseo_runtime.h",
   ]);
+  assert.ok(privateBigIntHeader);
+  assert.deepEqual(quotedIncludes(privateBigIntHeader.source), [
+    "oseo_runtime.h",
+  ]);
   for (const source of sources) {
     const expected = ["runtime_internal.h"];
+    if (source.name === "runtime_bigint.c") {
+      expected.push("runtime_private_bigint.h");
+    }
     if (source.name === "runtime_realm.c") {
       expected.push("runtime_private_realm.h");
     }
@@ -225,12 +238,14 @@ test("defines each declared runtime symbol exactly once", () => {
   assert.ok(privateRealmHeader);
   assert.ok(privateLeaseHeader);
   assert.ok(privateTableHeader && unicodeViewsHeader);
+  assert.ok(privateBigIntHeader);
   const privateDeclarations = [
     ...parseFunctions(privateStringHeader.source),
     ...parseFunctions(privateRealmHeader.source),
     ...parseFunctions(privateLeaseHeader.source),
     ...parseFunctions(privateTableHeader.source),
     ...parseFunctions(unicodeViewsHeader.source),
+    ...parseFunctions(privateBigIntHeader.source),
   ];
   assert.deepEqual(
     privateDeclarations.map((entry) => entry.name),
@@ -252,6 +267,7 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_lease_u16",
       "oseo_private_lease_u32",
       "oseo_private_lease_u64",
+      "oseo_private_lease_open",
       "oseo_private_lease_read",
       "oseo_private_lease_write",
       "oseo_private_lease_close",
@@ -262,6 +278,12 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_table_invalid",
       "oseo_private_table_bigint",
       "oseo_private_unicode_uppercase_find",
+      "oseo_private_bigint_open",
+      "oseo_private_bigint_limb_count",
+      "oseo_private_bigint_limb_at",
+      "oseo_private_bigint_is_negative",
+      "oseo_private_bigint_publish",
+      "oseo_private_bigint_release",
     ],
   );
   const definitionCounts = new Map<string, number>();

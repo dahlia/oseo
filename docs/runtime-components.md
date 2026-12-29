@@ -96,11 +96,29 @@ The private runtime units own these parts:
     and canonical form of `RuntimeInput.ffiCapabilities`. It adds no runtime
     assets or identifiers; a unit that implements a capability registers data
     and owns its own native side.
+ -  The private limb view section of *runtime\_bigint.c* roots immutable
+    BigInt operands and publishes normalized results from a separate scratch
+    lease. *runtime\_private\_bigint.h* declares the scoped entry boundary.
  -  *runtime\_ffi\_lease.c* owns the exclusive scratch lease, the root for
     its token, and the initialized prefix. *runtime\_private\_lease.h*
     declares the activation that a generated entry releases on exit.
     *packages/backend-c/src/ffi/lease.ts* checks each borrow and the
     provider's reported count. The scratch region holds no managed values.
+ -  *packages/backend-c/src/ffi/cstring.ts* checks ASCII input, terminators,
+    and the end pointer before releasing the borrow and returning an offset.
+ -  *packages/backend-c/src/ffi/format.ts* checks precision and capacity,
+    supplies the promoted arguments and publishes the verified byte count.
+ -  *runtime\_ffi\_handle.c* owns heap kind 46, the handle's `close()` in
+    builtin code range 32, and the context's cleanup queue. The collector
+    appends the resource of an unreachable handle to that queue and never
+    calls a release function. *packages/backend-c/src/ffi/handles.ts* owns
+    the resource type records, handle arguments, and the transfer of an
+    owning result or output slot.
+ -  *runtime\_ffi\_hook.c* owns reverse entries: the thread and collection
+    checks, the adapter's frame charge and roots, and the closed statuses.
+    *packages/backend-c/src/ffi/hook.ts* emits one adapter and one named
+    site constant for each registered contract. *runtime\_ffi\_lease.c*
+    keeps the lender's half of an adopted lease.
  -  *packages/cli/src/native-symbols.ts* checks the names that a provider
     archive defines against the runtime archive, generated names, and the
     target's system libraries. It then reports which providers the linker chose
@@ -111,10 +129,11 @@ The private runtime units own these parts:
 Component ownership after extraction
 ------------------------------------
 
-The runtime input lists fifty-four reviewed assets in this order:
+The runtime input lists fifty-nine reviewed assets in this order:
 *oseo\_runtime.h*, *runtime\_internal.h*,
 *runtime\_private\_string.h*, *runtime\_uri\_scan.generated.h*,
 *runtime\_unicode\_tables.h*, *runtime\_private\_realm.h*,
+*runtime\_private\_lease.h*,
 *runtime\_core.c*,
 *runtime\_memory.c*, *runtime\_process.c*, *runtime\_binding.c*,
 *runtime\_string.c*, *runtime\_string\_match.c*, *runtime\_object.c*,
@@ -131,8 +150,10 @@ The runtime input lists fifty-four reviewed assets in this order:
 *runtime\_regexp.c*, *runtime\_regexp\_matcher.c*, *runtime\_regexp\_symbol.c*,
 and *runtime\_math.c*, *runtime\_uri.c*, *runtime\_reflect.c*,
 *runtime\_proxy.c*, *runtime\_json.c*, *runtime\_atomics.c*,
-*runtime\_agent.c*, and *runtime\_realm.c*. The M5 named-error-intrinsics unit
-added *runtime\_error.c* as the first post-componentization component, and the
+*runtime\_agent.c*, *runtime\_realm.c*, *runtime\_ffi\_lease.c*,
+*runtime\_private\_table.h*, *runtime\_unicode\_table\_views.h*, and
+*runtime\_ffi\_handle.c*. The M5 named-error-intrinsics unit added
+*runtime\_error.c* as the first post-componentization component, and the
 symbol, iterator-protocol, generator, asynchronous-generator, BigInt,
 string-prototype-match-and-split, map-intrinsic, BigInt-intrinsic, DataView,
 RegExp-intrinsic, RegExp-prototype-and-exec, Math-namespace,

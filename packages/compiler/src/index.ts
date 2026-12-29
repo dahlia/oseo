@@ -23,6 +23,7 @@ import {
 
 export type {
   FfiBinding,
+  FfiHandle,
   FfiInteger,
   FfiOutput,
   FfiByteRange,
@@ -236,6 +237,9 @@ export type {
   FfiCapabilityContext,
   FfiCapabilityRecord,
   FfiCapabilityRefusal,
+  FfiHookContract,
+  FfiHookLease,
+  FfiHookResult,
   FfiHookSite,
   FfiRecordField,
   FfiRecordLayout,

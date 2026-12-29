@@ -38,6 +38,7 @@ export const privateLeaseModule: PrivateIntrinsicModuleDefinition = {
     acquireU16: operation("u16", 1),
     acquireU32: operation("u32", 1),
     acquireU64: operation("u64", 1),
+    openLease: operation("open", 1),
     readLease: operation("read", 2),
     writeLease: operation("write", 3),
     releaseLease: operation("close", 1),
