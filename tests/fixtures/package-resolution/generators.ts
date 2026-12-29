@@ -103,7 +103,8 @@ const patternTargets = [
 /** Targets that Node.js rejects, some of them only once selected. */
 const invalidTargets = [
   ".",
-  "a.js",
+  // In `imports`, this names a package that no tree has.
+  "absent-fixture/lib.js",
   "/a.js",
   "../dep/a.js",
   "./../dep/a.js",

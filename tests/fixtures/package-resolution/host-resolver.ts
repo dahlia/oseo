@@ -83,14 +83,29 @@ const formats: ReadonlySet<string> = new Set([
   "native-addon",
 ]);
 
+/** The real package directory that holds a file, or none for the project. */
+function packageDirectory(url: string): string | undefined {
+  return /^.*\/node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/u.exec(url)?.[0];
+}
+
 /**
- * The findings that must keep a selected file out of the program, by the
- * format that ADR 0033 gives it. The other formats are admitted.
+ * The finding that must keep a selected file out of the program, given the
+ * format that ADR 0033 gives it. The other formats are admitted. A CommonJS
+ * file is a dependency for its own package and an entry for any other.
+ * Both URLs are real paths in a tree without workspaces.
  */
-export const refusals: Readonly<Record<string, readonly string[]>> = {
-  commonjs: ["commonjs-dependency", "commonjs-entry"],
-  "native-addon": ["native-addon"],
-};
+export function refusal(
+  format: string,
+  importer: string,
+  target: string,
+): string | undefined {
+  if (format !== "commonjs") {
+    return format === "native-addon" ? "native-addon" : undefined;
+  }
+  return packageDirectory(importer) === packageDirectory(target)
+    ? "commonjs-dependency"
+    : "commonjs-entry";
+}
 
 /** The class of a lookup that selected no file. */
 export function hostFailure(finding: Diagnostic | undefined): {
