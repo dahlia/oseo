@@ -7,7 +7,8 @@ positional `--test-shard=INDEX/2` to four weighted shards, and macOS from
 four positional shards to six weighted ones. *tools/node-shard.ts* now
 assigns files on both hosts by the weights in *tools/node-shard-costs.ts*.
 The dedicated macOS Array job and the unsharded Windows job are unchanged.
-Linux later moved to five shards; see [*Fifth Linux shard*](#fifth-linux-shard).
+Later passes moved Linux to [five shards](#fifth-linux-shard) and macOS to
+[seven shards](#seventh-macos-shard).
 
 
 Problem
@@ -283,8 +284,58 @@ so CI observations can lower or raise them.
 The fifth shard adds one hosted Ubuntu job to a run. U48 in *PLAN-GATE.md*
 counts those jobs against the slots a run receives, so the job can wait where
 four would not have. *CONTRIBUTING.md*, the workflow template, and the checks
-in *tests/macos-lanes.test.ts* carry the new total. The macOS total and lanes
-are unchanged.
+in *tests/macos-lanes.test.ts* carried the new total. That change kept the
+macOS total and lanes in use at the time.
+
+
+Seventh macOS shard
+-------------------
+
+On the runtime migration integration tree at `162381b7b`, the longest
+macOS shard modeled at 2,399 seconds including setup. That left one second
+under the 2,400-second limit before the PKG-3B and PKG-3C files. The
+current weights, file inventory, worker widths, and limit give these
+predictions in shard order:
+
+| Placement                 | Modeled seconds including setup                        |
+| ------------------------- | ------------------------------------------------------ |
+| Linux 5, before and after | 2,223, 2,221, 2,223, 2,222, 2,223                      |
+| macOS 5                   | 2,864, 2,861, 2,873, 2,870, 2,873                      |
+| macOS 6, before           | 2,397, 2,392, 2,395, 2,398, 2,395, 2,399               |
+| macOS 7, chosen           | 2,079, 2,090, 2,095, 2,080, 2,088, 2,094, 2,093        |
+| macOS 8                   | 1,834, 1,828, 1,833, 1,820, 1,834, 1,823, 1,826, 1,836 |
+
+Six shards have a lower bound of 2,348 seconds, even if their 12 workers
+could divide the sum of file weights evenly. Seven give 305 seconds of
+headroom under the frozen limit. Eight give more room per job and raise
+the configured hosted-lane maximum to 5,526 seconds in the lane model.
+
+The split adds one job to the existing five hosted lanes. The six- and
+eight-Mac configurations reserve two of those five for sanitizer suites.
+Of the other three, two chain three ordinary Node shards each, and the
+third chains shard 7 after the exhaustive RegExp job, followed by the
+Array and Deno jobs. The `native` aggregate now requires the seven macOS
+shards and the five Linux shards. Avrea's `four` mode selects Node shards
+1/7 and 6/7 as the two independent Node lane heads. Its `eight` mode adds
+four successors as before. Shard 7 uses the ordinary hosted route.
+
+For lane placement, replay each new shard in sorted path order on two
+workers. Use the median available macOS duration from *node-file-costs.tsv*
+for a measured file and the current macOS weight or fallback for a file
+without an observation. Add 60 seconds and round up. This gives 1,850,
+1,812, 1,791, 1,751, 1,752, 1,848, and 1,867 seconds for the seven new
+jobs in *tools/macos-job-costs.ts*. The six old lane entries predate many
+files, so the change in lane totals reflects both the split and the cost
+refresh.
+
+| Hosted lanes                    | Previous costs and placement, s        | Seven shards, s                        |
+| ------------------------------- | -------------------------------------- | -------------------------------------- |
+| With eight configured Mac lanes | 3,714, 4,264, 3,607, 3,240, 3,950      | 4,672, 4,264, 3,607, 5,411, 5,393      |
+| Without Mac lanes               | 15,270, 19,540, 17,424, 16,662, 14,894 | 16,344, 19,160, 18,133, 17,076, 17,649 |
+
+The configured placement maximum rises from 4,264 to 5,411 seconds.
+These are model outputs based on checked-in data. Hosted macOS execution
+and wall times remain open.
 
 
 Reproduction
@@ -297,8 +348,30 @@ python3 docs/evidence/node-shards/model.py
 python3 docs/evidence/node-shards/model.py --emit
 ~~~~
 
-`--emit` prints the weight tables in *tools/node-shard-costs.ts*.
-*model.py* discovers files from the checked-out tree, so its maxima follow
-the tree it runs in. The lane maxima above come from the lane generator
-with the shard walls listed. The checked-in workflow reflects the six
-derived entries.
+`--emit` prints the original weight tables. *model.py* discovers files
+from the checked-out tree and reproduces the original calibration and
+placement analysis. To replay the current guard and lane models, use the
+checked-in TypeScript weights and lane generator:
+
+~~~~ sh
+mise exec -- node --input-type=module <<'JS'
+import {
+  modeledNodeShardSeconds, nodeShardInventory, selectNodeTestShard,
+} from "./tools/node-shard.ts";
+import { macosLaneEnds, macosLanes } from "./tools/generate-macos-lanes.ts";
+for (const [platform, totals] of [["linux", [5]], ["darwin", [5, 6, 7, 8]]]) {
+  const files = nodeShardInventory(process.cwd(), platform);
+  for (const total of totals) {
+    const walls = Array.from({ length: total }, (_, offset) => {
+      const shard = { index: offset + 1, total };
+      const selected = selectNodeTestShard(files, shard, platform);
+      return modeledNodeShardSeconds(selected, platform) + 60;
+    });
+    console.log(platform, total, walls);
+  }
+}
+for (const count of [0, 8]) {
+  console.log(count, macosLaneEnds(macosLanes(count)).slice(0, 5));
+}
+JS
+~~~~

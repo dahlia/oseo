@@ -401,8 +401,8 @@ test("every check name and concurrency policy is preserved", () => {
       "RegExp literals exhaustive (macos-latest, node)",
       "RegExp literals exhaustive (ubuntu-latest, node)",
       ...Array.from(
-        { length: 6 },
-        (_, index) => `test (macos-latest, node, ${index + 1}/6)`,
+        { length: 7 },
+        (_, index) => `test (macos-latest, node, ${index + 1}/7)`,
       ),
       ...Array.from(
         { length: 5 },
@@ -445,7 +445,7 @@ test("every check name and concurrency policy is preserved", () => {
   );
   assert.equal(
     names(after).filter((name) => !name.startsWith("release_")).length,
-    105,
+    106,
   );
   const { jobs: _beforeJobs, ...beforeHeader } = before;
   const { jobs: _afterJobs, ...afterHeader } = after;
@@ -498,8 +498,8 @@ test("every existing macOS job occurs once in five LPT chains", () => {
   const lanes = macosLanes();
   assert.equal(lanes.length, 5);
   const jobs = lanes.flat();
-  assert.equal(jobs.length, 54);
-  assert.equal(new Set(jobs.map((job) => job.id)).size, 54);
+  assert.equal(jobs.length, 55);
+  assert.equal(new Set(jobs.map((job) => job.id)).size, 55);
   assert.deepEqual(
     jobs.map((job) => job.name).toSorted(),
     macosJobs()
@@ -542,19 +542,20 @@ test("every existing macOS job occurs once in five LPT chains", () => {
   // The macOS native sanitizer shards replaced a stale native entry; see
   // docs/evidence/macos-sanitizer-split/README.md. The dedicated sanitizer
   // property job adds a planning allowance; see
-  // docs/evidence/regexp-literal-exhaustive/README.md. The six weighted
-  // Node shards replaced four stale positional entries with modeled walls;
+  // docs/evidence/regexp-literal-exhaustive/README.md. The weighted
+  // Node shards replaced stale positional entries with modeled walls;
   // see docs/evidence/node-shards/README.md. The five exhaustive RegExp
   // literal case shards raised this from 14184 with derived hosted
   // entries; see docs/evidence/regexp-literal-exhaustive/README.md. The
   // dedicated ordinary exhaustive RegExp literal job raised it from 15794
   // with a 2460-second allowance; see
-  // docs/evidence/regexp-exhaustive-node/README.md.
+  // docs/evidence/regexp-exhaustive-node/README.md. The seven-shard Node
+  // placement with refreshed lane costs models at 19160.
   assert.equal(
     Math.max(
       ...lanes.map((lane) => lane.reduce((sum, job) => sum + job.seconds, 0)),
     ),
-    19540,
+    19160,
   );
 });
 
@@ -845,7 +846,7 @@ test("Linux sanitizer split retains every suite and its preflight", () => {
   });
 });
 
-test("native aggregate explicitly requires all native and test262 jobs", () => {
+test("native aggregate requires all Node, native, and test262 shards", () => {
   const nativeIds = before.jobs.native!.needs;
   if (nativeIds == null || isString(nativeIds)) {
     throw new Error("Template aggregate requires a dependency list");
@@ -853,6 +854,7 @@ test("native aggregate explicitly requires all native and test262 jobs", () => {
   const expected = [
     ...nativeIds.filter(
       (id) =>
+        id !== "test_node_shard" &&
         id !== "test_array_constructor_macos" &&
         id !== "test_regexp_exhaustive_macos" &&
         id !== "test_sanitizer_macos",
@@ -898,7 +900,12 @@ test("native aggregate explicitly requires all native and test262 jobs", () => {
   assert.ok(needs.includes("test_regexp_exhaustive_linux"));
   assert.ok(needs.includes("test_regexp_exhaustive_macos_macos_node"));
   assert.ok(!needs.includes("test_regexp_exhaustive_macos"));
-  assert.equal(expected.length, 57);
+  assert.ok(needs.includes("test_node_shard_linux"));
+  assert.ok(!needs.includes("test_node_shard"));
+  for (let shard = 1; shard <= 7; shard++) {
+    assert.ok(needs.includes(`test_node_shard_macos_${shard}`));
+  }
+  assert.equal(expected.length, 65);
   assert.deepEqual(aggregate.steps[0]!.env, {
     RESULTS: "${{ toJSON(needs.*.result) }}",
   });
@@ -916,7 +923,9 @@ test("native aggregate explicitly requires all native and test262 jobs", () => {
             needs.map((id) =>
               id === "test_array_constructor_macos_macos_node" ||
               id === "test_regexp_exhaustive_macos_macos_node" ||
-              id === "test_regexp_exhaustive_linux"
+              id === "test_regexp_exhaustive_linux" ||
+              id === "test_node_shard_macos_7" ||
+              id === "test_node_shard_linux"
                 ? verdict
                 : "success",
             ),
@@ -955,7 +964,7 @@ test("aggregate follows additional dependencies in the source template", () => {
   const needs = workflow.jobs.native!.needs;
   assert.ok(needs != null && !isString(needs));
   assert.ok(needs.includes("test_sanitizer"));
-  assert.equal(needs.length, 58);
+  assert.equal(needs.length, 66);
 });
 
 test("committed workflow matches generator output exactly", () => {
@@ -983,7 +992,7 @@ test("Avrea opt-in keeps four starts and the existing chains", () => {
   const hosted = lanes.slice(0, 5).flat();
   const first = [
     "test_node_shard_macos_1",
-    "test_node_shard_macos_5",
+    "test_node_shard_macos_6",
     "test_regexp_exhaustive_macos_macos_node",
     "test_sanitizer_macos_macos_native_1",
   ];
@@ -992,7 +1001,7 @@ test("Avrea opt-in keeps four starts and the existing chains", () => {
     "test_node_shard_macos_2",
     "test_node_shard_macos_3",
     "test_node_shard_macos_4",
-    "test_node_shard_macos_6",
+    "test_node_shard_macos_5",
   ].toSorted();
   const runner = "avrea-macos-26-8-vcpu";
   const selected = (mode?: string, github = candidatePush, overflow?: string) =>
@@ -1073,7 +1082,7 @@ test("Avrea opt-in keeps four starts and the existing chains", () => {
   }
   assert.equal(
     names(workflow).filter((name) => !name.startsWith("release_")).length,
-    106,
+    107,
   );
 });
 
@@ -1096,8 +1105,8 @@ test("lane-count preview leaves the committed workflow alone", () => {
 test("one extra lane retains every job and aggregate dependency", () => {
   const lanes = macosLanes(1);
   assert.equal(lanes.length, 6);
-  assert.equal(lanes.flat().length, 54);
-  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 54);
+  assert.equal(lanes.flat().length, 55);
+  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 55);
   assert.ok(lanes[5]!.length > 0);
   assert.deepEqual(
     lanes[5]!
@@ -1530,12 +1539,10 @@ test("own-key cases lead the Mac lane with measured Mac seconds", () => {
     selfHostedProbeSeconds,
   );
   // The dedicated ordinary Array allowance also loads a hosted lane.
-  // The six weighted Node shards' modeled walls raised this from 8909,
-  // because the heavier hosted lanes leave more work to the Mac lane.
-  // The exhaustive RegExp literal case shards raised it from 9485, and
-  // the dedicated ordinary exhaustive RegExp literal allowance from 11051.
-  // Optimized native shards use unmeasured planning allowances.
-  assert.equal(Math.round(modeled), 12608);
+  // Heavier hosted lanes leave more work to the Mac lane. The refreshed
+  // ordinary Node placement raised this from 12608. See
+  // docs/evidence/node-shards/README.md.
+  assert.equal(Math.round(modeled), 12992);
 });
 
 test("hosted lanes take the jobs no Mac lane can run first", () => {
@@ -1552,7 +1559,7 @@ test("hosted lanes take the jobs no Mac lane can run first", () => {
     );
   }
   const ineligible = macosJobs().filter((job) => !macLaneEligible(job));
-  assert.equal(ineligible.length, 13);
+  assert.equal(ineligible.length, 14);
   for (const job of ineligible) {
     const lane = hosted.find((candidate) =>
       candidate.some((placed) => placed.id === job.id),
@@ -1576,14 +1583,12 @@ test("hosted lanes take the jobs no Mac lane can run first", () => {
   // replaced a stale 2,337-second entry with two shards derived from the
   // current suite; see docs/evidence/macos-sanitizer-split/README.md. The
   // dedicated sanitizer property job then chained a 1,812-second planning
-  // allowance on the property lane, whose 4,264 seconds are now the hosted
-  // floor, both with six Mac lanes and with the rented pair, which has no
-  // measured walls of its own yet; see
-  // docs/evidence/regexp-literal-exhaustive/README.md. The six weighted
-  // Node shards' modeled walls stay below that floor; see
-  // docs/evidence/node-shards/README.md.
-  assert.equal(Math.round(Math.max(...macosLaneEnds(macosLanes(6)))), 4264);
-  assert.equal(Math.round(Math.max(...macosLaneEnds(lanes))), 4264);
+  // allowance on the property lane, which modeled at 4,264 seconds; see
+  // docs/evidence/regexp-literal-exhaustive/README.md. With seven ordinary
+  // Node shards and updated lane estimates, a lane with three of those
+  // shards sets the maximum; see docs/evidence/node-shards/README.md.
+  assert.equal(Math.round(Math.max(...macosLaneEnds(macosLanes(6)))), 5411);
+  assert.equal(Math.round(Math.max(...macosLaneEnds(lanes))), 5411);
 });
 
 test("only a tested hosted entry reaches a hosted lane", () => {
@@ -1740,8 +1745,8 @@ test("availability decides the second machine's lanes too", async () => {
 test("three Mac lanes keep every job and the own-key lane", () => {
   const lanes = macosLanes(3);
   assert.equal(lanes.length, 8);
-  assert.equal(lanes.flat().length, 54);
-  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 54);
+  assert.equal(lanes.flat().length, 55);
+  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 55);
   for (const lane of lanes.slice(5)) assert.ok(lane.length > 0);
   assert.deepEqual(
     lanes
@@ -1824,8 +1829,8 @@ test("eight Mac lanes route each label with its own hosted fallback", () => {
   ]);
   const lanes = macosLanes(8);
   assert.equal(lanes.length, 13);
-  assert.equal(lanes.flat().length, 54);
-  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 54);
+  assert.equal(lanes.flat().length, 55);
+  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 55);
   for (const lane of lanes.slice(5)) assert.ok(lane.length > 0);
   // One readiness output, so one runner class, for the shared deadline.
   assert.deepEqual(
@@ -3416,7 +3421,7 @@ test("ordinary macOS Array keeps one hosted lane and deadline", () => {
     const commands = after.jobs[shard.id]!.steps.map((step) => step.run);
     assert.ok(
       commands.includes(
-        `mise run test:node:shard --shard=${shard.matrix.shard}/6`,
+        `mise run test:node:shard --shard=${shard.matrix.shard}/7`,
       ),
     );
   }
@@ -3487,7 +3492,7 @@ test("ordinary exhaustive RegExp literals keep one job per host", () => {
   }
 });
 
-test("ordinary Node shards cover five Linux and six macOS indices", () => {
+test("ordinary Node shards cover five Linux and seven macOS indices", () => {
   const linux = after.jobs.test_node_shard_linux!;
   assert.equal(linux["runs-on"], "ubuntu-latest");
   assert.deepEqual(
@@ -3504,13 +3509,13 @@ test("ordinary Node shards cover five Linux and six macOS indices", () => {
   );
   assert.deepEqual(
     entries(before.jobs.test_node_shard!),
-    Array.from({ length: 6 }, (_, index) => ({ shard: index + 1, total: 6 })),
+    Array.from({ length: 7 }, (_, index) => ({ shard: index + 1, total: 7 })),
   );
   assert.deepEqual(
     macosJobs()
       .filter((job) => job.sourceId === "test_node_shard")
       .map((job) => job.matrix),
-    Array.from({ length: 6 }, (_, index) => ({ shard: index + 1, total: 6 })),
+    Array.from({ length: 7 }, (_, index) => ({ shard: index + 1, total: 7 })),
   );
 });
 
