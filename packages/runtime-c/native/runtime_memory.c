@@ -198,7 +198,8 @@ static void trace_object(
                object->kind == OSEO_HEAP_WEAK_SET ||
                object->kind == OSEO_HEAP_WEAK_REF ||
                object->kind == OSEO_HEAP_FINALIZATION_REGISTRY_OBJECT ||
-               object->kind == OSEO_HEAP_DISPOSABLE_STACK) {
+               object->kind == OSEO_HEAP_DISPOSABLE_STACK ||
+               object->kind == OSEO_HEAP_NATIVE_HANDLE) {
         OseoOrdinaryObject *ordinary = (OseoOrdinaryObject *)object;
         mark_value(ordinary->prototype, worklist);
         if (ordinary->primitive_data) {
@@ -655,7 +656,8 @@ static void destroy_heap_object(OseoHeapObject *object) {
         object->kind == OSEO_HEAP_WEAK_SET ||
         object->kind == OSEO_HEAP_WEAK_REF ||
         object->kind == OSEO_HEAP_FINALIZATION_REGISTRY_OBJECT ||
-        object->kind == OSEO_HEAP_DISPOSABLE_STACK) {
+        object->kind == OSEO_HEAP_DISPOSABLE_STACK ||
+        object->kind == OSEO_HEAP_NATIVE_HANDLE) {
         OseoOrdinaryObject *ordinary = (OseoOrdinaryObject *)object;
         free(ordinary->properties);
         free(ordinary->private_elements);
@@ -834,6 +836,9 @@ static void collect(OseoContext *context) {
             *link = object->next;
             size_t *count = weak_record_count(context, object->kind);
             if (count != NULL) *count -= 1u;
+            if (object->kind == OSEO_HEAP_NATIVE_HANDLE) {
+                oseo_internal_ffi_handle_sweep(context, object);
+            }
             destroy_heap_object(object);
         }
     }

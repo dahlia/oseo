@@ -5980,4 +5980,5 @@ ${[
 }
 
 export { emitFfiAdapter, type FfiAdapterSource } from "./internal-ffi.ts";
+export { emitFfiTables } from "./ffi/static-table.ts";
 export { emitFfiHooks, ffiHookName, type FfiHookedEntry } from "./ffi/hook.ts";

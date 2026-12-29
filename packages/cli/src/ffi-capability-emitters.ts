@@ -16,7 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { emitFfiHooks, type FfiHookedEntry } from "@oseo/backend-c";
+import {
+  emitFfiHooks,
+  emitFfiTables,
+  type FfiHookedEntry,
+} from "@oseo/backend-c";
 import {
   findPrivateIntrinsic,
   type FfiCapability,
@@ -40,6 +44,7 @@ interface FfiCapabilityEmitter {
 }
 
 const emitters = {
+  table: { module: "oseo:private/table", emit: emitFfiTables },
   hook: { emit: (grants, _assets, entry) => emitFfiHooks(grants, entry) },
 } satisfies Partial<Record<FfiCapability["kind"], FfiCapabilityEmitter>>;
 

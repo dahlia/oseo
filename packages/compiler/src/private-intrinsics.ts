@@ -28,6 +28,7 @@ import {
   privateStringModule,
   privateStringModuleId,
 } from "./private-modules/string.ts";
+import { privateTableModule } from "./private-modules/table.ts";
 
 export type {
   PrivateIntrinsicActivation,
@@ -91,6 +92,7 @@ export const privateIntrinsicModules: PrivateIntrinsicModules = [
   privateStringModule,
   privateRealmModule,
   privateLeaseModule,
+  privateTableModule,
 ];
 
 const table = indexPrivateIntrinsics(privateIntrinsicModules);

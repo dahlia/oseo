@@ -753,6 +753,14 @@ struct OseoContext {
     size_t finalization_registry_count;
     size_t finalization_cell_count;
     /*
+     * Native resources whose handles a collection freed while they were
+     * open, in the order it freed them. The private record layout stays
+     * behind this public generated-code boundary. The collector only
+     * appends here, and the owning agent releases the queue outside it.
+     */
+    void *native_cleanup_head;
+    void *native_cleanup_tail;
+    /*
      * The current job's KeptAlive set. The private open-addressed layout
      * stays behind this public generated-code boundary; every occupied
      * slot is a strong root until the event loop clears it.

@@ -1,0 +1,20 @@
+import { acquireU8, writeLease, readLease } from "oseo:private/lease";
+import { general, fallback, scientific, exponent } from "./stdio.ffi.js";
+import { print } from "./format_probe.ffi.js";
+
+export function probe(mode, capacity, precision, value, index, Uint8) {
+  const data = acquireU8(64);
+  writeLease(data, 0, 88);
+  writeLease(data, 1, 89);
+  let count;
+  if (mode === 0) count = general(data, capacity, precision, value);
+  else if (mode === 1) count = scientific(data, capacity, precision, value);
+  else if (mode === 2) count = fallback(data, capacity, value);
+  else if (mode === 3) count = exponent(data, capacity, value);
+  else count = print(data, capacity, precision, value);
+  if (index >= 0) return readLease(data, index);
+  if (count < 0 || count >= capacity) return count;
+  const result = new Uint8(count);
+  for (var i = 0; i < count; i++) result[i] = readLease(data, i);
+  return result;
+}

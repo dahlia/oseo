@@ -348,6 +348,11 @@ deno test -A tests/runtime-ffi-scalars.test.ts \
   "deno test -A tests/runtime-ffi-capabilities.test.ts",
   "deno test -A tests/runtime-ffi-lease.test.ts",
   "deno test -A tests/property/ffi-lease.property.test.ts",
+  "deno test -A tests/runtime-ffi-table.test.ts",
+  "deno test -A tests/runtime-ffi-unicode-probe.test.ts",
+  "deno test -A tests/runtime-ffi-cstring.test.ts",
+  "deno test -A tests/runtime-ffi-format.test.ts",
+  "deno test -A tests/runtime-ffi-handles.test.ts",
   "deno test -A tests/runtime-ffi-hook.test.ts",
 ]
 

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { FfiBinding, FfiInteger } from "./internal-ffi.ts";
+import type { FfiBinding, FfiHandle, FfiInteger } from "./internal-ffi.ts";
 import type { PrivateFfiAdapter, RuntimeAsset, TargetName } from "./native.ts";
 
 /** Only the adapter prelude supplies the corresponding C definition. */
@@ -127,6 +127,49 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
       },
     ],
     [
+      "handles.h",
+      {
+        include: "handles.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "handles.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["context_create", "own probe_context * release context_free(int)"],
+          [
+            "context_measure",
+            "own probe_context * release context_free(int,out int64_t)",
+          ],
+          ["context_read", "int(handle probe_context * release context_free)"],
+          [
+            "context_sum",
+            "int(handle probe_context * release context_free," +
+              "handle probe_context * release context_free)",
+          ],
+          [
+            "session_open",
+            "status(int,out own probe_session release session_close," +
+              "out own probe_context * release context_free,out int)",
+          ],
+          ["session_read", "int(handle probe_session release session_close)"],
+          ["handle_calls", "int()"],
+          ["handles_created", "int()"],
+          ["handles_released", "int()"],
+        ]),
+      },
+    ],
+    [
+      "handles_other.h",
+      {
+        include: "handles_other.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "handles_other.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["other_create", "own probe_context * release context_free(int)"],
+        ]),
+      },
+    ],
+    [
       "ranges.h",
       {
         include: "ranges.h",
@@ -160,6 +203,50 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
         prototypes: new Map([
           ["utf16_checksum", "double(utf16[1],size_t)"],
           ["utf16_checksum_count_first", "double(size_t,utf16[0])"],
+        ]),
+      },
+    ],
+    [
+      "stdlib.h",
+      {
+        include: "stdlib.h",
+        featureMacros: [],
+        provider: { kind: "system", library: target.string },
+        typedefs: new Map(),
+        prototypes: new Map([["strtod", "double(cstring ascii,out end)"]]),
+      },
+    ],
+    [
+      "cstring_probe.h",
+      {
+        include: "cstring_probe.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "cstring_probe.c" },
+        typedefs: new Map(),
+        prototypes: new Map([["scan_probe", "double(cstring ascii,out end)"]]),
+      },
+    ],
+    [
+      "stdio.h",
+      {
+        include: "stdio.h",
+        featureMacros: [],
+        provider: { kind: "system", library: target.string },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["snprintf", "written int(out lease,size_t,format)"],
+        ]),
+      },
+    ],
+    [
+      "format_probe.h",
+      {
+        include: "format_probe.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "format_probe.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["print_probe", "written int(out lease,size_t,format)"],
         ]),
       },
     ],
@@ -215,25 +302,48 @@ export function resolveFfiHeader(
   return entry;
 }
 
+/** The release function is part of the reviewed prototype. */
+function handleSpelling(mode: "handle" | "own", handle: FfiHandle): string {
+  return `${mode} ${handle.cType} release ${handle.release}`;
+}
+
 /** Check the declared ABI before C checks the actual header's prototype. */
 export function admitsFfiBinding(
   header: FfiHeaderEntry,
   binding: FfiBinding,
 ): boolean {
   const { result } = binding;
+  if (binding.call?.kind === "cstring") {
+    return (
+      header.prototypes.get(binding.symbol) === "double(cstring ascii,out end)"
+    );
+  }
+  if (binding.call?.kind === "format") {
+    return (
+      header.prototypes.get(binding.symbol) ===
+      "written int(out lease,size_t,format)"
+    );
+  }
   const returnType =
     result === "void" || result === "int" || result === "double"
       ? result
-      : result.cType;
+      : result.kind === "handle"
+        ? handleSpelling("own", result)
+        : result.cType;
   const parameters = binding.parameters.map((parameter) => {
     if (parameter.kind === "output") {
       const { scalar, rangeIndex } = parameter;
       const type =
-        scalar === "int" || scalar === "double" ? scalar : scalar.cType;
+        scalar === "int" || scalar === "double"
+          ? scalar
+          : scalar.kind === "handle"
+            ? handleSpelling("own", scalar)
+            : scalar.cType;
       const bound = rangeIndex == null ? "" : `[${rangeIndex}]`;
       return `out ${type}${bound}`;
     }
     if (parameter.kind === "integer") return parameter.cType;
+    if (parameter.kind === "handle") return handleSpelling("handle", parameter);
     if (parameter.kind === "bytes" || parameter.kind === "utf16") {
       return `${parameter.kind}[${parameter.lengthIndex}]`;
     }

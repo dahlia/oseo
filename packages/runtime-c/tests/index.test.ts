@@ -23,8 +23,8 @@ import { cRuntimeProvider } from "../src/index.ts";
 
 test("provides the reviewed C runtime inputs", () => {
   const runtime = cRuntimeProvider.getRuntimeInput();
-  assert.equal(runtime.abiVersion, "m5-165");
-  assert.equal(runtime.assets.length, 57);
+  assert.equal(runtime.abiVersion, "m5-167");
+  assert.equal(runtime.assets.length, 60);
   assert.ok(
     runtime.assets.some(
       (asset) =>

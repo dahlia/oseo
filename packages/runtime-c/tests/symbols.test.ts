@@ -93,6 +93,12 @@ const privateRealmHeader = assets.find(
 const privateLeaseHeader = assets.find(
   (asset) => asset.name === "runtime_private_lease.h",
 );
+const privateTableHeader = assets.find(
+  (asset) => asset.name === "runtime_private_table.h",
+);
+const unicodeViewsHeader = assets.find(
+  (asset) => asset.name === "runtime_unicode_table_views.h",
+);
 const sources = assets.filter((asset) => asset.kind === "source");
 
 test("keeps the reviewed ordered runtime asset list", () => {
@@ -155,6 +161,9 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_agent.c"],
       ["source", "runtime_realm.c"],
       ["source", "runtime_ffi_lease.c"],
+      ["header", "runtime_private_table.h"],
+      ["header", "runtime_unicode_table_views.h"],
+      ["source", "runtime_ffi_handle.c"],
       ["source", "runtime_ffi_hook.c"],
     ],
   );
@@ -187,6 +196,7 @@ test("keeps the internal header out of the generated-code boundary", () => {
     }
     if (source.name === "runtime_string.c") {
       expected.push("runtime_unicode_tables.h");
+      expected.push("runtime_unicode_table_views.h");
     }
     if (source.name === "runtime_uri.c") {
       expected.push("runtime_uri_scan.generated.h");
@@ -216,10 +226,13 @@ test("defines each declared runtime symbol exactly once", () => {
   assert.ok(privateStringHeader);
   assert.ok(privateRealmHeader);
   assert.ok(privateLeaseHeader);
+  assert.ok(privateTableHeader && unicodeViewsHeader);
   const privateDeclarations = [
     ...parseFunctions(privateStringHeader.source),
     ...parseFunctions(privateRealmHeader.source),
     ...parseFunctions(privateLeaseHeader.source),
+    ...parseFunctions(privateTableHeader.source),
+    ...parseFunctions(unicodeViewsHeader.source),
   ];
   assert.deepEqual(
     privateDeclarations.map((entry) => entry.name),
@@ -246,6 +259,12 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_lease_write",
       "oseo_private_lease_close",
       "oseo_private_lease_release",
+      "oseo_private_table_key",
+      "oseo_private_table_index",
+      "oseo_private_table_count",
+      "oseo_private_table_invalid",
+      "oseo_private_table_bigint",
+      "oseo_private_unicode_uppercase_find",
     ],
   );
   const definitionCounts = new Map<string, number>();
