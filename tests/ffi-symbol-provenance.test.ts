@@ -1,0 +1,933 @@
+/*
+ * Oseo, an ahead-of-time compiler for JavaScript and TypeScript.
+ * Copyright (C) 2026 Hong Minhee <https://hongminhee.org/>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import {
+  NativeSymbolError,
+  prepareNativeRuntime,
+  runNativeUnits,
+  type NativeSymbolProvider,
+} from "../packages/cli/src/index.ts";
+import {
+  checkLinkedSymbols,
+  checkRuntimeArchive,
+  checkSdkArchives,
+  readNativeArchive,
+  type NativeFfiBinding,
+  type SdkSymbols,
+} from "../packages/cli/src/native-symbols.ts";
+import { darwinNames } from "../packages/cli/tools/generate-system-symbols.ts";
+import {
+  describeTarget,
+  ffiAdapterName,
+  targetForExecutionHost,
+  type CompilerHost,
+  type NativeSdk,
+  type RuntimeAsset,
+  type RuntimeInputProvider,
+  type TargetDescription,
+} from "../packages/compiler/src/index.ts";
+import { createDenoHost, createNodeHost } from "../packages/host/src/index.ts";
+import { cRuntimeProvider } from "../packages/runtime-c/src/index.ts";
+import {
+  hostCcLane,
+  nativeBuildConfiguration,
+  nativeToolchain,
+} from "./native-toolchain.ts";
+
+const concrete = Object.getOwnPropertyDescriptor(globalThis, "Deno")?.value
+  ? createDenoHost()
+  : createNodeHost();
+const nativeTarget = targetForExecutionHost(concrete.executionHost!);
+const skip = nativeTarget == null ? "requires a supported native host" : false;
+/** The host C compiler builds only for its own target. */
+const targets: readonly TargetDescription[] = hostCcLane
+  ? nativeTarget == null
+    ? []
+    : [nativeTarget]
+  : [
+      describeTarget("linux-x86_64-gnu"),
+      describeTarget("linux-aarch64-musl"),
+      describeTarget("macos-aarch64"),
+    ];
+const original = cRuntimeProvider.getRuntimeInput();
+const hash = (bytes: string | Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** Run one callback with a directory that disappears afterwards. */
+async function scratch(use: (directory: string) => Promise<void>) {
+  const directory = await realpath(
+    await mkdtemp(join(tmpdir(), "oseo-symbols-")),
+  );
+  try {
+    await use(directory);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+/** Compile each source to one member of a static archive. */
+async function archive(
+  parent: string,
+  target: TargetDescription,
+  sources: Readonly<Record<string, string>>,
+): Promise<Uint8Array> {
+  const directory = await mkdtemp(join(parent, "archive-"));
+  const paths = Object.keys(sources).map((name) => join(directory, name));
+  await Promise.all(
+    Object.values(sources).map((source, i) => writeFile(paths[i]!, source)),
+  );
+  const plan = nativeToolchain.createBuildPlan({
+    buildConfiguration: nativeBuildConfiguration,
+    generatedSourcePath: join(directory, "main.c"),
+    runtimeDirectory: directory,
+    runtimeSourcePaths: paths,
+    target,
+    workingDirectory: directory,
+  });
+  for (const request of plan.requests.slice(0, -1)) {
+    // eslint-disable-next-line no-await-in-loop -- Archive after compilation.
+    const result = await concrete.run(request);
+    assert.equal(result.exitStatus, 0, result.stderr);
+  }
+  return await readFile(plan.runtimeArchivePath!);
+}
+
+/** Build a one-archive SDK directory. */
+async function sdkOf(
+  directory: string,
+  target: TargetDescription,
+  bytes: Uint8Array,
+): Promise<NativeSdk> {
+  const root = await mkdtemp(join(directory, "sdk-"));
+  await writeFile(join(root, "provider.a"), bytes);
+  return {
+    id: "symbols-1",
+    directory: root,
+    target: target.name,
+    headers: [],
+    archives: [{ name: "provider.a", sha256: hash(bytes) }],
+    deploymentDependencies: [],
+  };
+}
+
+const checked = (target: TargetDescription, bytes: Uint8Array) =>
+  checkSdkArchives(target, [{ name: "provider.a", bytes }]);
+
+const kindsSource = `extern int needed(void);
+int strong(void) { return needed(); }
+__attribute__((weak)) int weakly(void) { return 2; }
+__attribute__((visibility("hidden"))) int hidden(void) { return 3; }
+__attribute__((common)) int tentative;
+static int local(void) { return 4; }
+int (*pointer)(void) = local;
+`;
+
+const versionedSource = `int impl_old(void);
+int impl_new(void);
+__asm__(".symver impl_old,api@V1\\n.symver impl_new,api@@V2");
+int impl_old(void) { return 1; }
+int impl_new(void) { return 2; }
+`;
+
+test(
+  "reads every definition kind in each object format",
+  { skip },
+  async () => {
+    await scratch(async (directory) => {
+      for (const target of targets) {
+        const elf = target.executableFormat === "elf";
+        const kindsOnly = { "kinds_with_a_long_member_name.c": kindsSource };
+        const sources = elf
+          ? { ...kindsOnly, "versions.c": versionedSource }
+          : kindsOnly;
+        // eslint-disable-next-line no-await-in-loop -- One target at a time.
+        const bytes = await archive(directory, target, sources);
+        const [kinds, versions] = readNativeArchive(target, bytes, "a");
+        assert.match(kinds!.name, /^(?:kinds_with_a_long_|runtime-0)/u);
+        const found = new Map(kinds!.symbols.map((s) => [s.name, s]));
+        assert.deepEqual(
+          ["strong", "weakly", "hidden", "tentative", "needed", "pointer"].map(
+            (name) => found.get(name)?.binding,
+          ),
+          // ASan replaces common storage with an instrumented definition.
+          [
+            "strong",
+            "weak",
+            "strong",
+            hostCcLane ? found.get("tentative")?.binding : "common",
+            "undefined",
+            "strong",
+          ],
+        );
+        assert.equal(found.get("hidden")?.hidden, true);
+        assert.equal(found.get("strong")?.hidden, false);
+        assert.equal(found.has("local"), false);
+        assert.deepEqual(kinds!.initializers, []);
+        if (!elf) continue;
+        assert.deepEqual(
+          versions!.symbols
+            .filter((symbol) => symbol.name === "api")
+            .map((symbol) => [symbol.version, symbol.versionedOnly])
+            .toSorted(),
+          [
+            ["V1", true],
+            ["V2", false],
+          ],
+        );
+      }
+    });
+  },
+);
+
+/** One archive per row, with the reason it is refused. */
+const collisions: readonly {
+  readonly sources: Readonly<Record<string, string>>;
+  readonly reason: RegExp;
+  readonly only?: TargetDescription["executableFormat"] | "linux-x86_64-gnu";
+}[] = [
+  {
+    sources: { "a.c": "void oseo_collect(void) {}\n" },
+    reason: /a strong definition of oseo_collect, .*Oseo runtime/u,
+  },
+  {
+    sources: { "a.c": "int oseo_ffi_m5_1_m0_b0(void) { return 0; }\n" },
+    reason: /oseo_ffi_m5_1_m0_b0, .*generated code/u,
+  },
+  {
+    sources: { "a.c": "int main(void) { return 0; }\n" },
+    reason: /strong definition of main, .*generated code/u,
+  },
+  {
+    sources: {
+      "a.c": `#include <stddef.h>
+void *malloc(size_t size) { (void)size; return NULL; }
+`,
+    },
+    reason: /strong definition of malloc, .*system libraries/u,
+  },
+  {
+    sources: {
+      "a.c": `#include <stddef.h>
+__attribute__((weak)) void free(void *value) { (void)value; }
+`,
+    },
+    reason: /weak definition of free, .*system libraries/u,
+  },
+  {
+    sources: { "a.c": "__attribute__((common)) int optind;\n" },
+    reason: /definition of optind, .*system libraries/u,
+  },
+  {
+    sources: {
+      "a.c": `#include <stddef.h>
+__attribute__((visibility("hidden"))) size_t strlen(const char *text) {
+  (void)text;
+  return 0;
+}
+`,
+    },
+    // Zig's musl takes this function from compiler-rt.
+    reason: /strong definition of strlen, .*(?:system|compiler runtime)/u,
+  },
+  {
+    sources: { "a.c": versionedSource.replaceAll("api@", "getenv@") },
+    reason: /versioned definition of getenv, .*versioned definition of getenv/u,
+    only: "elf",
+  },
+  {
+    // Only a reference from the first member would extract the second.
+    sources: {
+      "api.c": `int helper(void);
+int api(void) { return helper(); }
+`,
+      "helper.c": `int abs(int value);
+int helper(void) { return 1; }
+int abs(int value) { return value; }
+`,
+    },
+    reason: /provider\.a\((?:helper|runtime-1).*definition of abs/u,
+  },
+  {
+    sources: {
+      "a.c": "int twice(void) { return 1; }\n",
+      "b.c": "int twice(void) { return 2; }\n",
+    },
+    reason: /twice is defined more than once: provider\.a\(.*provider\.a\(/u,
+  },
+  {
+    sources: { "a.c": "int __udivti3(void) { return 1; }\n" },
+    reason: /__udivti3, which belongs to/u,
+  },
+  {
+    sources: {
+      "a.c": `extern int started(void);
+__attribute__((constructor)) static void start_up(void) { started(); }
+int api(void) { return 1; }
+`,
+    },
+    reason: /runs start_up outside any binding/u,
+  },
+  {
+    sources: {
+      "a.c": `extern int stopped(void);
+__attribute__((destructor)) static void shut_down(void) { stopped(); }
+`,
+    },
+    // Darwin registers the destructor from a generated constructor.
+    reason: /runs \S*(?:shut_down|GLOBAL_init|call_dtors)\S* outside/u,
+  },
+  {
+    sources: {
+      "a.c": `static int chosen(void) { return 1; }
+static int (*resolve(void))(void) { return chosen; }
+int api(void) __attribute__((ifunc("resolve")));
+`,
+    },
+    reason: /runs api outside any binding/u,
+    only: "linux-x86_64-gnu",
+  },
+];
+
+test("refuses collisions in each object format", { skip }, async () => {
+  await scratch(async (directory) => {
+    for (const target of targets) {
+      for (const { only, reason, sources } of collisions) {
+        if (
+          only != null &&
+          only !== target.name &&
+          only !== target.executableFormat
+        )
+          continue;
+        // eslint-disable-next-line no-await-in-loop -- One archive at a time.
+        const bytes = await archive(directory, target, sources);
+        assert.throws(
+          () => checked(target, bytes),
+          (error) => {
+            assert.ok(error instanceof NativeSymbolError);
+            assert.match(error.message, reason, target.name);
+            return true;
+          },
+          `${target.name}: ${reason.source}`,
+        );
+      }
+    }
+  });
+});
+
+test("a static musl link reserves hidden libc names", { skip }, async () => {
+  if (hostCcLane) return;
+  await scratch(async (directory) => {
+    const source = { "a.c": "int __lock(void) { return 1; }\n" };
+    const musl = describeTarget("linux-aarch64-musl");
+    const gnu = describeTarget("linux-x86_64-gnu");
+    const bytes = await archive(directory, musl, source);
+    assert.throws(() => checked(musl, bytes), /__lock, .*system libraries/u);
+    // glibc keeps its own `__lock` out of the shared library's interface.
+    assert.ok(
+      checked(gnu, await archive(directory, gnu, source)).has("__lock"),
+    );
+  });
+});
+
+test("refuses archives that it cannot inspect", { skip }, async () => {
+  await scratch(async (directory) => {
+    for (const target of targets) {
+      // eslint-disable-next-line no-await-in-loop -- One target at a time.
+      const bytes = await archive(directory, target, {
+        "a.c": "int api(void) { return 1; }\n",
+        "b.c": "int other(void) { return 2; }\n",
+      });
+      assert.deepEqual([...checked(target, bytes).keys()].toSorted(), [
+        "api",
+        "other",
+      ]);
+      for (const foreign of targets) {
+        if (foreign === target) continue;
+        assert.throws(
+          () => checked(foreign, bytes),
+          /is not a native object for/u,
+        );
+      }
+      const bitcode = Uint8Array.from(bytes);
+      const magic =
+        target.executableFormat === "elf"
+          ? [0x7f, 0x45, 0x4c, 0x46]
+          : [0xcf, 0xfa, 0xed, 0xfe];
+      const at = bitcode.findIndex((_, i) =>
+        magic.every((byte, j) => bitcode[i + j] === byte),
+      );
+      bitcode.set([0x42, 0x43, 0xc0, 0xde], at);
+      assert.throws(
+        () => checked(target, bitcode),
+        /is not a native object for/u,
+      );
+      // Damage may go unnoticed, but it never escapes as another error.
+      for (let i = 8; i < bytes.length; i += 37) {
+        const damaged = Uint8Array.from(bytes);
+        damaged[i] = damaged[i]! ^ 0xff;
+        for (const input of [bytes.subarray(0, i), damaged]) {
+          try {
+            checked(target, input);
+          } catch (error) {
+            assert.ok(error instanceof NativeSymbolError, String(error));
+          }
+        }
+      }
+    }
+  });
+});
+
+test("the Darwin list covers AArch64 C names", () => {
+  const names = darwinNames(`exports:
+  - targets:         [ x86_64-macos ]
+    symbols:         [ _intel_only ]
+  - targets:         [ x86_64-macos, arm64e-macos ]
+    symbols:         [ '$ld$hide$os10.4$_gone', '_open$NOCANCEL',
+                       _shared ]
+    weak-symbols:    [ _weakly ]
+    objc-classes:    [ NSThing ]
+`);
+  assert.deepEqual([...names], ["open", "shared", "weakly"]);
+});
+
+const inventory = (name: string) =>
+  new URL(`fixtures/ffi-inventory/${name}`, import.meta.url);
+const memcmpAdapter = ffiAdapterName(original.abiVersion, 2, 0);
+const consumer = `int sdk_answer(void);
+extern int sdk_weak(void);
+int runtime_answer(void);
+int runtime_answer(void) { return sdk_answer() + sdk_weak(); }
+`;
+const providerSources = {
+  "api.c": `int sdk_helper(void);
+int sdk_answer(void);
+__attribute__((weak)) int sdk_weak(void);
+int sdk_answer(void) { return sdk_helper() + 1; }
+__attribute__((weak)) int sdk_weak(void) { return 1; }
+`,
+  "helper.c": `int sdk_helper(void);
+int sdk_helper(void) { return 40; }
+`,
+  "unused.c": `int sdk_unused(void);
+int sdk_unused(void) { return 7; }
+`,
+};
+
+/** Adapters for a system, a bundled, and a replaceable symbol. */
+function composition(
+  assets: readonly RuntimeAsset[],
+  providerSdk: NativeSdk,
+): RuntimeInputProvider {
+  const entry = inventory("entry.ts");
+  const adapter = {
+    kind: "ffi-adapter" as const,
+    trustedEntries: [entry.href],
+  };
+  return {
+    getRuntimeInput: () => ({
+      ...original,
+      assets: [
+        ...original.assets,
+        { kind: "header", name: "gated.h", url: inventory("gated.h") },
+        { kind: "source", name: "gated.c", url: inventory("gated.c") },
+        ...assets,
+      ],
+      providerSdk,
+      generatedInputs: [
+        {
+          ...adapter,
+          moduleIndex: 0,
+          name: "internal_ffi_0.c",
+          logicalHeader: "math.h",
+          header: "math.h",
+          url: inventory("math.ffi.d.ts"),
+        },
+        {
+          ...adapter,
+          moduleIndex: 1,
+          name: "internal_ffi_1.c",
+          logicalHeader: "gated.h",
+          header: "gated.h",
+          provider: "gated.c",
+          url: inventory("gated.ffi.d.ts"),
+        },
+        {
+          ...adapter,
+          moduleIndex: 2,
+          name: "internal_ffi_2.c",
+          logicalHeader: "string.h",
+          header: "string.h",
+          url: new URL("fixtures/internal-ffi/bytes.ffi.d.ts", import.meta.url),
+        },
+        {
+          kind: "private-ffi-entry",
+          url: entry,
+          name: "inventory.c",
+          exportName: "probe",
+          symbol: "oseo_private_entry_inventory",
+        },
+      ],
+    }),
+  };
+}
+
+async function driverSource(): Promise<string> {
+  const source = await readFile(inventory("driver.c"), "utf8");
+  return source
+    .replace(
+      "int main(void) {",
+      `int runtime_answer(void);
+extern OseoResult ${memcmpAdapter}(OseoContext *, const OseoValue *, size_t);
+static OseoResult (*volatile compare)(
+    OseoContext *, const OseoValue *, size_t) = ${memcmpAdapter};
+
+int main(void) {`,
+    )
+    .replace(
+      "return valid ?",
+      "return valid && compare != NULL &&\n" +
+        "        runtime_answer() == 42 ?",
+    );
+}
+
+async function sourceAsset(
+  directory: string,
+  name: string,
+  source: string,
+): Promise<RuntimeAsset> {
+  const path = join(directory, name);
+  await writeFile(path, source);
+  return { kind: "source", name, url: pathToFileURL(path) };
+}
+
+/** Providers whose choice depends on the target or the test lane. */
+function expectedProviders(target: TargetDescription, member: RegExp) {
+  return (found: readonly NativeSymbolProvider[] | undefined) => {
+    const byName = new Map(found?.map((entry) => [entry.symbol, entry]));
+    assert.deepEqual(
+      [...byName.keys()],
+      [
+        "inventory_exponent",
+        "ldexp",
+        "memcmp",
+        "sdk_answer",
+        "sdk_helper",
+        "sdk_weak",
+      ],
+    );
+    assert.deepEqual(byName.get("inventory_exponent"), {
+      symbol: "inventory_exponent",
+      kind: "bundled",
+      source: "gated.c",
+    });
+    const system = {
+      "linux-x86_64-gnu": { math: "libm.so.6", string: "libc.so.6" },
+      "linux-aarch64-musl": { math: "libc.a", string: undefined },
+      "macos-aarch64": {
+        math: "/usr/lib/libSystem.B.dylib",
+        string: "/usr/lib/libSystem.B.dylib",
+      },
+    }[target.name];
+    const ldexp = byName.get("ldexp");
+    assert.deepEqual(ldexp, {
+      symbol: "ldexp",
+      kind: "system",
+      library: system.math,
+    });
+    const memcmp = byName.get("memcmp");
+    if (hostCcLane && target.operatingSystem === "linux") {
+      // ASan's shared runtime intercepts the call.
+      assert.ok(memcmp?.kind === "system" || memcmp?.kind === "toolchain");
+      assert.match(memcmp.library, /^lib(?:asan\.so\.\d+|c\.so\.6)$/u);
+    } else {
+      // Zig's checked builds take memcmp from compiler-rt on every target.
+      const replaced =
+        !hostCcLane &&
+        (system.string == null || nativeBuildConfiguration === "checked");
+      assert.deepEqual(memcmp, {
+        symbol: "memcmp",
+        kind: replaced ? "toolchain" : "system",
+        library: replaced ? "compiler_rt" : system.string,
+      });
+    }
+    for (const symbol of ["sdk_answer", "sdk_helper", "sdk_weak"]) {
+      const provider = byName.get(symbol);
+      assert.ok(provider?.kind === "sdk");
+      assert.equal(provider.archive, "provider.a");
+      if (symbol === "sdk_helper") assert.match(provider.member, member);
+    }
+  };
+}
+
+test(
+  "a build reports the provider of each linked symbol",
+  { skip },
+  async () => {
+    await scratch(async (directory) => {
+      const target = nativeTarget!;
+      const sdk = await sdkOf(
+        directory,
+        target,
+        await archive(directory, target, providerSources),
+      );
+      const runtime = composition(
+        [await sourceAsset(directory, "consumer.c", consumer)],
+        sdk,
+      );
+      const source = await driverSource();
+      const run = async (prepared: boolean) =>
+        await runNativeUnits(
+          {
+            sources: [{ source, sourceName: "driver.c" }],
+            prebuiltObjectPaths: [],
+          },
+          "driver.c",
+          concrete,
+          nativeToolchain,
+          prepared ? "enabled" : "disabled",
+          prepared
+            ? await prepareNativeRuntime(
+                concrete,
+                nativeToolchain,
+                target,
+                runtime,
+                nativeBuildConfiguration,
+              )
+            : undefined,
+          nativeBuildConfiguration,
+          undefined,
+          runtime,
+        );
+      const expected = expectedProviders(target, /^(?:helper-|runtime-1)/u);
+      // The second build links the archive that the first one published.
+      for (const prepared of [true, true, false]) {
+        // eslint-disable-next-line no-await-in-loop -- Cold, then warm.
+        const result = await run(prepared);
+        assert.equal(result.exitStatus, 0, result.stderr);
+        expected(result.nativeSymbols);
+      }
+    });
+  },
+);
+
+/** Build the composition by hand, without the product's checks. */
+async function link(
+  directory: string,
+  target: TargetDescription,
+  runtime: RuntimeInputProvider,
+) {
+  const prepared = await prepareNativeRuntime(
+    concrete,
+    nativeToolchain,
+    target,
+    runtime,
+    nativeBuildConfiguration,
+  );
+  const build = await mkdtemp(join(directory, "build-"));
+  await prepared.providerSdk!.stage(build);
+  await Promise.all(
+    prepared.assets.map((a) => writeFile(join(build, a.name), a.contents)),
+  );
+  const source = join(build, "driver.c");
+  await writeFile(source, await driverSource());
+  const plan = nativeToolchain.createBuildPlan({
+    buildConfiguration: nativeBuildConfiguration,
+    compilerPath: prepared.compilerPath,
+    environment: prepared.toolchainEnvironment,
+    generatedSourcePath: source,
+    linkInputs: prepared.providerSdk!.linkInputs,
+    runtimeDirectory: build,
+    runtimeSourcePaths: prepared.assets
+      .filter((a) => a.kind === "source")
+      .map((a) => join(build, a.name)),
+    target,
+    workingDirectory: build,
+  });
+  for (const request of plan.requests) {
+    // eslint-disable-next-line no-await-in-loop -- Build in plan order.
+    const result = await concrete.run(request);
+    assert.equal(result.exitStatus, 0, result.stderr);
+  }
+  return { plan, prepared };
+}
+
+test("cross-links report the same providers", { skip }, async () => {
+  if (hostCcLane) return;
+  await scratch(async (directory) => {
+    for (const target of targets) {
+      if (target.name === nativeTarget!.name) continue;
+      // eslint-disable-next-line no-await-in-loop -- One target at a time.
+      const bytes = await archive(directory, target, providerSources);
+      // eslint-disable-next-line no-await-in-loop -- One target at a time.
+      const { plan, prepared } = await link(
+        directory,
+        target,
+        composition(
+          // eslint-disable-next-line no-await-in-loop -- As above.
+          [await sourceAsset(directory, "consumer.c", consumer)],
+          // eslint-disable-next-line no-await-in-loop -- As above.
+          await sdkOf(directory, target, bytes),
+        ),
+      );
+      const { symbols } = prepared.providerSdk!;
+      const bindings = prepared.ffiBindings!;
+      // eslint-disable-next-line no-await-in-loop -- As above.
+      const references = await checkRuntimeArchive(
+        target,
+        plan.runtimeArchivePath!,
+        symbols,
+        bindings,
+      );
+      const inspect = (records: readonly NativeFfiBinding[]) =>
+        checkLinkedSymbols(
+          target,
+          plan.executablePath,
+          symbols,
+          records,
+          references,
+        );
+      // eslint-disable-next-line no-await-in-loop -- As above.
+      const found = await inspect(bindings);
+      expectedProviders(target, /^helper-/u)(found);
+      // The same image is refused when the record names another provider.
+      const ldexp = bindings.find((b) => b.symbol === "ldexp")!;
+      const recorded: readonly NativeFfiBinding[] = [
+        { ...ldexp, symbol: "sdk_answer" },
+        target.abi === "musl"
+          ? // compiler-rt also supplies memcpy, which has no reviewed entry.
+            { ...ldexp, symbol: "memcpy" }
+          : {
+              ...ldexp,
+              provider: { kind: "system", library: "/usr/lib/libz.1.dylib" },
+            },
+      ];
+      for (const record of recorded) {
+        // eslint-disable-next-line no-await-in-loop -- As above.
+        await assert.rejects(
+          inspect([record]),
+          /did not come from its recorded provider/u,
+        );
+      }
+    }
+  });
+});
+
+test(
+  "refuses collisions before any tool or before the link",
+  { skip },
+  async () => {
+    await scratch(async (directory) => {
+      const target = nativeTarget!;
+      let commands: string[][] = [];
+      const host: CompilerHost = {
+        ...concrete,
+        async run(request) {
+          commands.push([...request.args]);
+          return await concrete.run(request);
+        },
+      };
+      const run = async (
+        sources: Readonly<Record<string, string>>,
+        bundled: string,
+      ) => {
+        const sdk = await sdkOf(
+          directory,
+          target,
+          await archive(directory, target, sources),
+        );
+        const asset = await sourceAsset(directory, "consumer.c", bundled);
+        commands = [];
+        return await runNativeUnits(
+          {
+            sources: [
+              {
+                source: `int runtime_answer(void);
+int main(void) { return runtime_answer() == 42 ? 0 : 1; }
+`,
+                sourceName: "driver.c",
+              },
+            ],
+            prebuiltObjectPaths: [],
+          },
+          "driver.c",
+          host,
+          nativeToolchain,
+          "disabled",
+          undefined,
+          nativeBuildConfiguration,
+          undefined,
+          {
+            getRuntimeInput: () => ({
+              abiVersion: original.abiVersion,
+              assets: [asset],
+              providerSdk: sdk,
+            }),
+          },
+        );
+      };
+      const linked = () =>
+        commands.some((args) => args.includes("oseo-sdk/provider.a"));
+      const refused = async (
+        reason: RegExp,
+        sources: Readonly<Record<string, string>>,
+        bundled: string = consumer,
+      ) => {
+        const result = await run(sources, bundled);
+        assert.notEqual(result.exitStatus, 0);
+        assert.match(result.stderr, reason);
+        assert.ok(!linked());
+      };
+      await refused(/strong definition of oseo_collect/u, {
+        "a.c": "void oseo_collect(void) {}\n",
+      });
+      assert.deepEqual(commands, []);
+      // Only the built archive shows what a bundled source defines.
+      await refused(
+        /defines sdk_helper, which the runtime member \S+ also defines/u,
+        providerSources,
+        `${consumer}int sdk_helper(void);
+int sdk_helper(void) { return 0; }
+`,
+      );
+      assert.ok(commands.length > 0);
+      // The linker would silently keep whichever weak definition came first.
+      await refused(/runtime needs sdk_weak, .*more than once/u, {
+        ...providerSources,
+        "other.c": `__attribute__((weak)) int sdk_weak(void);
+int sdk_weak(void) { return 9; }
+`,
+      });
+      await refused(
+        /runtime member \S+ defines abs, .*system libraries/u,
+        providerSources,
+        `${consumer}int abs(int value);
+int abs(int value) { return value; }
+`,
+      );
+      const accepted = await run(providerSources, consumer);
+      assert.equal(accepted.exitStatus, 0, accepted.stderr);
+      assert.ok(linked());
+      assert.deepEqual(
+        accepted.nativeSymbols?.map((entry) => entry.symbol),
+        ["sdk_answer", "sdk_helper", "sdk_weak"],
+      );
+    });
+  },
+);
+
+test(
+  "an executable that replaces a libc symbol is refused",
+  {
+    skip:
+      nativeTarget == null ||
+      nativeTarget.operatingSystem !== "linux" ||
+      hostCcLane
+        ? "requires a supported native host"
+        : false,
+  },
+  async () => {
+    await scratch(async (directory) => {
+      const target = nativeTarget!;
+      // Link without the archive check, as a libc newer than the table would.
+      const build = await mkdtemp(join(directory, "build-"));
+      const files = {
+        "driver.c": `#include <stdlib.h>
+int main(void) {
+  void *volatile kept = malloc(1);
+  free(kept);
+  return 0;
+}
+`,
+        "shadow.c": `#include <stddef.h>
+void *malloc(size_t size) { (void)size; return NULL; }
+void free(void *value) { (void)value; }
+`,
+      };
+      await Promise.all(
+        Object.entries(files).map(([name, source]) =>
+          writeFile(join(build, name), source),
+        ),
+      );
+      const plan = nativeToolchain.createBuildPlan({
+        buildConfiguration: nativeBuildConfiguration,
+        generatedSourcePath: join(build, "driver.c"),
+        runtimeDirectory: build,
+        runtimeSourcePaths: [join(build, "shadow.c")],
+        target,
+        workingDirectory: build,
+      });
+      for (const request of plan.requests) {
+        // eslint-disable-next-line no-await-in-loop -- Build in plan order.
+        const result = await concrete.run(request);
+        assert.equal(result.exitStatus, 0, result.stderr);
+      }
+      const unlisted: SdkSymbols = new Map([
+        [
+          "malloc",
+          [
+            {
+              name: "malloc",
+              binding: "strong",
+              version: undefined,
+              hidden: false,
+              versionedOnly: false,
+              archive: "provider.a",
+              member: "shadow.o",
+            },
+          ],
+        ],
+      ]);
+      await assert.rejects(
+        checkLinkedSymbols(
+          target,
+          plan.executablePath,
+          unlisted,
+          [],
+          new Set(),
+        ),
+        /malloc from provider\.a\(shadow\.o\) replaces a symbol/u,
+      );
+    });
+  },
+);
+
+test("a build without native inputs reports nothing", { skip }, async () => {
+  const result = await runNativeUnits(
+    {
+      sources: [
+        { source: "int main(void) { return 0; }\n", sourceName: "driver.c" },
+      ],
+      prebuiltObjectPaths: [],
+    },
+    "driver.c",
+    concrete,
+    nativeToolchain,
+    "enabled",
+    undefined,
+    nativeBuildConfiguration,
+  );
+  assert.equal(result.exitStatus, 0, result.stderr);
+  assert.equal(Object.hasOwn(result, "nativeSymbols"), false);
+});

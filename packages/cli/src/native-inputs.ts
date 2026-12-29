@@ -36,11 +36,14 @@ import type {
   TargetDescription,
 } from "@oseo/compiler";
 import { nativeArchivePaths } from "@oseo/compiler";
+import { checkSdkArchives, type SdkSymbols } from "./native-symbols.ts";
 
 /** The bytes stay private so no caller can mutate the next build's copy. */
 export interface PreparedProviderSdk {
   readonly sdk: NativeSdk;
   readonly linkInputs: NativeLinkInputs;
+  /** Definitions in the approved archives, checked for collisions. */
+  readonly symbols: SdkSymbols;
   stage(directory: string): Promise<void>;
   verify(directory?: string): Promise<void>;
 }
@@ -175,9 +178,15 @@ export async function captureProviderSdk(
   });
   nativeArchivePaths(target, linkInputs);
   const contents = await readSdk(directory, files);
+  const archiveNames = new Set(linkInputs.archives);
+  const symbols = checkSdkArchives(
+    target,
+    contents.filter(({ name }) => archiveNames.has(name)),
+  );
   return Object.freeze({
     sdk,
     linkInputs,
+    symbols,
     async stage(build: string) {
       const destination = join(build, "oseo-sdk");
       await mkdir(destination);
