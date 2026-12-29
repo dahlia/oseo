@@ -86,6 +86,8 @@ static int event_codes[EVENT_LIMIT - EVENT_BASE];
 static size_t event_count;
 static size_t then_reads;
 static bool then_is_callable;
+/* Whether a read of `then` first queues an ordinary promise job. */
+static bool then_queues_job;
 static struct {
     int status;
     uint64_t token;
@@ -146,6 +148,19 @@ static OseoResult dispatch(
     }
     case THEN_GETTER:
         then_reads += 1u;
+        if (then_queues_job) {
+            OseoValue job[2] = {oseo_undefined(), oseo_undefined()};
+            OseoRootFrame frame = {NULL, job, 2u};
+            oseo_roots_push(context, &frame);
+            job[0] =
+                require_normal(oseo_private_realm_create_promise(context));
+            require_normal(oseo_private_realm_resolve_promise(context,
+                job[0], oseo_undefined()));
+            job[1] = function(context, TIMER_B);
+            require_normal(oseo_promise_then(context, job[0], job[1],
+                oseo_undefined()));
+            oseo_roots_pop(context, &frame);
+        }
         if (then_is_callable) result.value = live[THEN_FUNCTION];
         return result;
     case THENABLE_THEN: {
@@ -275,6 +290,7 @@ static void world_open(World *world, bool deterministic, bool collect) {
     event_count = 0u;
     then_reads = 0u;
     then_is_callable = false;
+    then_queues_job = false;
     live[FALLBACK] = require_normal(oseo_object_create(context, oseo_null()));
     live[REASON] = require_normal(oseo_object_create(context, oseo_null()));
     live[SNAPSHOT] = require_normal(
@@ -1407,6 +1423,110 @@ static void check_promise_realm(void) {
 }
 
 /*
+ * A read of `then` on the result queues an ordinary job before the
+ * promise settles. The reserved reactions join the queue behind that
+ * job, which is neither lost nor overtaken.
+ */
+static void check_job_order(void) {
+    World world;
+    world_open(&world, true, collecting);
+    OseoContext *context = &world.context;
+    observe_then(context, false);
+    then_queues_job = true;
+    DeterministicCompletionPlan plan = plan_of(
+        DETERMINISTIC_COMPLETION_ON_WAIT, OSEO_COMPLETION_OK);
+    start(&world, &plan);
+    react(context, true);
+    react(context, false);
+    run_loop(&world);
+    assert(then_reads == 1u && event_count == 3u);
+    assert(event_codes[0] == TIMER_B && event_codes[1] == FULFILLED_A &&
+        event_codes[2] == FULFILLED_B);
+    expect_bytes(live[EVENT_BASE + 1], 8u);
+    assert(live[EVENT_BASE + 1] == live[EVENT_BASE + 2]);
+    world_close(&world);
+}
+
+/*
+ * A root after the first two can be replaced before publication, and
+ * the operation then keeps the replacement alive and hands it to the
+ * mapping. The promise and the fallback cannot be replaced.
+ */
+static void check_replaced_root(void) {
+    static const OseoOperationClass mapped = {
+        0u, 0u, NULL, NULL, NULL, native_settle,
+    };
+    World world;
+    world_open(&world, true, collecting);
+    OseoContext *context = &world.context;
+    OseoCompletionQueue *queue = NULL;
+    require_normal(
+        oseo_internal_ffi_completion_queue_acquire(context, &queue));
+    live[PROMISE] =
+        require_normal(oseo_private_realm_create_promise(context));
+    mark(context, live[REASON], 41.0);
+    live[ARGUMENT_2] =
+        require_normal(oseo_object_create(context, oseo_null()));
+    mark(context, live[ARGUMENT_2], 43.0);
+    const OseoValue roots[3] = {live[PROMISE], live[FALLBACK], live[REASON]};
+    OseoOperation *operation = NULL;
+    require_normal(oseo_internal_ffi_operation_prepare(context, &mapped,
+        roots, 3u, &operation));
+    oseo_internal_ffi_operation_set_root(operation,
+        OSEO_OPERATION_ROOT_PROMISE, live[ARGUMENT_2]);
+    oseo_internal_ffi_operation_set_root(operation,
+        OSEO_OPERATION_ROOT_FALLBACK, live[ARGUMENT_2]);
+    oseo_internal_ffi_operation_set_root(operation, 3u, live[ARGUMENT_2]);
+    oseo_internal_ffi_operation_set_root(operation, 2u, live[ARGUMENT_2]);
+    const uint64_t token =
+        oseo_internal_ffi_operation_publish(context, operation);
+    assert(oseo_internal_ffi_operation_request_cancel(context, token));
+    assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_CANCELLED,
+        0, NULL, 0u, 0u));
+    react(context, true);
+    react(context, false);
+    live[PROMISE] = oseo_undefined();
+    live[REASON] = oseo_undefined();
+    live[ARGUMENT_2] = oseo_undefined();
+    oseo_collect(context);
+    run_loop(&world);
+    expect_events(REJECTED_A, REJECTED_B);
+    assert(marked(context, live[EVENT_BASE], 43.0));
+    oseo_ffi_completion_queue_release(queue);
+    world_close(&world);
+}
+
+/*
+ * A realm that belongs to an agent cluster cannot own an operation: the
+ * cluster's wait is not the one a completion wakes. Preparing is a host
+ * diagnostic that reserves nothing.
+ */
+static void check_cluster_agent(void) {
+    OseoContext context;
+    oseo_context_init(&context, "completion.c", 12u);
+    context.collect_every_safepoint = collecting;
+    OseoValue slots[2] = {oseo_undefined(), oseo_undefined()};
+    OseoRootFrame frame = {NULL, slots, 2u};
+    oseo_roots_push(&context, &frame);
+    require_normal(oseo_test262_host_install(&context, NULL, 0u));
+    slots[0] = require_normal(oseo_private_realm_create_promise(&context));
+    slots[1] = require_normal(oseo_object_create(&context, oseo_null()));
+    OseoOperation *operation = NULL;
+    expect_diagnostic(&context, oseo_internal_ffi_operation_prepare(&context,
+        &deterministic_completion_class, slots, 2u, &operation));
+    assert(operation == NULL);
+    OseoOperationCounts counts;
+    oseo_internal_ffi_operation_counts(&context, &counts);
+    assert(counts.prepared == 0u && counts.in_flight == 0u);
+    require_normal(oseo_private_realm_reject_promise(&context, slots[0],
+        slots[1]));
+    assert(oseo_promise_state(slots[0]) == OSEO_PROMISE_REJECTED);
+    oseo_roots_pop(&context, &frame);
+    oseo_context_destroy(&context);
+    assert(oseo_ffi_completion_live_queues() == 0u);
+}
+
+/*
  * A start needs a clock that another thread can wake. With both wakeup
  * facilities of the platform adapter unavailable, preparing an operation
  * is a host diagnostic that reserves nothing, and the promise stays its
@@ -1467,6 +1587,9 @@ static void check_path(const Path *selected) {
         check_wakeup_required();
         check_null_request();
         check_promise_realm();
+        check_job_order();
+        check_replaced_root();
+        check_cluster_agent();
         for (size_t i = 0; i < 20u; ++i) check_blocking(i % 2u == 0u);
         const size_t cancelled = check_cancellation_race(40u);
         printf("%s: %zu of 40 raced cancellations won%s\n", path->name,
