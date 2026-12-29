@@ -17,6 +17,7 @@
  */
 
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import {
   link,
   mkdir,
@@ -33,6 +34,7 @@ import { join } from "node:path";
 import { platform } from "node:process";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import {
   createFileModuleResolution,
@@ -271,5 +273,66 @@ test(
       assert.deepEqual(result.diagnostics[0]?.packageProvenance, {
         classification: { category: "resolution", reason: "invalid-file-url" },
       });
+    }),
+);
+
+test("rejects contradictory file and ancestor directory observations", () =>
+  temporaryTree(async (file) => {
+    const directory = file("parent");
+    const child = file("parent/child.mjs");
+    await writeFile(directory, "");
+    const fileFirst = createPackageIndex();
+    assert.equal((await fileFirst.probe(directory.href)).kind, "file");
+    await rm(directory);
+    await mkdir(directory);
+    await writeFile(child, "export {};");
+    assert.equal((await fileFirst.probe(child.href)).kind, "io-error");
+
+    const childFirst = createPackageIndex();
+    assert.equal((await childFirst.probe(child.href)).kind, "file");
+    await rm(directory, { recursive: true });
+    await writeFile(directory, "");
+    assert.equal((await childFirst.probe(directory.href)).kind, "io-error");
+    assert.equal((await childFirst.read(child.href)).kind, "io-error");
+  }));
+
+test(
+  "does not substitute a different file for an invalid UTF-8 real path",
+  { skip: platform !== "linux" },
+  () =>
+    temporaryTree(async (file) => {
+      // Both hosts use Node.js to create a path with raw invalid UTF-8 bytes.
+      const writeFixture = `
+      const { symlinkSync, writeFileSync } = require("node:fs");
+      const directory = process.argv[1];
+      const invalid = Buffer.from([0xff]);
+      const filename = Buffer.concat([
+        Buffer.from(directory + "/target-"),
+        invalid,
+        Buffer.from(".mjs"),
+      ]);
+      writeFileSync(filename, "original");
+      symlinkSync(filename, directory + "/alias.mjs");
+    `;
+      await promisify(execFile)("node", [
+        "-e",
+        writeFixture,
+        fileURLToPath(file("")),
+      ]);
+      const replacement = file("target-\uFFFD.mjs");
+      const alias = file("alias.mjs");
+      await writeFile(replacement, "export const replacement = true;");
+
+      const resolution = createFileModuleResolution(createPackageIndex());
+      const result = await resolution.resolveEntry(alias.href);
+      assert.equal(result.canonicalId, undefined);
+      assert.equal(
+        result.diagnostics[0]?.packageProvenance?.classification.reason,
+        "unreadable-file",
+      );
+      assert.equal(
+        (await resolution.resolveEntry(replacement.href)).canonicalId,
+        replacement.href,
+      );
     }),
 );

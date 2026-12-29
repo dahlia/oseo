@@ -249,8 +249,15 @@ export function createIndexedFileModuleResolution(
       return { observation: { observedUrl, outcome: "missing" } };
     }
     if (file.kind === "io-error") {
+      const path = await index.probe(observedUrl);
       return {
-        observation: { observedUrl, outcome: "unreadable" },
+        observation: {
+          observedUrl,
+          outcome: "unreadable",
+          ...("canonicalUrl" in path
+            ? { canonicalUrl: path.canonicalUrl }
+            : null),
+        },
         error: file.message,
       };
     }

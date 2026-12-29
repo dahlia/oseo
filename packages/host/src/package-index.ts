@@ -18,6 +18,7 @@
 
 import { type BigIntStats, constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** An expected failure observing a path in the package index. */
@@ -100,6 +101,14 @@ function sameFile(left: BigIntStats, right: BigIntStats): boolean {
   return left.dev === right.dev && left.ino === right.ino;
 }
 
+/** Decode the real path without replacing bytes and selecting another file. */
+async function decodeRealPath(path: string): Promise<string> {
+  const bytes = await realpath(path, { encoding: "buffer" });
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+    bytes,
+  );
+}
+
 async function readObservedFile(path: ObservedPath): Promise<PackageRead> {
   try {
     const file = await open(
@@ -114,7 +123,7 @@ async function readObservedFile(path: ObservedPath): Promise<PackageRead> {
       const bytes = await file.readFile();
       const after = await file.stat({ bigint: true });
       const [currentPath, current] = await Promise.all([
-        realpath(path.path),
+        decodeRealPath(path.path),
         stat(path.path, { bigint: true }),
       ]);
       if (
@@ -150,7 +159,7 @@ interface PackagePathAccess {
  */
 export function createPackageIndex(): PackageIndex {
   return createPackageIndexWithPathAccess({
-    realpath,
+    realpath: decodeRealPath,
     stat: (path) => stat(path, { bigint: true }),
   });
 }
@@ -162,14 +171,41 @@ export function createPackageIndexWithPathAccess(
   const pendingPaths = new Map<string, Promise<PathObservation>>();
   const paths = new Map<string, PathObservation>();
   const reads = new Map<string, Promise<PackageRead>>();
+  const inferredDirectories = new Set<string>();
   // Publish path observations in order so a concurrent alias cannot leave
   // the same spelling pinned to two different real paths.
   let probeQueue = Promise.resolve();
+
+  function recordAncestors(path: string): PackageIndexFailure | undefined {
+    const ancestors: string[] = [];
+    let child = path;
+    let parent = dirname(child);
+    while (parent !== child) {
+      const prior = paths.get(parent);
+      if (
+        prior?.kind === "file" ||
+        prior?.kind === "missing" ||
+        (prior?.kind === "directory" && prior.path !== parent)
+      ) {
+        return ioError(
+          "An ancestor of the real path changed during the build.",
+        );
+      }
+      ancestors.push(parent);
+      child = parent;
+      parent = dirname(child);
+    }
+    for (const ancestor of ancestors) inferredDirectories.add(ancestor);
+    return undefined;
+  }
 
   async function inspect(path: string): Promise<PathObservation> {
     let canonicalPath: string | undefined;
     try {
       canonicalPath = await access.realpath(path);
+      if (inferredDirectories.has(path) && canonicalPath !== path) {
+        return ioError("A directory in an observed real path was redirected.");
+      }
       const prior = paths.get(canonicalPath);
       if (prior != null) {
         if (prior.kind === "missing") {
@@ -190,6 +226,13 @@ export function createPackageIndexWithPathAccess(
         : status.isDirectory()
           ? "directory"
           : undefined;
+      if (kind === "file" && inferredDirectories.has(canonicalPath)) {
+        return ioError("The real path was already observed as a directory.");
+      }
+      if (kind != null) {
+        const conflict = recordAncestors(canonicalPath);
+        if (conflict != null) return conflict;
+      }
       const result: PathObservation =
         kind == null
           ? ioError("The path is neither a file nor a directory.")

@@ -193,6 +193,28 @@ test("distinguishes missing, unreadable and invalid manifests", async () => {
   ]);
 });
 
+test("keeps a known real path for an unreadable manifest", async () => {
+  const entry = "file:///tree/entry.mjs";
+  const manifest = "file:///tree/package.json";
+  const realManifest = "file:///store/package.json";
+  const index = fixture(
+    new Map([
+      [entry, bytes(entry, "")],
+      [manifest, { kind: "io-error", message: "Permission denied." }],
+    ]),
+    new Map([[manifest, { kind: "file", canonicalUrl: realManifest }]]),
+  );
+  const result = await createFileModuleResolution(index).resolveEntry(entry);
+  assert.equal(result.canonicalId, undefined);
+  assert.deepEqual(result.observation?.manifests, [
+    {
+      observedUrl: manifest,
+      outcome: "unreadable",
+      canonicalUrl: realManifest,
+    },
+  ]);
+});
+
 test("keeps exact files and synthetic module identities", async () => {
   const importer = "file:///tree/main.ts";
   const file = "file:///tree/data.json";
