@@ -409,13 +409,13 @@ Delivery order
 1.  Freeze the platform-neutral operation, completion, cancellation, buffer,
     clock, wakeup, and liveness model with a deterministic test adapter. The
     clock, wakeup, and timer liveness part is frozen by ADR 0025 with the
-    deterministic adapter in *tests/native-io/deterministic-clock.c*; the
-    operation, completion, cancellation, buffer, and referenced-operation
-    liveness parts remain open.
-    [ADR 0039](./docs/adr/0039-native-operation-completion.md) proposes the
-    operation, completion, cancellation, and liveness parts, with a candidate
-    that only test fixtures compose. It is not accepted, and the default
-    runtime contains none of it.
+    deterministic adapter in *tests/native-io/deterministic-clock.c*.
+    [ADR 0039](./docs/adr/0039-native-operation-completion.md), accepted on
+    2026-12-29, freezes the operation, completion, cancellation, and
+    referenced-operation liveness parts. The default runtime contains them
+    from runtime ABI `m5-171`, with the deterministic completion source in
+    *tests/native-io/deterministic-completion.c*. The buffer part remains
+    open beyond one copied result.
 2.  Add the checked-in native probe harness and retain reproducible build,
     target, capability, safety, and measurement records. The clock probe
     harness is in place; socket and resolver probes extend it.

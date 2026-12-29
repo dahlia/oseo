@@ -13,6 +13,14 @@ export function reserve(
 // @oseo-ffi-abi (uint64_t as safe) -> void
 export function publish(token: number): void;
 
+// @oseo-ffi completion_start
+// @oseo-ffi-abi (int, in ubytes[size], size_t) -> int
+export function start(
+  tag: number,
+  snapshot: ArrayBuffer | Uint8Array,
+  size: number,
+): number;
+
 // @oseo-ffi completion_cancel
 // @oseo-ffi-abi (uint64_t as safe) -> int
 export function requestCancel(token: number): number;

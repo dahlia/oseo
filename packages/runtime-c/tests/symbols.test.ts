@@ -108,6 +108,12 @@ const unicodeViewsHeader = assets.find(
 const privateArenaHeader = assets.find(
   (asset) => asset.name === "runtime_private_arena.h",
 );
+const completionHeader = assets.find(
+  (asset) => asset.name === "runtime_ffi_completion.h",
+);
+const privateOperationHeader = assets.find(
+  (asset) => asset.name === "runtime_private_operation.h",
+);
 const sources = assets.filter((asset) => asset.kind === "source");
 
 test("keeps the reviewed ordered runtime asset list", () => {
@@ -179,6 +185,9 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_ffi_arena.c"],
       ["header", "runtime_private_record.h"],
       ["source", "runtime_ffi_record.c"],
+      ["header", "runtime_ffi_completion.h"],
+      ["header", "runtime_private_operation.h"],
+      ["source", "runtime_ffi_completion.c"],
     ],
   );
 });
@@ -191,6 +200,13 @@ test("keeps the internal header out of the generated-code boundary", () => {
     "runtime_private_string.h",
     "runtime_private_lease.h",
     "runtime_private_record.h",
+    "runtime_ffi_completion.h",
+  ]);
+  /* A bridge includes the completion header alone, so it stands alone. */
+  assert.ok(completionHeader && privateOperationHeader);
+  assert.deepEqual(quotedIncludes(completionHeader.source), ["oseo_runtime.h"]);
+  assert.deepEqual(quotedIncludes(privateOperationHeader.source), [
+    "oseo_runtime.h",
   ]);
   assert.ok(privateStringHeader);
   assert.deepEqual(quotedIncludes(privateStringHeader.source), [
@@ -219,6 +235,9 @@ test("keeps the internal header out of the generated-code boundary", () => {
     }
     if (source.name === "runtime_ffi_arena.c") {
       expected.push("runtime_private_arena.h");
+    }
+    if (source.name === "runtime_ffi_completion.c") {
+      expected.push("runtime_private_operation.h");
     }
     if (source.name === "runtime_realm.c") {
       expected.push("runtime_private_realm.h");
@@ -259,6 +278,7 @@ test("defines each declared runtime symbol exactly once", () => {
   assert.ok(privateBigIntHeader);
   assert.ok(privateArenaHeader);
   assert.ok(privateRecordHeader);
+  assert.ok(completionHeader && privateOperationHeader);
   const privateDeclarations = [
     ...parseFunctions(privateStringHeader.source),
     ...parseFunctions(privateRealmHeader.source),
@@ -268,6 +288,7 @@ test("defines each declared runtime symbol exactly once", () => {
     ...parseFunctions(privateBigIntHeader.source),
     ...parseFunctions(privateArenaHeader.source),
     ...parseFunctions(privateRecordHeader.source),
+    ...parseFunctions(privateOperationHeader.source),
   ];
   assert.deepEqual(
     privateDeclarations.map((entry) => entry.name),
@@ -321,6 +342,25 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_record_call",
       "oseo_private_record_answer",
       "oseo_private_record_release",
+      "oseo_private_operation_offer",
+      "oseo_private_operation_withdraw",
+      "oseo_private_operation_cancel",
+      "oseo_private_operation_release",
+    ],
+  );
+  /*
+   * The completion header is what a bridge includes. Its two prefixes
+   * separate what only the owning thread may call from what any thread may.
+   */
+  const completionDeclarations = parseFunctions(completionHeader.source);
+  assert.deepEqual(
+    completionDeclarations
+      .map((entry) => entry.name)
+      .filter((name) => !name.startsWith("oseo_internal_ffi_")),
+    [
+      "oseo_ffi_completion_post",
+      "oseo_ffi_completion_queue_release",
+      "oseo_ffi_completion_live_queues",
     ],
   );
   const definitionCounts = new Map<string, number>();
@@ -359,11 +399,19 @@ test("defines each declared runtime symbol exactly once", () => {
       `private ${declaration.name} needs exactly one definition`,
     );
   }
+  for (const declaration of completionDeclarations) {
+    assert.equal(
+      definitionCounts.get(declaration.name),
+      1,
+      `completion ${declaration.name} needs exactly one definition`,
+    );
+  }
   const declared = new Set(
     [
       ...publicDeclarations,
       ...internalDeclarations,
       ...privateDeclarations,
+      ...completionDeclarations,
     ].map((entry) => entry.name),
   );
   for (const [name, count] of definitionCounts) {

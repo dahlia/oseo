@@ -2078,6 +2078,8 @@ typedef struct {
     bool handled;
     bool pending_report;
     bool reported;
+    /* An OseoPromiseNative value; see the F4-09 block below. */
+    uint8_t native_settlement;
 } OseoPromise;
 
 /*
@@ -5773,6 +5775,133 @@ void oseo_internal_ffi_handle_sweep(
  * owning agent, outside collection and outside any provider call.
  */
 void oseo_internal_ffi_handles_drain(OseoContext *context);
+
+/*
+ * FFI rollout unit F4-09: the completion contract (ADR 0039).
+ *
+ * A promise that a native operation settles carries a mark. While the
+ * mark is not NONE, each reaction reserves its job when it attaches, so
+ * settling the promise and queueing those jobs allocates nothing. While
+ * it is OWNED the operation is in flight and only its delivery may settle
+ * the promise; `oseo_promise_resolve_into` and `oseo_promise_reject_into`
+ * refuse every other caller with a host diagnostic. RELEASED lets any
+ * trusted caller settle it and keeps the reservation. An ordinary promise
+ * stays NONE and allocates exactly as before.
+ */
+typedef enum {
+    OSEO_PROMISE_NATIVE_NONE = 0,
+    OSEO_PROMISE_NATIVE_OWNED = 1,
+    OSEO_PROMISE_NATIVE_RELEASED = 2,
+} OseoPromiseNative;
+
+#include "runtime_ffi_completion.h"
+
+/*
+ * The scheduler's side of the contract. The event loop, the collector,
+ * and context teardown call the wrappers below; a bridge does not.
+ *
+ * `OseoContext.ffi_operations` is NULL until the context prepares its
+ * first operation and afterwards points at a table that begins with a
+ * pointer to these hooks. Calling through them keeps every reference to
+ * runtime_ffi_completion.c out of the units that all programs link, so an
+ * executable that contains no bridge does not contain that unit either,
+ * and each wrapper costs such a program one comparison.
+ */
+typedef struct {
+    /* True while a published operation still awaits its delivery. */
+    bool (*referenced)(const OseoContext *context);
+    /* True when a posted completion awaits its delivery task. */
+    bool (*ready)(OseoContext *context);
+    OseoResult (*deliver)(OseoContext *context, bool *delivered);
+    OseoResult (*wait)(
+        OseoContext *context,
+        bool has_deadline,
+        uint64_t deadline
+    );
+    void (*trace)(
+        const OseoContext *context,
+        void (*visit)(OseoValue value, void *state),
+        void *state
+    );
+    void (*destroy)(OseoContext *context);
+} OseoOperationHooks;
+
+static inline const OseoOperationHooks *oseo_internal_ffi_operation_hooks(
+    const OseoContext *context
+) {
+    const OseoOperationHooks *const *table = context->ffi_operations;
+    return table == NULL ? NULL : *table;
+}
+
+static inline bool oseo_internal_ffi_operations_referenced(
+    const OseoContext *context
+) {
+    const OseoOperationHooks *hooks =
+        oseo_internal_ffi_operation_hooks(context);
+    return hooks != NULL && hooks->referenced(context);
+}
+
+static inline bool oseo_internal_ffi_completions_ready(OseoContext *context) {
+    const OseoOperationHooks *hooks =
+        oseo_internal_ffi_operation_hooks(context);
+    return hooks != NULL && hooks->ready(context);
+}
+
+/*
+ * Delivers the oldest posted completion and settles its promise. The
+ * caller runs it as a task of its own and drains promise jobs afterwards.
+ */
+static inline OseoResult oseo_internal_ffi_completions_deliver(
+    OseoContext *context,
+    bool *delivered
+) {
+    const OseoOperationHooks *hooks =
+        oseo_internal_ffi_operation_hooks(context);
+    *delivered = false;
+    return hooks == NULL
+        ? (OseoResult){OSEO_STATUS_NORMAL, oseo_undefined()}
+        : hooks->deliver(context, delivered);
+}
+
+/*
+ * Blocks until a completion is posted or the deadline in scheduler
+ * milliseconds passes. It returns at once when one is already posted, and
+ * also for a context without operations, which has nothing to wait for.
+ */
+static inline OseoResult oseo_internal_ffi_completions_wait(
+    OseoContext *context,
+    bool has_deadline,
+    uint64_t deadline
+) {
+    const OseoOperationHooks *hooks =
+        oseo_internal_ffi_operation_hooks(context);
+    return hooks == NULL
+        ? (OseoResult){OSEO_STATUS_NORMAL, oseo_undefined()}
+        : hooks->wait(context, has_deadline, deadline);
+}
+
+/* Visits every root of every operation the context still holds. */
+static inline void oseo_internal_ffi_operations_trace(
+    const OseoContext *context,
+    void (*visit)(OseoValue value, void *state),
+    void *state
+) {
+    const OseoOperationHooks *hooks =
+        oseo_internal_ffi_operation_hooks(context);
+    if (hooks != NULL) hooks->trace(context, visit, state);
+}
+
+/*
+ * Ends every operation without settling a promise: it asks each one in
+ * flight to cancel, releases posted storage, closes the queue so later
+ * posts are refused, and drops the context's reference.
+ */
+static inline void oseo_internal_ffi_operations_destroy(OseoContext *context) {
+    const OseoOperationHooks *hooks =
+        oseo_internal_ffi_operation_hooks(context);
+    if (hooks != NULL) hooks->destroy(context);
+}
+
 OseoResult oseo_internal_ffi_builtin_dispatch(
     OseoContext *context,
     size_t code_id,

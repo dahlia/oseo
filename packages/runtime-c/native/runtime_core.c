@@ -161,6 +161,7 @@ void oseo_context_init(
     context->agent = NULL;
     context->agent_can_block = true;
     context->agent_broadcast_callback = oseo_undefined();
+    context->ffi_operations = NULL;
     context->finalization_head = oseo_undefined();
     context->finalization_tail = oseo_undefined();
     context->next_finalization_order = 0u;
@@ -235,6 +236,8 @@ void oseo_context_clear_language_error(OseoContext *context) {
 }
 
 void oseo_context_destroy(OseoContext *context) {
+    /* Bridge hooks run here, while the heap and the clock still exist. */
+    oseo_internal_ffi_operations_destroy(context);
     oseo_internal_agent_context_destroy(context);
     while (context->ffi_lease != NULL) {
         /* An adopted lease leaves its lender here, which still owns the

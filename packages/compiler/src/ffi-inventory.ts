@@ -278,6 +278,7 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
             "status(int,in ubytes[2],size_t,out uint64_t)",
           ],
           ["completion_publish", "void(uint64_t)"],
+          ["completion_start", "int(int,in ubytes[2],size_t)"],
           ["completion_cancel", "int(uint64_t)"],
           ["completion_last_tag", "int()"],
         ]),

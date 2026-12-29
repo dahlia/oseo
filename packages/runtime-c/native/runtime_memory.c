@@ -733,6 +733,11 @@ void oseo_internal_clear_heap_marks(OseoContext *context) {
     }
 }
 
+/* Adapts the collector's mark to the operation table's root visitor. */
+static void mark_operation_root(OseoValue value, void *state) {
+    (void)mark_value(value, state);
+}
+
 static void collect(OseoContext *context) {
     if (context->observe_specialization) context->collections += 1u;
     OseoHeapObject *worklist = NULL;
@@ -779,6 +784,11 @@ static void collect(OseoContext *context) {
     mark_value(context->atomics_waiter_head, &worklist);
     mark_value(context->atomics_waiter_tail, &worklist);
     mark_value(context->agent_broadcast_callback, &worklist);
+    oseo_internal_ffi_operations_trace(
+        context,
+        mark_operation_root,
+        &worklist
+    );
     mark_value(context->finalization_head, &worklist);
     mark_value(context->finalization_tail, &worklist);
     OseoValue *kept_objects = context->kept_objects;
