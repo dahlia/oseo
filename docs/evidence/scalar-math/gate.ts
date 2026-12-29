@@ -2,6 +2,7 @@
 //
 //   node docs/evidence/scalar-math/gate.ts DIRECTORY
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   appendFile,
   copyFile,
@@ -38,6 +39,19 @@ assert.ok(directory);
 await mkdir(directory, { recursive: true });
 const original = createNodeHost();
 const selected = await candidate(original);
+const site = selected.runtime
+  .getRuntimeInput()
+  .assets.find((asset) => asset.name === "runtime_math.c");
+assert.ok(site);
+// The first line of the header is a stamp that covers absolute paths.
+const header = selected.header.slice(selected.header.indexOf("\n") + 1);
+const digest = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+console.log("scalar.h", Buffer.byteLength(header), digest(header));
+console.log(
+  "runtime_math.c",
+  digest(await selected.host.readTextFile(site.url)),
+);
 
 const operand = "const n = { valueOf() { return 2.5; } };\n";
 const loop = (count: number, body: string) =>

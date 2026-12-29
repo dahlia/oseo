@@ -42,7 +42,7 @@ static void inject(OseoContext *context, const char *name, int hooks,
                 printf("%s %d %zu not reached\n", name, hook, attempt);
                 break;
             }
-            if (result.status != OSEO_STATUS_THROW ||
+            if (!reached || result.status != OSEO_STATUS_THROW ||
                 !context->has_diagnostic ||
                 strcmp(context->error_code, "OSEO2001") != 0) abort();
             printf("%s %d %zu %s %s\n", name, hook, attempt,

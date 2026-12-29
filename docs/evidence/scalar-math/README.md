@@ -96,15 +96,19 @@ annotations never supply one.
 Replay
 ------
 
-The revision that holds this record still generates the measured C and has the
-tightened harness, so replay from it. The first digest is SHA-256 over the
-generated *scalar.h* without its first line, a stamp that covers absolute paths.
-The second is over the routed *runtime\_math.c*:
+Replay from the revision that holds this record, because it has the tightened
+harness. *gate.ts* prints two SHA-256 digests. The first is over the generated
+*scalar.h* without its first line, a stamp that covers absolute paths, and the
+second is over the routed *runtime\_math.c*. The measured C had these:
 
 ~~~~ text
 8bb717b837faa1b8e94efeffbf13bf1f28ba16cd07de39a99c7e82ba1be1ffc2
 a0d82e02517b023f5c7db570c11beafa3e93221c9d9980aa3e7ff72ef7b0ee8f
 ~~~~
+
+The measured header has 4,445 bytes without the stamp. Its adapter's name holds
+the runtime ABI number, which was `m5-170`, so a later ABI changes the first
+digest and nothing else in the header.
 
 ~~~~ sh
 (
