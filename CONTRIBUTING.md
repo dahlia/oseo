@@ -751,6 +751,13 @@ sanitizer shards chain on theirs. See
 and
 [*macOS native sanitizer split*](docs/evidence/macos-sanitizer-split/README.md).
 
+The runtime sanitizer task runs separately from the native fixture task.
+On Linux and macOS, two runtime shards partition _tests/runtime-\*.test.ts_,
+the composed private FFI case, and the root-project FFI tests. The
+partition uses summed sanitizer durations and keeps the runtime files
+serial within each shard. Each job runs the instrumentation preflight.
+Unsharded `mise run test:sanitizer:runtime` runs the whole suite locally.
+
 
 Package manifests and versions
 ------------------------------
