@@ -106,9 +106,9 @@ const page = (rows: readonly string[], awaiting?: readonly string[]) =>
     "Later section",
     "-------------",
     "",
-    ...header(),
-    "| `linux-x86_64-gnu` | `zig` | `sdk` | `static` | `checked` " +
-      "| `executed` | None | [A](./A.md) |",
+    "| Target | Shared libraries |",
+    "| - | - |",
+    "| `linux-x86_64-gnu` | *libc.so.6* |",
     "",
   ].join("\n");
 
@@ -346,6 +346,9 @@ test("a status or configuration cannot differ from the admission", async () => {
   );
 });
 
+const outside = (line: number) =>
+  `Line ${line} publishes a status outside the two tables.`;
+
 test("the table has the shape that is compared", async () => {
   const columns =
     "Target, Toolchain, Provider kind, Link kind, Build configurations, " +
@@ -383,28 +386,29 @@ test("the table has the shape that is compared", async () => {
       second,
       third.replace("`pending`", "`executed`").slice(2),
     ]),
-    [stray],
+    [stray, outside(8)],
   );
   assert.deepEqual(
     await check([first, second, "", "Another table.", "", ...header(), third]),
-    [stray],
+    [stray, outside(13)],
   );
-  assert.deepEqual(
-    await checkCombinationRows(
-      `${page([first, second], [third])}\n${page([first, second], [third])}`,
-      admitted,
-      read,
-    ),
-    [
-      `${combinationsDocument} has two “Matrix” sections.`,
-      `${combinationsDocument} has two “${awaitingHeading}” sections.`,
-    ],
+  const twice = await checkCombinationRows(
+    `${page([first, second], [third])}\n${page([first, second], [third])}`,
+    admitted,
+    read,
   );
+  assert.deepEqual(twice.slice(0, 2), [
+    `${combinationsDocument} has two “Matrix” sections.`,
+    `${combinationsDocument} has two “${awaitingHeading}” sections.`,
+  ]);
+  // The second copy's three rows are compared with nothing.
+  assert.equal(twice.length, 5);
   // A comment could hide a row, or pretend to, so none may be there.
   const comment = "A line under “Matrix” holds a comment delimiter.";
   assert.deepEqual(await check([first, second, `<!-- ${third} -->`]), [
     comment,
     stray,
+    outside(8),
   ]);
   assert.deepEqual(
     await check([
@@ -421,5 +425,30 @@ test("the table has the shape that is compared", async () => {
       third.replace("`pending`", "`executed`").replace("| None |", "| `-->` |"),
     ]),
     [comment],
+  );
+  // A rule inside a fence reads as the next heading and ends the section
+  // early. The row after it is still a status row that nothing compared.
+  assert.deepEqual(
+    await check([
+      first,
+      second,
+      "",
+      "~~~~ text",
+      "---",
+      "~~~~",
+      "",
+      ...header(),
+      third.replace("`pending`", "`executed`"),
+    ]),
+    [outside(15)],
+  );
+  // A status row is compared wherever the document puts it.
+  assert.deepEqual(
+    await checkCombinationRows(
+      `${page([first, second], [third])}\nLast\n----\n\n${second}\n`,
+      admitted,
+      read,
+    ),
+    [outside(28)],
   );
 });

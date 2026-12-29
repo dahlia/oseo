@@ -202,6 +202,8 @@ of `mise run check`, fails when
     published in the matrix;
  -  either table lacks its eight column headings in order, or its section
     holds a second table, a row that does not start with `|`, or a comment;
+ -  any other line of this document holds a `|` and a status in a code span,
+    which is the form of a row;
  -  a row links no file;
  -  a linked file is missing, lies outside *docs/evidence/*, is this
     document, or never names the row's target.

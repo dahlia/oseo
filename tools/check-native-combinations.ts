@@ -90,8 +90,22 @@ const cellsOf = (line: string): readonly string[] =>
 /** A section's rows, and what keeps its table from being read as written. */
 interface PublishedSection {
   readonly rows: readonly PublishedCombination[];
+  /** The document line of each row, counted from zero. */
+  readonly rowLines: readonly number[];
   readonly problems: readonly string[];
 }
+
+/** Every status, so a new one cannot be published without being read. */
+const statuses = {
+  executed: true,
+  "link-only": true,
+  pending: true,
+} satisfies Record<NativeCombination["status"], true>;
+
+/** Whether a line has the form of a table row that publishes a status. */
+const publishesStatus = (line: string): boolean =>
+  line.includes("|") &&
+  Object.keys(statuses).some((status) => line.includes(`\`${status}\``));
 
 /**
  * Read the one table of the second-level section with this heading. A
@@ -105,6 +119,10 @@ interface PublishedSection {
  * be published without being compared. A comment delimiter is refused
  * anywhere in the section, because telling a comment that hides a row from
  * the same characters inside a code span takes a Markdown parser.
+ *
+ * The end of a section is read without a Markdown parser too, so a rule
+ * inside a code fence ends it early. `checkCombinationRows()` therefore also
+ * refuses a status row on any line that no section read.
  */
 function readSection(
   text: string,
@@ -166,7 +184,12 @@ function readSection(
       `A line under “${heading}” holds a | outside the section's one ` +
         "table, whose rows each start with |.",
     );
-  return { rows, problems };
+  const firstRow = starts[0]! + 2 + header + 2;
+  return {
+    rows,
+    rowLines: rows.map((_, index) => firstRow + index),
+    problems,
+  };
 }
 
 /**
@@ -219,6 +242,18 @@ export async function checkCombinationRows(
     ...matrixSection!.problems,
     ...(awaitingSection?.problems ?? []),
   ];
+  // Whatever ends a section early, a status row past that end is not read
+  // above, so no line of the document may publish one outside the tables.
+  const compared = new Set([
+    ...matrixSection!.rowLines,
+    ...(awaitingSection?.rowLines ?? []),
+  ]);
+  for (const [index, line] of text.split(/\r?\n/u).entries()) {
+    if (!compared.has(index) && publishesStatus(line))
+      problems.push(
+        `Line ${index + 1} publishes a status outside the two tables.`,
+      );
+  }
   if (problems.length > 0) return problems;
   for (const [index, section] of sections.entries()) {
     const expected = section.expected.map(keyOf);
