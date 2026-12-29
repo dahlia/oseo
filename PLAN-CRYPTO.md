@@ -4,8 +4,12 @@ Cryptography integration plan
 Status
 ------
 
-Implementation status: planned, standards freeze and provider probes not
-started. This plan owns the shared provider and distribution policy for M6
+The private [SHA-256 probe](./docs/evidence/ffi-rollout/F4-10.md) has
+run on Linux. The standards freeze and the shared provider comparison
+remain open. [Delivery step 3](#delivery-order) records the limits of the
+probe.
+
+This plan owns the shared provider and distribution policy for M6
 HTTPS and Web Crypto and the selected M7 `node:crypto` surface. The target
 profiles below guide the probes. An architecture decision records the
 supported providers, versions, and trust boundaries once the evidence exists.
@@ -447,26 +451,42 @@ Delivery order
     accept a cryptography standards decision that freezes the Web Crypto
     edition, algorithm matrix, key formats, and server-runtime deviations
     against it.
+
 2.  Define the private operation table, owned error taxonomy, key and secret
     lifetime, scheduler handoff, and deterministic test adapter.
+
 3.  Probe the target profiles, stack selection for `linux-*-gnu`, and
     candidate coverage against the frozen matrix. Coordinate the probes needed
     by the shared provider decision before M6 implements HTTPS.
+
+    The [F4-10 digest fixture](./docs/evidence/ffi-rollout/F4-10.md)
+    contributes early step 3 evidence for SHA-256 alone. A private build on
+    `linux-x86_64-gnu` loads OpenSSL's libcrypto at execution. The
+    `macos-aarch64` fixture targets CommonCrypto and awaits a native run.
+    This probe uses development headers on a matching execution host. It
+    neither provisions an official target pack nor selects the M6 provider.
+
 4.  Accept the M6 provider and trust decision. Record the target and ABI
     floors, linkage, adapter surface, how each stack meets the M6 trust
     requirements, and the security update process.
+
 5.  Build and validate content-addressed target packs, offline release tasks,
     notices, cache keys, and compiler consumption through exact paths.
+
 6.  Implement randomness, UUIDs, digest, symmetric algorithms, derivation,
     asymmetric algorithms, key formats, and `CryptoKey` semantics in matrix
     units.
+
 7.  Close the Web Crypto web-platform-test matrix, collector and scheduler
     evidence, native target gates, packaging measurements, and M6 profile.
+
 8.  Freeze the selected `node:crypto` surface from package evidence, reusing
     Web Crypto operations where their public behavior agrees.
+
 9.  Add Node.js validation, errors, completion forms, `KeyObject`, incremental
     state, serialization, and any separately justified algorithms as measured
     units.
+
 10. Close the M7 compatibility matrix and package scenarios without promoting
     unimplemented exports.
 

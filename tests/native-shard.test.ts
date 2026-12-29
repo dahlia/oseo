@@ -314,6 +314,8 @@ test("Linux weights match the three-run median case sums", async () => {
     ["tests/property/ffi-bytes.property.test.ts"]: ffiBytesWeight,
     ["tests/property/ffi-completion.property.test.ts"]: ffiCompletionWeight,
     ["tests/property/ffi-decimal-probe.property.test.ts"]: ffiDecimalWeight,
+    ["tests/property/ffi-digest.property.test.ts"]: ffiDigestWeight,
+    ["tests/property/ffi-read-at.property.test.ts"]: ffiReadAtWeight,
     ["tests/property/ffi-lease.property.test.ts"]: ffiLeaseWeight,
     ["tests/property/ffi-regexp.property.test.ts"]: ffiRegexpWeight,
     ["tests/property/ffi-scalars.property.test.ts"]: ffiScalarsWeight,
@@ -325,6 +327,8 @@ test("Linux weights match the three-run median case sums", async () => {
   assert.equal(ffiBytesWeight, 206);
   assert.equal(ffiCompletionWeight, 45);
   assert.equal(ffiDecimalWeight, 90);
+  assert.equal(ffiDigestWeight, 45);
+  assert.equal(ffiReadAtWeight, 45);
   assert.equal(ffiLeaseWeight, 90);
   assert.equal(ffiRegexpWeight, 90);
   assert.equal(ffiScalarsWeight, 60);
