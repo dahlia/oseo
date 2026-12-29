@@ -166,6 +166,8 @@ void oseo_context_init(
     context->weak_reference_count = 0u;
     context->finalization_registry_count = 0u;
     context->finalization_cell_count = 0u;
+    context->native_cleanup_head = NULL;
+    context->native_cleanup_tail = NULL;
     context->kept_objects = NULL;
     context->kept_object_count = 0u;
     context->kept_object_capacity = 0u;
@@ -290,6 +292,8 @@ void oseo_context_destroy(OseoContext *context) {
      */
     oseo_internal_retire_registered_symbols(context);
     oseo_collect(context);
+    /* That collection queued every resource that was still open. */
+    oseo_internal_ffi_handles_drain(context);
     oseo_internal_clock_destroy(context);
 }
 

@@ -24,7 +24,7 @@
      context->finalization_head = oseo_undefined();
      context->finalization_tail = oseo_undefined();
      context->next_finalization_order = 0u;
-@@ -230,6 +231,8 @@
+@@ -232,6 +233,8 @@
  }
  
  void oseo_context_destroy(OseoContext *context) {
@@ -110,7 +110,7 @@
          }
 --- a/packages/runtime-c/native/runtime_internal.h
 +++ b/packages/runtime-c/native/runtime_internal.h
-@@ -1948,6 +1948,8 @@
+@@ -1958,6 +1958,8 @@
      bool handled;
      bool pending_report;
      bool reported;
@@ -119,8 +119,8 @@
  } OseoPromise;
  
  /*
-@@ -5579,4 +5581,24 @@
-     OseoValue key
+@@ -5663,4 +5665,24 @@
+     OseoValue new_target
  );
  
 +/*
@@ -146,7 +146,7 @@
  #endif
 --- a/packages/runtime-c/native/runtime_memory.c
 +++ b/packages/runtime-c/native/runtime_memory.c
-@@ -731,6 +731,11 @@
+@@ -733,6 +733,11 @@
      }
  }
  
@@ -158,7 +158,7 @@
  void oseo_collect(OseoContext *context) {
      if (context->observe_specialization) context->collections += 1u;
      OseoHeapObject *worklist = NULL;
-@@ -777,6 +782,11 @@
+@@ -779,6 +784,11 @@
      mark_value(context->atomics_waiter_head, &worklist);
      mark_value(context->atomics_waiter_tail, &worklist);
      mark_value(context->agent_broadcast_callback, &worklist);

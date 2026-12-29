@@ -28,6 +28,15 @@ import {
   type RegisteredFfiModule,
 } from "@oseo/compiler";
 import { emittedCNotice } from "../emitted-c.ts";
+import {
+  adoptHandles,
+  closeHandles,
+  handleParameter,
+  handleTypes,
+  handleValue,
+  ownedHandles,
+  prepareHandles,
+} from "./handles.ts";
 import { outputFrame, outputSlot, structuredResult } from "./outputs.ts";
 import { formatCall } from "./format.ts";
 import { cstringCall } from "./cstring.ts";
@@ -63,6 +72,7 @@ const emitters: EmitterTable = {
   output: outputSlot,
   utf16: utf16Parameter,
   lease: leaseRange,
+  handle: handleParameter,
 };
 
 type ResultEmitterTable = {
@@ -96,11 +106,40 @@ function isLegacyResult(
   return typeof result === "string";
 }
 
+/** What the frame needs to know about the C return value. */
+interface ResultPosition {
+  readonly cType: string;
+  readonly declarations?: readonly string[] | undefined;
+  readonly rangeError?: boolean | undefined;
+  convert(call: string): readonly string[];
+}
+
+function resultPosition(
+  result: FfiBinding["result"],
+  owned: ReturnType<typeof ownedHandles>,
+): ResultPosition {
+  if (!isLegacyResult(result) && result.kind === "handle") {
+    return {
+      cType: result.cType,
+      convert: (call) => [
+        `    ${result.cType} returned = ${call};`,
+        ...adoptHandles(owned),
+        handleValue(owned[0]!),
+      ],
+    };
+  }
+  const descriptor = isLegacyResult(result) ? { kind: result } : result;
+  const emit = resultEmitter(descriptor);
+  return {
+    cType: emit.cType(descriptor),
+    declarations: emit.declarations?.(descriptor),
+    rangeError: emit.rangeError?.(descriptor),
+    convert: (call) => emit.convert(descriptor, call),
+  };
+}
+
 function adapterSource(name: string, binding: FfiBinding): string {
   const { parameters, symbol } = binding;
-  const result = isLegacyResult(binding.result)
-    ? { kind: binding.result }
-    : binding.result;
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(symbol)) {
     throw new Error("Invalid C function identifier.");
   }
@@ -114,20 +153,22 @@ function adapterSource(name: string, binding: FfiBinding): string {
     special?.types ??
     (parameters.map((p) => emitter(p).cType(p)).join(", ") || "void");
   const bounds = parameters.some((p) => emitters[p.kind].rangeError);
-  const output = resultEmitter(result);
-  const returnType = output.cType(result);
+  const owned = ownedHandles(binding);
+  const output = resultPosition(binding.result, owned);
+  const returnType = output.cType;
   const slots = parameters.filter((p) => p.kind === "output");
   const hasInputs = parameters.length > slots.length;
   const resultBounds =
-    output.rangeError?.(result) ||
+    output.rangeError ||
     slots.some(
       ({ scalar }) =>
         scalar !== "int" &&
         scalar !== "double" &&
+        scalar.kind === "integer" &&
         scalarResult.rangeError?.(scalar),
     );
   const declarations = parameters.map((p) => emitter(p).declarations?.(p));
-  declarations.push(output.declarations?.(result));
+  declarations.push(output.declarations);
   const declarationBlocks = declarations.flatMap((block) =>
     block == null || block.length === 0 ? [] : [block.join("\n")],
   );
@@ -147,7 +188,7 @@ function adapterSource(name: string, binding: FfiBinding): string {
     ") {",
     "    OseoResult result;",
   ];
-  if (slots.length) lines.push(...outputFrame(binding));
+  if (slots.length || owned.length) lines.push(...outputFrame(binding));
   else {
     lines.push(
       `    OseoValue values[${Math.max(1, parameters.length)}];`,
@@ -174,11 +215,12 @@ function adapterSource(name: string, binding: FfiBinding): string {
     for (const [slot, parameter] of parameters.entries()) {
       lines.push(...emitter(parameter).bound(parameter, slot));
     }
+    lines.push(...prepareHandles(owned));
     const args = parameters.map((p, slot) => emitter(p).argument(p, slot));
     const call = `${name}_target(${args.join(", ")})`;
     if (slots.length)
       lines.push(...structuredResult(binding, returnType, call));
-    else lines.push(...output.convert(result, call));
+    else lines.push(...output.convert(call));
     for (const [slot, parameter] of parameters.entries()) {
       const after = emitter(parameter).after?.(parameter, slot);
       if (after != null) lines.push(...after);
@@ -207,7 +249,9 @@ function adapterSource(name: string, binding: FfiBinding): string {
       '        "Internal FFI result is outside its range.");',
     );
   }
-  if (parameters.length > 0 || resultBounds) lines.push("done:");
+  if (parameters.length > 0 || resultBounds || owned.length)
+    lines.push("done:");
+  lines.push(...closeHandles(owned));
   lines.push("    oseo_roots_pop(context, &frame);", "    return result;", "}");
   return lines.join("\n");
 }
@@ -250,6 +294,7 @@ export function emitFfiAdapter(
       `#include <${header}>`,
       "_Static_assert(INT_MIN >= -9007199254740991LL &&",
       '    INT_MAX <= 9007199254740991LL, "int must fit JS safe integers");',
+      ...handleTypes(module.declaration.bindings),
       ...adapters,
       "",
     ].join("\n"),

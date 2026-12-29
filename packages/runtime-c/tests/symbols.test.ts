@@ -163,6 +163,7 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_ffi_lease.c"],
       ["header", "runtime_private_table.h"],
       ["header", "runtime_unicode_table_views.h"],
+      ["source", "runtime_ffi_handle.c"],
     ],
   );
 });
