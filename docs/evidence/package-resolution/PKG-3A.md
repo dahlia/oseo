@@ -58,7 +58,9 @@ Behavior changes
     the set. Manifest key order still determines selection.
  -  Installed entries use module goal even when an in-process caller
     supplies text for an existing entry. Text with no file still works.
-    Static JSON imports still need
+    A `--script` prelude must also pass the file checks. An installed
+    module cannot serve as a Script, including when a later workspace
+    lookup establishes its owner. Static JSON imports still need
     `with { type: "json" }`. The format findings distinguish CommonJS entries,
     internal CommonJS dependencies, declaration files and unknown extensions.
     Native addons give a native dependency finding. Only a matched key with

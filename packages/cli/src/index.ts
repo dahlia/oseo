@@ -2840,6 +2840,20 @@ export async function executeCliInvocation(
     invocation.extraConditions,
     composition.projectRootUrl,
   );
+  // Supplied bytes keep the format of the file they stand in for.
+  // Identify both inputs before a Script can skip discovery.
+  const openInput = async (
+    path: string,
+    supplied: string | undefined,
+    verified: string | undefined,
+  ): Promise<EntryFile | EntryRefusal> => {
+    if (supplied == null) return await files.readEntry(path, verified);
+    const opened = suppliedEntry(supplied);
+    if (!readsLocalFiles(host)) return opened;
+    const identity = await files.identifyEntry(path);
+    if ("diagnostics" in identity) return identity;
+    return { ...opened, identity };
+  };
   let entry: EntryFile;
   try {
     if (manifest != null) {
@@ -2853,22 +2867,14 @@ export async function executeCliInvocation(
           code: "OSEO3002",
         });
     }
-    const opened =
-      request.source == null
-        ? await files.readEntry(parsed.value.sourceId, entrySource)
-        : suppliedEntry(request.source);
-    if ("diagnostics" in opened) {
+    const opened = await openInput(
+      parsed.value.sourceId,
+      request.source,
+      entrySource,
+    );
+    if ("diagnostics" in opened)
       return moduleDiagnosticResult(opened.diagnostics);
-    }
     entry = opened;
-    // Supplied bytes keep the format of the file they stand in for.
-    // Identify it before a Script without import() can skip discovery.
-    if (request.source != null && readsLocalFiles(host)) {
-      const identity = await files.identifyEntry(parsed.value.sourceId);
-      if ("diagnostics" in identity)
-        return moduleDiagnosticResult(identity.diagnostics);
-      entry = { ...opened, identity };
-    }
   } catch {
     return diagnosticResult(
       hostDiagnostic(sourceId, "The source file could not be read."),
@@ -2940,12 +2946,23 @@ export async function executeCliInvocation(
       if (error) return diagnosticResult(error);
     }
     try {
-      script = {
-        source:
-          preludeSource ??
-          (await host.readTextFile(sourceReadLocation(scriptId))),
-        sourceId: scriptId,
-      };
+      const opened = await openInput(
+        scriptId,
+        request.scriptSource,
+        preludeSource,
+      );
+      if ("diagnostics" in opened)
+        return moduleDiagnosticResult(opened.diagnostics);
+      if (opened.identity?.installed)
+        return diagnosticResult(
+          hostDiagnostic(
+            scriptId,
+            "An installed entry requires the Module goal.",
+          ),
+        );
+      if (opened.identity != null)
+        files.recordScriptGoal?.(opened.identity.canonicalId);
+      script = { source: opened.source, sourceId: scriptId };
     } catch {
       return diagnosticResult(
         hostDiagnostic(scriptId, "The Script file could not be read."),

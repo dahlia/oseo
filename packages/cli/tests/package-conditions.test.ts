@@ -366,3 +366,55 @@ test("supplied text keeps the installed entry policy", async () => {
     assert.equal(traces[0]?.visits[0]?.format, "esm");
   });
 });
+
+test("a Script prelude cannot bypass installed formats", async () => {
+  await withInstall(async (root, pkg) => {
+    const entry = join(root, "main.mjs");
+    const prelude = join(pkg, "init.cjs");
+    const module = join(pkg, "init.mjs");
+    await writeFile(entry, "export {};");
+    await writeFile(prelude, "var init = 1;");
+    await writeFile(module, "var init = 2;");
+    const build = (
+      path: string,
+      scriptSource?: string,
+      projectRootUrl?: string,
+    ) =>
+      runNativeCli(
+        {
+          args: ["build", "--dump-mir", "--script", path, entry],
+          ...(scriptSource == null ? null : { scriptSource }),
+          version: "test",
+        },
+        host,
+        undefined,
+        undefined,
+        projectRootUrl == null ? {} : { projectRootUrl },
+      );
+    for (const text of [undefined, "var init = 3;"]) {
+      // eslint-disable-next-line no-await-in-loop -- Both input paths.
+      const commonjs = await build(prelude, text);
+      assert.equal(commonjs.exitStatus, 1, commonjs.stderr);
+      assert.match(commonjs.stderr, /commonjs-entry/u);
+    }
+    const wrongGoal = await build(module);
+    assert.equal(wrongGoal.exitStatus, 1);
+    assert.match(wrongGoal.stderr, /requires the Module goal/u);
+    const exempt = await build(prelude, undefined, pathToFileURL(pkg).href);
+    assert.equal(exempt.exitStatus, 0, exempt.stderr);
+    const fileless = await build(join(pkg, "absent.js"), "var init=4;");
+    assert.equal(fileless.exitStatus, 0, fileless.stderr);
+
+    const workspace = join(root, "workspace");
+    await mkdir(workspace);
+    await symlink(workspace, join(root, "node_modules", "linked"), "dir");
+    const late = join(workspace, "prelude.js");
+    await writeFile(late, "var init=5;");
+    await writeFile(join(workspace, "package.json"), '{"type":"module"}');
+    await writeFile(join(workspace, "mod.mjs"), "export {};");
+    await writeFile(entry, 'import "linked/mod.mjs";');
+    const result = await build(late);
+    assert.equal(result.exitStatus, 1);
+    assert.match(result.stderr, /conflicting-package/u);
+  });
+});
