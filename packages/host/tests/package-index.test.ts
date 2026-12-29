@@ -592,3 +592,40 @@ test("a newly observed directory alias links earlier descendants", () =>
     assert.equal((await conflict.probe(realDescendant.href)).kind, "file");
     assert.equal((await conflict.probe(alias.href)).kind, "io-error");
   }));
+
+test("late aliases cannot project a miss onto a known directory", () =>
+  temporaryTree(async (file) => {
+    const alias = file("link");
+    const directory = file("real/sub");
+    await mkdir(file("real"));
+    await symlink("real", alias, "dir");
+    const index = createPackageIndex();
+    assert.equal((await index.probe(file("link/sub").href)).kind, "missing");
+
+    await mkdir(directory);
+    const child = file("real/sub/entry.mjs");
+    await writeFile(child, "export {};");
+    assert.equal((await index.probe(child.href)).kind, "file");
+    assert.equal((await index.probe(alias.href)).kind, "io-error");
+    assert.equal((await index.probe(directory.href)).kind, "directory");
+  }));
+
+test("projects late alias descendants through observed nested aliases", () =>
+  temporaryTree(async (file) => {
+    const alias = file("link");
+    const nested = file("real/sub");
+    const target = file("store/entry.mjs");
+    await mkdir(file("real"));
+    await mkdir(file("store"));
+    await symlink("real", alias, "dir");
+    await symlink("../store", nested, "dir");
+
+    const index = createPackageIndex();
+    assert.equal((await index.probe(nested.href)).kind, "directory");
+    const leaf = file("link/sub/entry.mjs");
+    assert.equal((await index.probe(leaf.href)).kind, "missing");
+    await writeFile(target, "export {};");
+    assert.equal((await index.probe(target.href)).kind, "file");
+    assert.equal((await index.probe(alias.href)).kind, "io-error");
+    assert.equal((await index.probe(target.href)).kind, "file");
+  }));

@@ -209,12 +209,13 @@ export function createPackageIndexWithPathAccess(
   function ancestorDirectories(
     path: string,
     mode: "real" | "lexical",
+    staged?: ReadonlyMap<string, PathObservation>,
   ): readonly string[] | undefined {
     const ancestors: string[] = [];
     let child = path;
     let parent = dirname(child);
     while (parent !== child) {
-      const prior = paths.get(parent);
+      const prior = staged?.get(parent) ?? paths.get(parent);
       if (
         prior?.kind === "file" ||
         prior?.kind === "missing" ||
@@ -300,29 +301,56 @@ export function createPackageIndexWithPathAccess(
    * A newly known directory alias can connect already observed descendants.
    * Prepare the whole mapping before making any of it visible.
    */
-  function reconcileDescendants(
+  async function reconcileDescendants(
     alias: string,
     directory: string,
-  ): PackageIndexFailure | undefined {
+  ): Promise<PackageIndexFailure | undefined> {
     const descendants = new Map<string, PathObservation>();
     const directories = new Set<string>();
     const prefix = alias.endsWith(sep) ? alias : alias + sep;
-    for (const [spelling, observed] of paths) {
-      if (!spelling.startsWith(prefix) || observed.kind === "io-error")
-        continue;
+    const known = [...paths].filter(
+      ([spelling, observed]) =>
+        spelling.startsWith(prefix) && observed.kind !== "io-error",
+    );
+    // Project directory aliases before their children can depend on them.
+    known.sort(([left], [right]) => left.length - right.length);
+    for (const [spelling, observed] of known) {
       const projected = join(directory, relative(alias, spelling));
-      const prior = paths.get(projected);
-      if (prior != null && observationsConflict(prior, observed)) {
-        return ioError("A directory alias connects conflicting observations.");
-      }
-      if ("path" in observed) {
-        const ancestors = ancestorDirectories(projected, "lexical");
-        if (ancestors == null) {
-          return ioError("An ancestor of an observed descendant changed.");
+      // eslint-disable-next-line no-await-in-loop -- Project in path order.
+      const equivalent = await equivalentPaths(projected, descendants);
+      if (equivalent.kind !== "spellings") return equivalent;
+      for (const destination of equivalent.paths) {
+        const prior = descendants.get(destination) ?? paths.get(destination);
+        if (prior != null && observationsConflict(prior, observed)) {
+          return ioError(
+            "A directory alias connects conflicting observations.",
+          );
         }
-        for (const ancestor of ancestors) directories.add(ancestor);
+        if (
+          observed.kind !== "directory" &&
+          (directories.has(destination) || requiresDirectory(destination))
+        ) {
+          return ioError("An observed descendant was already a directory.");
+        }
+        if ("path" in observed) {
+          if (
+            realDirectories.has(destination) &&
+            observed.path !== destination
+          ) {
+            return ioError("An observed descendant directory was redirected.");
+          }
+          const ancestors = ancestorDirectories(
+            destination,
+            "lexical",
+            descendants,
+          );
+          if (ancestors == null) {
+            return ioError("An ancestor of an observed descendant changed.");
+          }
+          for (const ancestor of ancestors) directories.add(ancestor);
+        }
+        descendants.set(destination, observed);
       }
-      descendants.set(projected, observed);
     }
     for (const [spelling, observed] of descendants)
       paths.set(spelling, observed);
@@ -357,7 +385,7 @@ export function createPackageIndexWithPathAccess(
       path !== canonicalPath &&
       paths.get(path)?.kind !== "directory"
     ) {
-      const conflict = reconcileDescendants(path, canonicalPath);
+      const conflict = await reconcileDescendants(path, canonicalPath);
       if (conflict != null) return conflict;
     }
     for (const ancestor of real) realDirectories.add(ancestor);
@@ -425,7 +453,10 @@ export function createPackageIndexWithPathAccess(
   }
 
   /** A known directory symlink makes its descendant spellings equivalent. */
-  async function equivalentPaths(path: string): Promise<PathSpellings> {
+  async function equivalentPaths(
+    path: string,
+    staged?: ReadonlyMap<string, PathObservation>,
+  ): Promise<PathSpellings> {
     const spellings = [path];
     let current = path;
     while (true) {
@@ -433,7 +464,7 @@ export function createPackageIndexWithPathAccess(
       let child = current;
       let parent = dirname(child);
       while (parent !== child) {
-        const prior = paths.get(parent);
+        const prior = staged?.get(parent) ?? paths.get(parent);
         if (prior?.kind === "directory" && prior.path !== parent) {
           try {
             // eslint-disable-next-line no-await-in-loop -- Check each alias.
