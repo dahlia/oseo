@@ -5734,4 +5734,17 @@ OseoResult oseo_internal_ffi_builtin_dispatch(
     OseoValue new_target
 );
 
+/*
+ * F5-02. One program type per arena grant. The native owner checks the
+ * complete arrays, then takes only those that the artifact will own.
+ * Finish must not collect or reenter. On failure leave all arrays in the
+ * arena. On success set the non-null address after the last fallible step.
+ */
+struct OseoPrivateArena;
+struct OseoArenaOwner {
+    OseoNativeResourceType type;
+    OseoResult (*finish)(
+        OseoContext *, struct OseoPrivateArena *, void **address);
+};
+
 #endif

@@ -44,6 +44,8 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-capabilities.test.ts": 90,
     "tests/runtime-ffi-table.test.ts": 90,
     "tests/runtime-ffi-unicode-probe.test.ts": 150,
+    "tests/runtime-ffi-arena.test.ts": 90,
+    "tests/runtime-ffi-regexp-probe.test.ts": 120,
     "tests/runtime-ffi-handles.test.ts": 223,
     "tests/runtime-ffi-inventory.test.ts": 90,
     "tests/runtime-ffi-outputs.test.ts": 217,
@@ -54,6 +56,7 @@ export const nodeShardCosts = {
     // Provisional: two fixture builds and one property build, pending CI.
     "tests/runtime-ffi-lease.test.ts": 90,
     "tests/property/ffi-lease.property.test.ts": 45,
+    "tests/property/ffi-regexp.property.test.ts": 90,
     "tests/runtime-ffi-cstring.test.ts": 90,
     "tests/runtime-ffi-format.test.ts": 90,
     "tests/runtime-ffi-limbs.test.ts": 90,
@@ -216,6 +219,8 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-capabilities.test.ts": 90,
     "tests/runtime-ffi-table.test.ts": 90,
     "tests/runtime-ffi-unicode-probe.test.ts": 150,
+    "tests/runtime-ffi-arena.test.ts": 90,
+    "tests/runtime-ffi-regexp-probe.test.ts": 120,
     "tests/runtime-ffi-handles.test.ts": 90,
     "tests/runtime-ffi-inventory.test.ts": 90,
     "tests/runtime-ffi-outputs.test.ts": 90,
@@ -226,6 +231,7 @@ export const nodeShardCosts = {
     // Provisional: two fixture builds and one property build, pending CI.
     "tests/runtime-ffi-lease.test.ts": 90,
     "tests/property/ffi-lease.property.test.ts": 45,
+    "tests/property/ffi-regexp.property.test.ts": 90,
     "tests/runtime-ffi-cstring.test.ts": 90,
     "tests/runtime-ffi-format.test.ts": 90,
     "tests/runtime-ffi-limbs.test.ts": 90,

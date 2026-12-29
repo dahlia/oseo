@@ -726,3 +726,7 @@ families:
     owner: tests/property/ffi-bigint-probe.property.test.ts
     start: 0x6000b800
     end: 0x6000b8ff
+  - family: ffi-regexp
+    owner: tests/property/ffi-regexp.property.test.ts
+    start: 0x6000bc00
+    end: 0x6000bcff
