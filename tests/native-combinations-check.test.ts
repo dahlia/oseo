@@ -65,9 +65,9 @@ const admitted: readonly NativeCombination[] = [
   },
 ];
 
-const header = [
+const header = (last = "Evidence") => [
   "| Target | Toolchain | Provider kind | Link kind | Build configurations " +
-    "| Status | Deployment dependency added | Evidence |",
+    `| Status | Deployment dependency added | ${last} |`,
   "| - | - | - | - | - | - | - | - |",
 ];
 
@@ -88,18 +88,25 @@ const page = (rows: readonly string[], awaiting?: readonly string[]) =>
     "Matrix",
     "------",
     "",
-    ...header,
+    ...header(),
     ...rows,
     "",
     "Text after the table.",
     ...(awaiting == null
       ? []
-      : ["", awaitingHeading, "-".repeat(30), "", ...header, ...awaiting]),
+      : [
+          "",
+          awaitingHeading,
+          "-".repeat(30),
+          "",
+          ...header("Open in"),
+          ...awaiting,
+        ]),
     "",
     "Later section",
     "-------------",
     "",
-    ...header,
+    ...header(),
     "| `linux-x86_64-gnu` | `zig` | `sdk` | `static` | `checked` " +
       "| `executed` | None | [A](./A.md) |",
     "",
@@ -189,6 +196,14 @@ test("a row without an evidence file fails", async () => {
     ),
     ["macos-aarch64/host-cc/bundled/static links no record of what is open."],
   );
+  // A link inside a code span is text.
+  assert.deepEqual(
+    await check([
+      first,
+      second.replace("[B](../other/B.md)", "`[B](../other/B.md)`"),
+    ]),
+    ["macos-aarch64/zig/sdk/static links no evidence file."],
+  );
 });
 
 test("evidence is a record that names the row's target", async () => {
@@ -204,6 +219,8 @@ test("evidence is a record that names the row's target", async () => {
       "../../adr/C.md",
       "../../../tests/ffi-combinations.test.ts",
       "https://example.com/docs/evidence/run",
+      // An absolute destination does not resolve beside the matrix.
+      "/A.md",
       // The matrix names every target, so it cannot be its own evidence.
       "./COMBINATIONS.md",
       "#matrix",
@@ -304,6 +321,17 @@ test("a status or configuration cannot differ from the admission", async () => {
         "configurations.",
     ],
   );
+  // One span that names two configurations is neither of them.
+  assert.deepEqual(
+    await check([
+      first.replace("`checked`, `optimized`", "`checked,optimized`"),
+      second,
+    ]),
+    [
+      "linux-x86_64-gnu/zig/system/dynamic publishes other build " +
+        "configurations.",
+    ],
+  );
   // A configuration outside a code span is still a published one.
   assert.deepEqual(
     await check([
@@ -315,5 +343,70 @@ test("a status or configuration cannot differ from the admission", async () => {
   assert.deepEqual(
     await check([first, second.replace("`link-only`", "`link-only` (ran)")]),
     ["macos-aarch64/zig/sdk/static is published as , not as link-only."],
+  );
+});
+
+test("the table has the shape that is compared", async () => {
+  const columns =
+    "Target, Toolchain, Provider kind, Link kind, Build configurations, " +
+    "Status, Deployment dependency added, ";
+  // Swapped headings would label a status as a configuration.
+  assert.deepEqual(
+    await checkCombinationRows(
+      page([first, second], [third]).replace(
+        "| Build configurations | Status |",
+        "| Status | Build configurations |",
+      ),
+      admitted,
+      read,
+    ),
+    [`The table under “Matrix” must have the columns ${columns}Evidence.`],
+  );
+  assert.deepEqual(
+    await checkCombinationRows(
+      page([first, second], [third]).replace("| Open in |", "| Evidence |"),
+      admitted,
+      read,
+    ),
+    [
+      `The table under “${awaitingHeading}” must have the columns ` +
+        `${columns}Open in.`,
+    ],
+  );
+  // Markdown reads a row without its leading pipe, so the check refuses it.
+  const stray =
+    "A line under “Matrix” holds a | outside the section's one table, " +
+    "whose rows each start with |.";
+  assert.deepEqual(
+    await check([
+      first,
+      second,
+      third.replace("`pending`", "`executed`").slice(2),
+    ]),
+    [stray],
+  );
+  assert.deepEqual(
+    await check([first, second, "", "Another table.", "", ...header(), third]),
+    [stray],
+  );
+  assert.deepEqual(
+    await checkCombinationRows(
+      `${page([first, second], [third])}\n${page([first, second], [third])}`,
+      admitted,
+      read,
+    ),
+    [
+      `${combinationsDocument} has two “Matrix” sections.`,
+      `${combinationsDocument} has two “${awaitingHeading}” sections.`,
+    ],
+  );
+  // A commented row is not published, and a commented link is no evidence.
+  assert.deepEqual(await check([first, second, `<!-- ${third} -->`]), []);
+  assert.deepEqual(
+    await check([
+      first,
+      second.replace("[B](../other/B.md)", "<!-- [B](../other/B.md) -->"),
+    ]),
+    ["macos-aarch64/zig/sdk/static links no evidence file."],
   );
 });

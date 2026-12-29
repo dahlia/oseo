@@ -66,51 +66,75 @@ const keyOf = (
 const headingRule = (line: string | undefined): boolean =>
   /^(?:-{3,}|={3,})\s*$/u.test(line ?? "");
 
-/**
- * The lines of the second-level section with this heading, up to the next
- * first-level or second-level heading. Hongdown writes both as a text line
- * over a rule of `=` or `-`.
- */
-function sectionLines(
-  text: string,
-  heading: string,
-): readonly string[] | undefined {
-  const lines = text.split(/\r?\n/u);
-  const start = lines.findIndex(
-    (line, index) => line.trim() === heading && headingRule(lines[index + 1]),
-  );
-  if (start < 0) return undefined;
-  const body = lines.slice(start + 2);
-  const next = body.findIndex(
-    (line, index) => line.trim() !== "" && headingRule(body[index + 1]),
-  );
-  return next < 0 ? body : body.slice(0, next);
+/** The header cells that every combination table starts with. */
+const sharedHeader = [
+  "Target",
+  "Toolchain",
+  "Provider kind",
+  "Link kind",
+  "Build configurations",
+  "Status",
+  "Deployment dependency added",
+];
+
+/** The header of the last column: evidence in the matrix, open work after. */
+const lastHeader = (heading: string): string =>
+  heading === matrixHeading ? "Evidence" : "Open in";
+
+const cellsOf = (line: string): readonly string[] =>
+  line
+    .slice(1, line.lastIndexOf("|"))
+    .split("|")
+    .map((cell) => cell.trim());
+
+/** A section's rows, and what keeps its table from being read as written. */
+interface PublishedSection {
+  readonly rows: readonly PublishedCombination[];
+  readonly problems: readonly string[];
 }
 
 /**
- * Read the table of the section with this heading. The table's first header
- * cell is “Target”, and its columns are the target, toolchain, provider
- * kind, link kind, configurations, status, deployment dependency, and
- * records. Each of the first four and the status hold one code span and
- * nothing else. The table ends at the first line that is not a row, however
- * the row is indented.
+ * Read the one table of the second-level section with this heading. A
+ * section runs to the next first-level or second-level heading, which
+ * Hongdown writes as a text line over a rule of `=` or `-`.
+ *
+ * The check compares what a reader sees, so the table must have the shape
+ * Hongdown gives it. Comments are dropped first. Every row starts with `|`,
+ * the header names the eight columns in order, and no other line of the
+ * section holds a `|`: a second table, or a row Markdown accepts without its
+ * leading `|`, would otherwise be published without being compared.
  */
-export function parseCombinationTable(
+function readSection(
   text: string,
-  heading: string = matrixHeading,
-): readonly PublishedCombination[] | undefined {
-  const lines = sectionLines(text, heading);
-  if (lines == null) return undefined;
-  const header = lines.findIndex((line) => /^\s*\|\s*Target\s*\|/u.test(line));
+  heading: string,
+): PublishedSection | undefined {
+  const lines = text.replace(/<!--[\s\S]*?-->/gu, "").split(/\r?\n/u);
+  const starts = lines.flatMap((line, index) =>
+    line.trim() === heading && headingRule(lines[index + 1]) ? [index] : [],
+  );
+  if (starts.length === 0) return undefined;
+  const after = lines.slice(starts[0]! + 2);
+  const next = after.findIndex(
+    (line, index) => line.trim() !== "" && headingRule(after[index + 1]),
+  );
+  const body = (next < 0 ? after : after.slice(0, next)).map((line) =>
+    line.trim(),
+  );
+  const header = body.findIndex((line) => line.startsWith("|"));
   if (header < 0) return undefined;
+  const problems: string[] = [];
+  if (starts.length > 1)
+    problems.push(`${combinationsDocument} has two “${heading}” sections.`);
+  const expected = [...sharedHeader, lastHeader(heading)];
+  if (cellsOf(body[header]!).join("|") !== expected.join("|"))
+    problems.push(
+      `The table under “${heading}” must have the columns ` +
+        `${expected.join(", ")}.`,
+    );
   const rows: PublishedCombination[] = [];
-  for (const indented of lines.slice(header + 2)) {
-    const line = indented.trim();
-    if (!line.startsWith("|")) break;
-    const cells = line
-      .slice(1, line.lastIndexOf("|"))
-      .split("|")
-      .map((cell) => cell.trim());
+  let end = header + 2;
+  for (; end < body.length && body[end]!.startsWith("|"); end++) {
+    const cells = cellsOf(body[end]!);
     const single = (index: number) => {
       const spans = codeSpans(cells[index] ?? "");
       return spans.length === 1 ? spans[0]! : "";
@@ -122,12 +146,37 @@ export function parseCombinationTable(
       link: single(3),
       configurations: codeSpans(cells[4] ?? ""),
       status: single(5),
-      evidence: [...(cells[7] ?? "").matchAll(/\]\(([^)\s]+)\)/gu)].map(
-        (match) => match[1]!.replace(/#.*$/u, ""),
-      ),
+      // A link written inside a code span is text, not a link.
+      evidence: [
+        ...(cells[7] ?? "")
+          .replace(/`[^`]*`/gu, "")
+          .matchAll(/\]\(([^)\s]+)\)/gu),
+      ].map((match) => match[1]!.replace(/#.*$/u, "")),
     });
   }
-  return rows;
+  const stray = [...body.slice(0, header), ...body.slice(end)].some((line) =>
+    line.includes("|"),
+  );
+  if (stray)
+    problems.push(
+      `A line under “${heading}” holds a | outside the section's one ` +
+        "table, whose rows each start with |.",
+    );
+  return { rows, problems };
+}
+
+/**
+ * The rows of the table in the section with this heading, or undefined when
+ * the section or its table is missing. The columns are the target,
+ * toolchain, provider kind, link kind, configurations, status, deployment
+ * dependency, and records. Each of the first four and the status hold one
+ * code span and nothing else.
+ */
+export function parseCombinationTable(
+  text: string,
+  heading: string = matrixHeading,
+): readonly PublishedCombination[] | undefined {
+  return readSection(text, heading)?.rows;
 }
 
 /**
@@ -143,12 +192,14 @@ export async function checkCombinationRows(
   admitted: readonly NativeCombination[],
   read: (path: string) => Promise<string | undefined>,
 ): Promise<readonly string[]> {
-  const matrix = parseCombinationTable(text, matrixHeading);
+  const matrixSection = readSection(text, matrixHeading);
+  const matrix = matrixSection?.rows;
   if (matrix == null)
     return [`${combinationsDocument} has no combination table.`];
   const passed = admitted.filter((row) => row.status !== "pending");
   const pending = admitted.filter((row) => row.status === "pending");
-  const awaiting = parseCombinationTable(text, awaitingHeading);
+  const awaitingSection = readSection(text, awaitingHeading);
+  const awaiting = awaitingSection?.rows;
   if (awaiting == null && pending.length > 0)
     return [`${combinationsDocument} has no table under “${awaitingHeading}”.`];
   const sections = [
@@ -160,7 +211,11 @@ export async function checkCombinationRows(
       pending: true,
     },
   ];
-  const problems: string[] = [];
+  const problems: string[] = [
+    ...matrixSection!.problems,
+    ...(awaitingSection?.problems ?? []),
+  ];
+  if (problems.length > 0) return problems;
   for (const [index, section] of sections.entries()) {
     const expected = section.expected.map(keyOf);
     const found = section.published.map(keyOf);
@@ -208,7 +263,12 @@ export async function checkCombinationRows(
           `${key} is published as ${row.status}, ` +
             `not as ${admission.status}.`,
         );
-      if (row.configurations.join(",") !== admission.configurations.join(","))
+      if (
+        row.configurations.length !== admission.configurations.length ||
+        row.configurations.some(
+          (configuration, at) => configuration !== admission.configurations[at],
+        )
+      )
         problems.push(`${key} publishes other build configurations.`);
       if (row.evidence.length === 0)
         problems.push(
@@ -221,6 +281,7 @@ export async function checkCombinationRows(
         // A bare fragment links this document, which names every target.
         if (
           /^[a-z][a-z0-9+.-]*:/iu.test(link) ||
+          link.startsWith("/") ||
           !path.startsWith(evidenceRoot) ||
           link === "" ||
           path === combinationsDocument
