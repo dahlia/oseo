@@ -730,3 +730,7 @@ families:
     owner: tests/property/ffi-decimal-probe.property.test.ts
     start: 0x6000b900
     end: 0x6000b9ff
+  - family: ffi-regexp
+    owner: tests/property/ffi-regexp.property.test.ts
+    start: 0x6000bc00
+    end: 0x6000bcff

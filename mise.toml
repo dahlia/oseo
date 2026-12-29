@@ -361,6 +361,9 @@ deno test -A tests/runtime-ffi-completion.test.ts \
   tests/property/ffi-completion.property.test.ts
 """,
   "deno test -A tests/runtime-ffi-hook.test.ts",
+  "deno test -A tests/runtime-ffi-arena.test.ts",
+  "deno test -A tests/runtime-ffi-regexp-probe.test.ts",
+  "deno test -A tests/property/ffi-regexp.property.test.ts",
   """
 deno test -A tests/runtime-ffi-decimal-probe.test.ts \
   tests/property/ffi-decimal-probe.property.test.ts

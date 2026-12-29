@@ -102,6 +102,9 @@ const privateTableHeader = assets.find(
 const unicodeViewsHeader = assets.find(
   (asset) => asset.name === "runtime_unicode_table_views.h",
 );
+const privateArenaHeader = assets.find(
+  (asset) => asset.name === "runtime_private_arena.h",
+);
 const sources = assets.filter((asset) => asset.kind === "source");
 
 test("keeps the reviewed ordered runtime asset list", () => {
@@ -169,6 +172,8 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_ffi_handle.c"],
       ["header", "runtime_private_bigint.h"],
       ["source", "runtime_ffi_hook.c"],
+      ["header", "runtime_private_arena.h"],
+      ["source", "runtime_ffi_arena.c"],
     ],
   );
 });
@@ -201,6 +206,9 @@ test("keeps the internal header out of the generated-code boundary", () => {
     const expected = ["runtime_internal.h"];
     if (source.name === "runtime_bigint.c") {
       expected.push("runtime_private_bigint.h");
+    }
+    if (source.name === "runtime_ffi_arena.c") {
+      expected.push("runtime_private_arena.h");
     }
     if (source.name === "runtime_realm.c") {
       expected.push("runtime_private_realm.h");
@@ -239,6 +247,7 @@ test("defines each declared runtime symbol exactly once", () => {
   assert.ok(privateLeaseHeader);
   assert.ok(privateTableHeader && unicodeViewsHeader);
   assert.ok(privateBigIntHeader);
+  assert.ok(privateArenaHeader);
   const privateDeclarations = [
     ...parseFunctions(privateStringHeader.source),
     ...parseFunctions(privateRealmHeader.source),
@@ -246,6 +255,7 @@ test("defines each declared runtime symbol exactly once", () => {
     ...parseFunctions(privateTableHeader.source),
     ...parseFunctions(unicodeViewsHeader.source),
     ...parseFunctions(privateBigIntHeader.source),
+    ...parseFunctions(privateArenaHeader.source),
   ];
   assert.deepEqual(
     privateDeclarations.map((entry) => entry.name),
@@ -284,6 +294,13 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_bigint_is_negative",
       "oseo_private_bigint_publish",
       "oseo_private_bigint_release",
+      "oseo_private_arena_array",
+      "oseo_private_arena_reserve",
+      "oseo_private_arena_write",
+      "oseo_private_arena_read",
+      "oseo_private_arena_publish",
+      "oseo_private_arena_take",
+      "oseo_private_arena_release",
     ],
   );
   const definitionCounts = new Map<string, number>();

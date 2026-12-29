@@ -23,6 +23,7 @@ import type {
   PrivateIntrinsicModuleDefinition,
   PrivateIntrinsicModuleId,
 } from "./private-modules/definition.ts";
+import { privateArenaModule } from "./private-modules/arena.ts";
 import { privateLeaseModule } from "./private-modules/lease.ts";
 import { privateRealmModule } from "./private-modules/realm.ts";
 import {
@@ -93,6 +94,7 @@ export const privateIntrinsicModules: PrivateIntrinsicModules = [
   privateStringModule,
   privateRealmModule,
   privateLeaseModule,
+  privateArenaModule,
   privateTableModule,
   privateBigIntModule,
 ];
