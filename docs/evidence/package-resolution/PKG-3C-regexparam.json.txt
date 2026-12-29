@@ -1,0 +1,147 @@
+{
+  "conditions": {
+    "active": [
+      "import",
+      "oseo"
+    ],
+    "unconditional": "default"
+  },
+  "failures": [],
+  "kind": "module-resolution-trace",
+  "manifests": [
+    {
+      "canonicalUrl": "<app-url>/package.json",
+      "digest": "sha256:967dd3d6c97cc2a79c76483c9caca0cca27573c942a1fac9ccbe65228dfff1f5",
+      "index": 0,
+      "name": "oseo-package-rung-1a",
+      "observedUrl": "<app-url>/package.json",
+      "outcome": "read",
+      "version": "1.0.0"
+    },
+    {
+      "canonicalUrl": "<app-url>/node_modules/regexparam/package.json",
+      "digest": "sha256:34cbc906b981ef80fdfb3dfec691d68526f545f1ab7156ed18d42b3ddebeaace",
+      "index": 1,
+      "name": "regexparam",
+      "observedUrl": "<app-url>/node_modules/regexparam/package.json",
+      "outcome": "read",
+      "version": "3.0.0"
+    },
+    {
+      "index": 2,
+      "observedUrl": "<app-url>/node_modules/regexparam/dist/package.json",
+      "outcome": "missing"
+    }
+  ],
+  "packages": [
+    {
+      "index": 0,
+      "manifest": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/regexparam/package.json"
+      },
+      "name": "regexparam",
+      "rootUrl": "<app-url>/node_modules/regexparam/",
+      "version": "3.0.0"
+    }
+  ],
+  "requests": [
+    {
+      "attributes": [],
+      "byteRange": {
+        "end": 42,
+        "start": 30
+      },
+      "canonicalId": "<app-url>/node_modules/regexparam/dist/index.mjs",
+      "edgeKind": "evaluation",
+      "format": "esm",
+      "index": 0,
+      "manifests": [
+        0,
+        1,
+        2
+      ],
+      "outcome": "resolved",
+      "package": 0,
+      "range": {
+        "end": {
+          "column": 43,
+          "line": 1
+        },
+        "start": {
+          "column": 31,
+          "line": 1
+        }
+      },
+      "referrer": {
+        "id": "<app-url>/regexparam.mjs",
+        "kind": "module"
+      },
+      "requestedPackage": "regexparam",
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/regexparam/package.json"
+      },
+      "selectedUrl": "<app-url>/node_modules/regexparam/dist/index.mjs",
+      "selection": [
+        {
+          "key": ".",
+          "manifestUrl": "<app-url>/node_modules/regexparam/package.json",
+          "map": "exports",
+          "path": [
+            "import"
+          ]
+        }
+      ],
+      "specifier": "regexparam",
+      "visit": 1
+    }
+  ],
+  "roots": [
+    {
+      "canonicalId": "<app-url>/regexparam.mjs",
+      "format": "esm",
+      "kind": "module",
+      "manifests": [
+        0
+      ],
+      "scope": {
+        "manifest": 0,
+        "url": "<app-url>/package.json"
+      },
+      "selectedUrl": "<app-url>/regexparam.mjs",
+      "sourceDigest": "sha256:b2ba3ec50ad8f33fbb662e9ec58d421664d35445d6541f9bc01f70121b901d75",
+      "writtenPath": "<app-path>/regexparam.mjs"
+    }
+  ],
+  "version": 1,
+  "visits": [
+    {
+      "canonicalId": "<app-url>/regexparam.mjs",
+      "format": "esm",
+      "index": 0,
+      "kind": "file",
+      "outcome": "parsed",
+      "scope": {
+        "manifest": 0,
+        "url": "<app-url>/package.json"
+      },
+      "sourceDigest": "sha256:b2ba3ec50ad8f33fbb662e9ec58d421664d35445d6541f9bc01f70121b901d75",
+      "sourceHash": "fnv1a64:b4a7384eb5a2a905"
+    },
+    {
+      "canonicalId": "<app-url>/node_modules/regexparam/dist/index.mjs",
+      "format": "esm",
+      "index": 1,
+      "kind": "file",
+      "outcome": "parsed",
+      "package": 0,
+      "scope": {
+        "manifest": 1,
+        "url": "<app-url>/node_modules/regexparam/package.json"
+      },
+      "sourceDigest": "sha256:108310cff0fac78b96fc0a114b976662e19f321d57a18541cf57f523a46538d2",
+      "sourceHash": "fnv1a64:2de413a76dc9e2ee"
+    }
+  ]
+}
