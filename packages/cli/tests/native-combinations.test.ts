@@ -188,6 +188,37 @@ test("the Zig adapter admits every provider kind on each target", () => {
   }
 });
 
+/** The statuses of the rows that admit a `checked` build of a runtime. */
+const statuses = (
+  name: TargetName,
+  toolchain: string,
+  runtime: Pick<RuntimeInput, "generatedInputs" | "providerSdk">,
+) =>
+  requireNativeCombinations(
+    runtime,
+    describeTarget(name),
+    { adapter: toolchain },
+    "checked",
+  ).map((row) => row.status);
+
+test("the lookup returns each row's status", () => {
+  assert.deepEqual(
+    statuses("linux-x86_64-gnu", "zig", everyKind("linux-x86_64-gnu")),
+    ["executed", "executed", "executed"],
+  );
+  assert.deepEqual(
+    statuses("macos-aarch64", "zig", everyKind("macos-aarch64")),
+    ["link-only", "link-only", "link-only"],
+  );
+  // A caller that serves user builds refuses on this result.
+  assert.deepEqual(
+    statuses("macos-aarch64", "host-cc", {
+      generatedInputs: [adapter(), adapter("gated.c")],
+    }),
+    ["pending", "pending"],
+  );
+});
+
 test("a runtime without native inputs needs no row", () => {
   for (const name of targets) {
     assert.deepEqual(

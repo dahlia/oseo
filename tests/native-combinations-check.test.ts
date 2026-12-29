@@ -25,6 +25,7 @@ import {
   type NativeCombination,
 } from "../packages/cli/src/native-combinations.ts";
 import {
+  awaitingHeading,
   checkCombinationRows,
   checkNativeCombinations,
   combinationsDocument,
@@ -54,20 +55,21 @@ const admitted: readonly NativeCombination[] = [
     configurations: ["checked"],
     status: "link-only",
   },
+  {
+    target: "macos-aarch64",
+    toolchain: "host-cc",
+    provider: "bundled",
+    link: "static",
+    configurations: ["checked"],
+    status: "pending",
+  },
 ];
 
-const table = (rows: readonly string[]) =>
-  [
-    "Matrix",
-    "------",
-    "",
-    "| Target | Toolchain | Provider kind | Link kind | Build configurations " +
-      "| Status | Deployment dependency added | Evidence |",
-    "| - | - | - | - | - | - | - | - |",
-    ...rows,
-    "",
-    "Text after the table.",
-  ].join("\n");
+const header = [
+  "| Target | Toolchain | Provider kind | Link kind | Build configurations " +
+    "| Status | Deployment dependency added | Evidence |",
+  "| - | - | - | - | - | - | - | - |",
+];
 
 const first =
   "| `linux-x86_64-gnu` | `zig` | `system` | `dynamic` " +
@@ -76,25 +78,59 @@ const first =
 const second =
   "| `macos-aarch64` | `zig` | `sdk` | `static` | `checked` | `link-only` " +
   "| None | [B](../other/B.md) |";
+const third =
+  "| `macos-aarch64` | `host-cc` | `bundled` | `static` | `checked` " +
+  "| `pending` | None | [B](../other/B.md#open) |";
+
+/** A document with the matrix rows and, when given, the awaiting rows. */
+const page = (rows: readonly string[], awaiting?: readonly string[]) =>
+  [
+    "Matrix",
+    "------",
+    "",
+    ...header,
+    ...rows,
+    "",
+    "Text after the table.",
+    ...(awaiting == null
+      ? []
+      : ["", awaitingHeading, "-".repeat(30), "", ...header, ...awaiting]),
+    "",
+    "Later section",
+    "-------------",
+    "",
+    ...header,
+    "| `linux-x86_64-gnu` | `zig` | `sdk` | `static` | `checked` " +
+      "| `executed` | None | [A](./A.md) |",
+    "",
+  ].join("\n");
 
 const records = new Map([
   ["docs/evidence/ffi-rollout/A.md", "Ran on `linux-x86_64-gnu`."],
   ["docs/evidence/other/B.md", "linux-x86_64-gnu and macos-aarch64 linked."],
   ["docs/adr/C.md", "linux-x86_64-gnu"],
+  [combinationsDocument, "linux-x86_64-gnu and macos-aarch64"],
 ]);
 const read = async (path: string) => records.get(path);
-const check = (rows: readonly string[]) =>
-  checkCombinationRows(table(rows), admitted, read);
+const check = (
+  rows: readonly string[],
+  awaiting: readonly string[] = [third],
+) => checkCombinationRows(page(rows, awaiting), admitted, read);
 
 test("the checked-in matrix matches the rows that admit builds", async () => {
   assert.deepEqual(await checkNativeCombinations(root), []);
-  const rows = parseCombinationTable(published);
-  assert.equal(rows?.length, nativeCombinations.length);
-  for (const row of rows ?? []) assert.ok(row.evidence.length > 0);
+  const matrix = parseCombinationTable(published) ?? [];
+  const awaiting = parseCombinationTable(published, awaitingHeading) ?? [];
+  assert.equal(matrix.length + awaiting.length, nativeCombinations.length);
+  // Nothing that no record passed sits beside the rows that evidence passed.
+  assert.ok(matrix.every((row) => row.status !== "pending"));
+  assert.ok(awaiting.every((row) => row.status === "pending"));
+  for (const row of [...matrix, ...awaiting])
+    assert.ok(row.evidence.length > 0);
 });
 
 test("a row is read with its links and without their fragments", async () => {
-  assert.deepEqual(parseCombinationTable(table([first, second])), [
+  assert.deepEqual(parseCombinationTable(page([first, second], [third])), [
     {
       target: "linux-x86_64-gnu",
       toolchain: "zig",
@@ -114,8 +150,27 @@ test("a row is read with its links and without their fragments", async () => {
       evidence: ["../other/B.md"],
     },
   ]);
+  assert.deepEqual(
+    parseCombinationTable(page([first, second], [third]), awaitingHeading),
+    [
+      {
+        target: "macos-aarch64",
+        toolchain: "host-cc",
+        provider: "bundled",
+        link: "static",
+        configurations: ["checked"],
+        status: "pending",
+        evidence: ["../other/B.md"],
+      },
+    ],
+  );
   assert.deepEqual(await check([first, second]), []);
   assert.equal(parseCombinationTable("No table here.\n"), undefined);
+  // A table of a later section is not the matrix.
+  assert.equal(
+    parseCombinationTable(page([first]).replace("Matrix", "Rows")),
+    undefined,
+  );
 });
 
 test("a row without an evidence file fails", async () => {
@@ -127,6 +182,13 @@ test("a row without an evidence file fails", async () => {
     "macos-aarch64/zig/sdk/static links " +
       "docs/evidence/other/missing.md, which is missing.",
   ]);
+  assert.deepEqual(
+    await check(
+      [first, second],
+      [third.replace("[B](../other/B.md#open)", "")],
+    ),
+    ["macos-aarch64/host-cc/bundled/static links no record of what is open."],
+  );
 });
 
 test("evidence is a record that names the row's target", async () => {
@@ -142,11 +204,18 @@ test("evidence is a record that names the row's target", async () => {
       "../../adr/C.md",
       "../../../tests/ffi-combinations.test.ts",
       "https://example.com/docs/evidence/run",
+      // The matrix names every target, so it cannot be its own evidence.
+      "./COMBINATIONS.md",
+      "#matrix",
     ].map(async (link) => {
       assert.deepEqual(
-        await check([first.replace("./A.md#ran", link), second]),
+        await check([
+          first.replace("[A](./A.md#ran), [B](../other/B.md)", `[A](${link})`),
+          second,
+        ]),
         [
-          `linux-x86_64-gnu/zig/system/dynamic links ${link}, ` +
+          "linux-x86_64-gnu/zig/system/dynamic links " +
+            `${link === "#matrix" ? "this document" : link}, ` +
             "which is not an evidence record.",
         ],
       );
@@ -172,6 +241,52 @@ test("the published rows are the admitted rows, in order", async () => {
     await checkCombinationRows("No table here.\n", admitted, read),
     [`${combinationsDocument} has no combination table.`],
   );
+  // An indented line still belongs to the table that Markdown renders.
+  assert.deepEqual(
+    await check([first, second, ` ${second.replace("`sdk`", "`bundled`")}`]),
+    ["macos-aarch64/zig/bundled/static is published, but no build admits it."],
+  );
+});
+
+test("a pending row is published only outside the matrix", async () => {
+  assert.deepEqual(await check([first, second, third], []), [
+    "macos-aarch64/host-cc/bundled/static is pending and belongs under " +
+      `“${awaitingHeading}”.`,
+  ]);
+  // Calling the row supported does not move it into the matrix.
+  assert.deepEqual(
+    await check([first, second, third.replace("`pending`", "`executed`")]),
+    [
+      "macos-aarch64/host-cc/bundled/static is pending and belongs under " +
+        `“${awaitingHeading}”.`,
+    ],
+  );
+  assert.deepEqual(await check([first], [second, third]), [
+    "macos-aarch64/zig/sdk/static is link-only and belongs in the matrix.",
+  ]);
+  assert.deepEqual(await check([first, second], []), [
+    "macos-aarch64/host-cc/bundled/static is not published.",
+  ]);
+  assert.deepEqual(
+    await checkCombinationRows(page([first, second]), admitted, read),
+    [`${combinationsDocument} has no table under “${awaitingHeading}”.`],
+  );
+  assert.deepEqual(
+    await check([first, second], [third.replace("`pending`", "`executed`")]),
+    [
+      "macos-aarch64/host-cc/bundled/static is published as executed, " +
+        "not as pending.",
+    ],
+  );
+  // Without pending rows the section may be left out.
+  assert.deepEqual(
+    await checkCombinationRows(
+      page([first, second]),
+      admitted.slice(0, 2),
+      read,
+    ),
+    [],
+  );
 });
 
 test("a status or configuration cannot differ from the admission", async () => {
@@ -188,5 +303,17 @@ test("a status or configuration cannot differ from the admission", async () => {
       "linux-x86_64-gnu/zig/system/dynamic publishes other build " +
         "configurations.",
     ],
+  );
+  // A configuration outside a code span is still a published one.
+  assert.deepEqual(
+    await check([
+      first,
+      second.replace("| `checked` |", "| `checked`, optimized |"),
+    ]),
+    ["macos-aarch64/zig/sdk/static publishes other build configurations."],
+  );
+  assert.deepEqual(
+    await check([first, second.replace("`link-only`", "`link-only` (ran)")]),
+    ["macos-aarch64/zig/sdk/static is published as , not as link-only."],
   );
 });

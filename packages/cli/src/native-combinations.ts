@@ -37,7 +37,9 @@ export type NativeLinkKind = "dynamic" | "static";
  * What the linked evidence did with a combination. Only `executed` means
  * supported: a record built the row and ran the result on its target. A
  * `link-only` row was built and its image inspected, and nothing ran it. A
- * `pending` row is built by a required test lane that no record has passed.
+ * `pending` row is built by a required test lane that no record has passed:
+ * nothing has built or run it, the document lists it outside the matrix, and
+ * a user-facing build must refuse it.
  */
 export type NativeCombinationStatus = "executed" | "link-only" | "pending";
 
@@ -147,7 +149,8 @@ export function nativeLinkKind(
  * Find the row for each provider kind that the runtime links, and refuse
  * the build when one is missing. Call this before the toolchain plans or
  * runs anything. A runtime without native inputs needs no row, so the result
- * is empty and no adapter ID is required.
+ * is empty and no adapter ID is required. The result carries each row's
+ * status, so a caller that serves user builds can refuse a `pending` row.
  */
 export function requireNativeCombinations(
   runtime: Pick<RuntimeInput, "generatedInputs" | "providerSdk">,

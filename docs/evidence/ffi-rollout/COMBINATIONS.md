@@ -2,10 +2,10 @@ Native input combinations and deployment requirements
 =====================================================
 
 A build has native inputs when its runtime registers a generated FFI adapter
-or a [provider SDK](./F6-01.md). Such a build needs a row in the matrix below
-for every provider kind it links. The CLI looks the rows up before the
-toolchain plans a build or any tool starts, and it refuses a build with a
-missing row. A build without native inputs needs no row.
+or a [provider SDK](./F6-01.md). Such a build needs a row in one of the two
+tables below for every provider kind it links. The CLI looks the rows up
+before the toolchain plans a build or any tool starts, and it refuses a build
+with a missing row. A build without native inputs needs no row.
 
 The default runtime registers no native input, and no command-line option
 selects a runtime that does. Only a trusted composer, such as a test, can
@@ -18,8 +18,9 @@ code waits for the two maintainer decisions that the
 Matrix
 ------
 
-A row is supported only when its status is `executed`. The other two statuses
-admit a build and claim nothing about running it.
+Every row here links the records that built it. A row is supported only when
+its status is `executed`. A `link-only` row admits a build and claims nothing
+about running it.
 
 | Target               | Toolchain | Provider kind | Link kind | Build configurations   | Status      | Deployment dependency added           | Evidence                                                                                                     |
 | -------------------- | --------- | ------------- | --------- | ---------------------- | ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -35,8 +36,6 @@ admit a build and claim nothing about running it.
 | `macos-aarch64`      | `zig`     | `system`      | `dynamic` | `checked`, `optimized` | `link-only` | None beyond *libSystem.B.dylib*       | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                          |
 | `macos-aarch64`      | `zig`     | `bundled`     | `static`  | `checked`, `optimized` | `link-only` | None                                  | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                          |
 | `macos-aarch64`      | `zig`     | `sdk`         | `static`  | `checked`, `optimized` | `link-only` | Only what the SDK registration lists  | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                          |
-| `macos-aarch64`      | `host-cc` | `system`      | `dynamic` | `checked`              | `pending`   | Not a deployment lane                 | None passed it. [F6-02](./F6-02.md#open) and [F6-04](./F6-04.md#open) list the lane as open.                 |
-| `macos-aarch64`      | `host-cc` | `bundled`     | `static`  | `checked`              | `pending`   | Not a deployment lane                 | None passed it. [F6-02](./F6-02.md#open) and [F6-04](./F6-04.md#open) list the lane as open.                 |
 
 No row claims a run on `macos-aarch64` or on an AArch64 Linux host. The
 [runtime migration plan](../../../PLAN-RUNTIME-MIGRATION.md#status) records
@@ -51,11 +50,6 @@ checks that a row here includes, so they promote nothing.
  -  `link-only`: a linked record built the row on `linux-x86_64-gnu` and
     inspected the image. Nothing ran it. The macOS rows were cross-linked by
     Zig on Linux, not by Apple's linker.
- -  `pending`: a required CI lane builds the row, and no record has passed
-    it. The macOS sanitizer job runs every _tests/runtime-\*.test.ts_ file
-    with the host C compiler, and those files register system and bundled
-    providers. Leaving the rows out would fail that job before it could
-    produce the missing evidence. The rows carry no claim.
 
 ### Columns
 
@@ -86,6 +80,34 @@ call from a sanitizer runtime, where the registration names a system
 library. [F6-02](./F6-02.md#provider-evidence) reports those as `toolchain`
 providers. They belong to the `system` row and add no dependency of their
 own under Zig, because compiler-rt is linked into the executable.
+
+
+Combinations awaiting evidence
+------------------------------
+
+Nothing has run the two rows below, on any host, and no record has built
+them. They are not part of the matrix and support nothing. Their status is
+`pending`.
+
+| Target          | Toolchain | Provider kind | Link kind | Build configurations | Status    | Deployment dependency added | Open in                                            |
+| --------------- | --------- | ------------- | --------- | -------------------- | --------- | --------------------------- | -------------------------------------------------- |
+| `macos-aarch64` | `host-cc` | `system`      | `dynamic` | `checked`            | `pending` | Not a deployment lane       | [F6-02](./F6-02.md#open), [F6-04](./F6-04.md#open) |
+| `macos-aarch64` | `host-cc` | `bundled`     | `static`  | `checked`            | `pending` | Not a deployment lane       | [F6-02](./F6-02.md#open), [F6-04](./F6-04.md#open) |
+
+The lookup admits them because a required CI job builds them. The macOS
+sanitizer job runs every _tests/runtime-\*.test.ts_ file with the host C
+compiler, and those files register system and bundled providers. Refusing the
+rows would fail that job before it could produce the missing evidence.
+[F6-04](./F6-04.md#decisions) records who approved this departure from the
+rule that an admitted row links the record that passed it.
+
+Only a test composition can select the host C adapter, so no user build
+reaches these rows today. The root-project preview of F6-03 and F6-05 must
+refuse a `pending` row all the same. `requireNativeCombinations()` returns
+each row it matched with its status, and the preview can refuse on that.
+
+A row moves from this table to the matrix in the change that adds the record
+of the macOS sanitizer lane building and running it.
 
 
 Build inputs and deployment requirements
@@ -173,10 +195,14 @@ The rows live in
 and this document publishes them. `mise run check:native-combinations`, part
 of `mise run check`, fails when
 
- -  the two lists differ in rows, order, status, or build configurations;
+ -  the matrix differs from the rows in code whose status is not `pending`,
+    in rows, order, status, or build configurations;
+ -  the [awaiting table](#combinations-awaiting-evidence) differs from the
+    `pending` rows in code in the same ways, so a `pending` row cannot be
+    published in the matrix;
  -  a row links no file;
- -  a linked file is missing, lies outside *docs/evidence/*, or never names
-    the row's target.
+ -  a linked file is missing, lies outside *docs/evidence/*, is this
+    document, or never names the row's target.
 
 Add a row, or promote one, in the change that adds the record it links. A
 `link-only` row becomes `executed` when a record shows the
