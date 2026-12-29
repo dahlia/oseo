@@ -1,0 +1,329 @@
+--- a/packages/runtime-c/native/oseo_runtime.h
++++ b/packages/runtime-c/native/oseo_runtime.h
+@@ -732,6 +732,13 @@
+     bool agent_can_block;
+     /* The callback `$262.agent.receiveBroadcast` registered, rooted. */
+     OseoValue agent_broadcast_callback;
++    /*
++     * The table of native operations this agent started, and NULL until
++     * the first one is prepared (FFI rollout unit F4-09, proposed ADR
++     * 0039). The private layout stays behind this public generated-code
++     * boundary; the collector traces the roots its records hold.
++     */
++    void *ffi_operations;
+     /* Collector-owned FIFO of finalization cells ready for a later runtime
+      * checkpoint. Collection queues records but never invokes user code. */
+     OseoValue finalization_head;
+--- a/packages/runtime-c/native/runtime_core.c
++++ b/packages/runtime-c/native/runtime_core.c
+@@ -158,6 +158,7 @@
+     context->agent = NULL;
+     context->agent_can_block = true;
+     context->agent_broadcast_callback = oseo_undefined();
++    context->ffi_operations = NULL;
+     context->finalization_head = oseo_undefined();
+     context->finalization_tail = oseo_undefined();
+     context->next_finalization_order = 0u;
+@@ -232,6 +233,8 @@
+ }
+ 
+ void oseo_context_destroy(OseoContext *context) {
++    /* Bridge hooks run here, while the heap and the clock still exist. */
++    oseo_internal_ffi_operations_destroy(context);
+     oseo_internal_agent_context_destroy(context);
+     if (context->ffi_lease != NULL) {
+         oseo_private_lease_release(context->ffi_lease);
+--- a/packages/runtime-c/native/runtime_event_loop.c
++++ b/packages/runtime-c/native/runtime_event_loop.c
+@@ -537,6 +537,61 @@
+         : result;
+ }
+ 
++/*
++ * One turn of the loop while a native operation is in flight (FFI rollout
++ * unit F4-09, proposed ADR 0039). It runs at most one task. The oldest
++ * posted completion is a task of its own: it starts from a fresh scheduler
++ * time and ends with the microtask and rejection checkpoints a timer task
++ * gets. `timer_turn` alternates the two task sources when both have work,
++ * so a stream of completions cannot starve a due timer and due timers
++ * cannot starve completions. With nothing to run, the turn blocks until a
++ * completion is posted or the next deadline passes. A completion is never
++ * delivered from inside the call that published it, only from here.
++ */
++static OseoResult run_completion_turn(
++    OseoContext *context,
++    bool *timer_turn
++) {
++    OseoResult result = normal(oseo_undefined());
++    uint64_t deadline = 0u;
++    uint64_t now = 0u;
++    bool has_timer = next_timer_deadline(context, &deadline);
++    if (has_timer || context->clock_started) {
++        result = oseo_internal_clock_now(context, &now);
++        if (result.status != OSEO_STATUS_NORMAL) return result;
++    }
++    bool ready = oseo_internal_ffi_completions_ready(context);
++    if (has_timer && now >= deadline && (*timer_turn || !ready)) {
++        *timer_turn = false;
++        return run_timer_turn(context, oseo_undefined());
++    }
++    if (!ready) {
++        return oseo_internal_ffi_completions_wait(
++            context,
++            has_timer,
++            deadline
++        );
++    }
++    *timer_turn = true;
++    if (context->clock_started) context->clock_milliseconds = now;
++    oseo_internal_clear_kept_objects(context);
++    bool delivered = false;
++    result = oseo_internal_ffi_completions_deliver(context, &delivered);
++    if (result.status == OSEO_STATUS_NORMAL) {
++        result = oseo_jobs_drain(context);
++    }
++    if (result.status == OSEO_STATUS_NORMAL) {
++        result = oseo_rejection_checkpoint(context);
++    }
++    /*
++     * The end of the task is on the owning agent, outside collection and
++     * outside any provider call, so the resources of handles a collection
++     * found unreachable are released here and not only at teardown.
++     */
++    oseo_internal_ffi_handles_drain(context);
++    return result;
++}
++
+ static OseoResult entry_promise_completion(
+     OseoContext *context,
+     OseoValue entry_promise
+@@ -629,9 +684,14 @@
+     while (result.status == OSEO_STATUS_NORMAL && !finished) {
+         result = run_agent_turn(context, frame.slots[0], &finished);
+     }
++    /* A published operation keeps the loop alive as a timer does. */
++    bool timer_turn = false;
+     while (result.status == OSEO_STATUS_NORMAL &&
+-           tag_of(context->timer_head) != OSEO_TAG_UNDEFINED) {
+-        result = run_timer_turn(context, oseo_undefined());
++           (tag_of(context->timer_head) != OSEO_TAG_UNDEFINED ||
++            oseo_internal_ffi_operations_referenced(context))) {
++        result = oseo_internal_ffi_operations_referenced(context)
++            ? run_completion_turn(context, &timer_turn)
++            : run_timer_turn(context, oseo_undefined());
+         if (result.status == OSEO_STATUS_NORMAL) {
+             result = run_finalization_turns(context, oseo_undefined());
+         }
+--- a/packages/runtime-c/native/runtime_internal.h
++++ b/packages/runtime-c/native/runtime_internal.h
+@@ -1958,6 +1958,8 @@
+     bool handled;
+     bool pending_report;
+     bool reported;
++    /* An OseoPromiseNative value; see the F4-09 block below. */
++    uint8_t native_settlement;
+ } OseoPromise;
+ 
+ /*
+@@ -5663,4 +5665,24 @@
+     OseoValue new_target
+ );
+ 
++/*
++ * FFI rollout unit F4-09: the completion contract (proposed ADR 0039).
++ *
++ * A promise that a native operation settles carries a mark. While the
++ * mark is not NONE, each reaction reserves its job when it attaches, so
++ * settling the promise and queueing those jobs allocates nothing. While
++ * it is OWNED the operation is in flight and only its delivery may settle
++ * the promise; `oseo_promise_resolve_into` and `oseo_promise_reject_into`
++ * refuse every other caller with a host diagnostic. RELEASED lets any
++ * trusted caller settle it and keeps the reservation. An ordinary promise
++ * stays NONE and allocates exactly as before.
++ */
++typedef enum {
++    OSEO_PROMISE_NATIVE_NONE = 0,
++    OSEO_PROMISE_NATIVE_OWNED = 1,
++    OSEO_PROMISE_NATIVE_RELEASED = 2,
++} OseoPromiseNative;
++
++#include "runtime_ffi_completion.h"
++
+ #endif
+--- a/packages/runtime-c/native/runtime_memory.c
++++ b/packages/runtime-c/native/runtime_memory.c
+@@ -733,6 +733,11 @@
+     }
+ }
+ 
++/* Adapts the collector's mark to the operation table's root visitor. */
++static void mark_operation_root(OseoValue value, void *state) {
++    (void)mark_value(value, state);
++}
++
+ void oseo_collect(OseoContext *context) {
+     if (context->observe_specialization) context->collections += 1u;
+     OseoHeapObject *worklist = NULL;
+@@ -779,6 +784,11 @@
+     mark_value(context->atomics_waiter_head, &worklist);
+     mark_value(context->atomics_waiter_tail, &worklist);
+     mark_value(context->agent_broadcast_callback, &worklist);
++    oseo_internal_ffi_operations_trace(
++        context,
++        mark_operation_root,
++        &worklist
++    );
+     mark_value(context->finalization_head, &worklist);
+     mark_value(context->finalization_tail, &worklist);
+     OseoValue *kept_objects = context->kept_objects;
+--- a/packages/runtime-c/native/runtime_promise.c
++++ b/packages/runtime-c/native/runtime_promise.c
+@@ -465,6 +465,7 @@
+     promise->handled = false;
+     promise->pending_report = false;
+     promise->reported = false;
++    promise->native_settlement = OSEO_PROMISE_NATIVE_NONE;
+     OseoResult published = oseo_internal_publish_heap(
+         context,
+         &promise->ordinary.header,
+@@ -965,12 +966,108 @@
+     return normal(oseo_undefined());
+ }
+ 
++/*
++ * Reserves the job of one reaction of a pending promise that a native
++ * operation settles (FFI rollout unit F4-09). The promise's reaction list
++ * then holds the jobs themselves, in registration order, and each job
++ * names its reaction. Settlement fills in the argument and moves the
++ * whole chain to the job queue without allocating.
++ */
++static OseoResult promise_reserve_reaction_job(
++    OseoContext *context,
++    OseoValue promise_value,
++    OseoValue reaction_value
++) {
++    OseoValue slots[2] = {promise_value, reaction_value};
++    OseoRootFrame frame = {NULL, slots, 2u};
++    oseo_roots_push(context, &frame);
++    OseoJob *job = oseo_internal_allocate_heap_bytes(context, sizeof(*job));
++    if (job == NULL) {
++        oseo_roots_pop(context, &frame);
++        return failure(context, "OSEO2001", "Promise job allocation failed.");
++    }
++    job->next = oseo_undefined();
++    job->primary = slots[1];
++    job->secondary = slots[0];
++    job->argument = oseo_undefined();
++    job->realm = oseo_undefined();
++    job->kind = OSEO_JOB_REACTION;
++    job->fulfilled = false;
++    OseoResult published =
++        oseo_internal_publish_heap(context, &job->header, OSEO_HEAP_JOB);
++    oseo_roots_pop(context, &frame);
++    if (published.status != OSEO_STATUS_NORMAL) return published;
++    OseoPromise *promise = promise_object(slots[0]);
++    if (tag_of(promise->reaction_tail) == OSEO_TAG_UNDEFINED) {
++        promise->reaction_head = published.value;
++    } else {
++        job_object(promise->reaction_tail)->next = published.value;
++    }
++    promise->reaction_tail = published.value;
++    return normal(oseo_undefined());
++}
++
++/* Queues the reserved jobs of a settled promise. Allocates nothing. */
++static void promise_enqueue_reserved_jobs(
++    OseoContext *context,
++    OseoValue promise_value
++) {
++    OseoPromise *promise = promise_object(promise_value);
++    if (tag_of(promise->reaction_head) == OSEO_TAG_UNDEFINED) return;
++    bool fulfilled = promise->state == OSEO_PROMISE_FULFILLED;
++    OseoValue current = promise->reaction_head;
++    while (tag_of(current) != OSEO_TAG_UNDEFINED) {
++        OseoJob *job = job_object(current);
++        const OseoPromiseReaction *reaction = reaction_object(job->primary);
++        job->argument = promise->result;
++        job->fulfilled = fulfilled;
++        job->realm = oseo_internal_callee_realm(
++            context,
++            fulfilled ? reaction->on_fulfilled : reaction->on_rejected
++        );
++        current = job->next;
++    }
++    if (tag_of(context->microtask_tail) == OSEO_TAG_UNDEFINED) {
++        context->microtask_head = promise->reaction_head;
++    } else {
++        job_object(context->microtask_tail)->next = promise->reaction_head;
++    }
++    context->microtask_tail = promise->reaction_tail;
++    promise->reaction_head = oseo_undefined();
++    promise->reaction_tail = oseo_undefined();
++}
++
++/* Only the delivery of the owning operation settles such a promise. */
++static OseoResult promise_owned_failure(OseoContext *context) {
++    return failure(
++        context,
++        "OSEO2001",
++        "A native operation still owns the settled promise."
++    );
++}
++
+ static OseoResult promise_attach_reaction(
+     OseoContext *context,
+     OseoValue promise_value,
+     OseoValue reaction_value
+ ) {
+     OseoPromise *promise = promise_object(promise_value);
++    if (promise->state == OSEO_PROMISE_PENDING &&
++        promise->native_settlement != OSEO_PROMISE_NATIVE_NONE) {
++        /*
++         * The reservation can fail. A reaction that was not attached
++         * handles nothing, so the promise is marked only afterwards. A
++         * pending promise has no report to withdraw.
++         */
++        OseoResult reserved = promise_reserve_reaction_job(
++            context,
++            promise_value,
++            reaction_value
++        );
++        if (reserved.status != OSEO_STATUS_NORMAL) return reserved;
++        promise_object(promise_value)->handled = true;
++        return reserved;
++    }
+     if (promise->reported && !promise->handled) {
+         context->rejection_handled_count += 1u;
+     }
+@@ -1000,6 +1097,10 @@
+     OseoValue promise_value
+ ) {
+     OseoPromise *promise = promise_object(promise_value);
++    if (promise->native_settlement != OSEO_PROMISE_NATIVE_NONE) {
++        promise_enqueue_reserved_jobs(context, promise_value);
++        return normal(oseo_undefined());
++    }
+     OseoValue current = promise->reaction_head;
+     while (tag_of(current) != OSEO_TAG_UNDEFINED) {
+         OseoPromiseReaction *reaction = reaction_object(current);
+@@ -1053,6 +1154,9 @@
+         "The settled value is not a promise."
+     );
+     OseoPromise *promise = promise_object(promise_value);
++    if (promise->native_settlement == OSEO_PROMISE_NATIVE_OWNED) {
++        return promise_owned_failure(context);
++    }
+     if (promise->state != OSEO_PROMISE_PENDING) {
+         return normal(oseo_undefined());
+     }
+@@ -1150,6 +1254,10 @@
+         OSEO_ERROR_TYPE,
+         "The settled value is not a promise."
+     );
++    if (promise_object(promise_value)->native_settlement ==
++            OSEO_PROMISE_NATIVE_OWNED) {
++        return promise_owned_failure(context);
++    }
+     if (promise_object(promise_value)->state != OSEO_PROMISE_PENDING) {
+         return normal(oseo_undefined());
+     }

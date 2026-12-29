@@ -310,13 +310,21 @@ test("Linux weights match the three-run median case sums", async () => {
     [processFile]: processPlaceholder,
     ["tests/property/internal-ffi.property.test.ts"]: ffiWeight,
     // Provisional weights without an extended CI measurement either.
+    ["tests/property/ffi-bigint-probe.property.test.ts"]: ffiBigintWeight,
     ["tests/property/ffi-bytes.property.test.ts"]: ffiBytesWeight,
+    ["tests/property/ffi-completion.property.test.ts"]: ffiCompletionWeight,
+    ["tests/property/ffi-lease.property.test.ts"]: ffiLeaseWeight,
+    ["tests/property/ffi-regexp.property.test.ts"]: ffiRegexpWeight,
     ["tests/property/ffi-scalars.property.test.ts"]: ffiScalarsWeight,
     ["tests/property/scalar-entry.property.test.ts"]: scalarEntryWeight,
     ...costs
   } = registeredCosts;
   assert.equal(ffiWeight, 1);
+  assert.equal(ffiBigintWeight, 90);
   assert.equal(ffiBytesWeight, 206);
+  assert.equal(ffiCompletionWeight, 45);
+  assert.equal(ffiLeaseWeight, 90);
+  assert.equal(ffiRegexpWeight, 90);
   assert.equal(ffiScalarsWeight, 60);
   assert.equal(scalarEntryWeight, 39);
   const measured = Object.values(costs).toSorted((a, b) => a - b);
@@ -330,7 +338,7 @@ test("Linux weights match the three-run median case sums", async () => {
     Object.values(registeredCosts).toSorted((a, b) => a - b)[
       Math.floor(Object.keys(registeredCosts).length / 2)
     ],
-    417,
+    414,
   );
   // Added after the three source runs; they keep their earlier weights.
   // The module, with-var and module driver files use one candidate run
