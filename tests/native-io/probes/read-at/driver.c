@@ -146,6 +146,13 @@ static void cleanup(void) {
     assert(probe.buffers == probe.releases);
     assert(probe.registrations == probe.removals);
     assert(probe.finishes == probe.registrations);
+#if defined(__APPLE__)
+    if (probe.publications && (probe.mode == AUTO ||
+        probe.mode == ACTIVE_CANCEL || probe.mode == ACTIVE_TEARDOWN)) {
+        assert(!probe.fallback && probe.backend);
+        assert(!strcmp(probe.backend, "dispatch_io"));
+    }
+#endif
 }
 
 static OseoResult start(void) {
@@ -224,7 +231,8 @@ static void check(const char *path, enum ReadMode mode, double offset,
     assert(!!probe.observer == !early);
     if (mode == WORKER || mode == WIN || mode == LOSE_OK ||
         mode == LOSE_ERROR || mode == TEARDOWN || mode == ACTIVE_CANCEL ||
-        mode == ACTIVE_TEARDOWN || mode == WAKE_FAILURE) read_wait();
+        mode == ACTIVE_TEARDOWN || mode == WAKE_FAILURE) assert(read_wait());
+    if (mode == SUBMIT_ERROR) assert(!read_wait());
     if (mode == WORKER) {
         live[EXTRA] = ok(start());
         assert(oseo_promise_state(live[EXTRA]) == OSEO_PROMISE_REJECTED);

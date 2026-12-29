@@ -30,7 +30,7 @@ typedef struct {
 } ReadProbe;
 
 extern ReadProbe probe;
-void read_wait(void);
+int read_wait(void);
 void read_resume(void);
 int read_fits(off_t offset, size_t length);
 #endif

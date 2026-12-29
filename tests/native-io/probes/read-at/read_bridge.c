@@ -82,10 +82,12 @@ static void pause_read(Read *job) {
     pthread_mutex_unlock(&lock);
 }
 
-void read_wait(void) {
+int read_wait(void) {
+    if (!slot->running) return 0;
     pthread_mutex_lock(&lock);
     while (!slot->paused) pthread_cond_wait(&changed, &lock);
     pthread_mutex_unlock(&lock);
+    return 1;
 }
 
 void read_resume(void) {

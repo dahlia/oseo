@@ -449,8 +449,9 @@ even when delivery cannot allocate the result.
     whose initial position is zero. It copies the regions of each callback,
     waits for the last callback and channel cleanup, then posts. Cancellation
     uses `DISPATCH_IO_STOP`. Blocks stay in the Darwin branch. Zig compiled
-    it to an arm64 Mach-O object. Native behavior and linkage to libSystem
-    still need a Mac.
+    it to an arm64 Mach-O object. The automatic and active cancellation
+    tests require Dispatch I/O on a Mac. Native behavior and linkage to
+    libSystem still need verification there.
  -  A Network.framework bridge would retain the connection, queue and
     handler blocks through the final callback. An IOCP bridge would retain
     the file handle, `OVERLAPPED` record and destination through the packet
@@ -497,7 +498,7 @@ mise exec -- zig cc -target aarch64-macos -std=c11 -Wall -Wextra \
 ~~~~
 
 There was no previous asynchronous file reader. The new bridge, including
-its header and both platform headers, adds 496 handwritten C lines.
+its header and both platform headers, adds 498 handwritten C lines.
 The generated adapter and the test driver are separate. TypeScript owns
 validation, the abort checks and the mapping to promise results.
 
