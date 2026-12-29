@@ -1,12 +1,12 @@
 Experimental root-project FFI
 =============================
 
-**The preview is closed.** The released CLI refuses `--experimental-ffi FILE`
-with `OSEO3002`. Any embedder that calls `runNativeCli()` or
-`executeCliInvocation()` can enable the experiment by passing
-`experimentalUserFfi: true` in its composition. The embedder must trust
-the project that supplies the manifest. The option spelling and
-registration format await the maintainer's decision.
+**Root-project FFI is experimental.** The preview is closed. The released
+CLI hides `--ffi FILE` and refuses it with `OSEO3002`. Any embedder that
+calls `runNativeCli()` or `executeCliInvocation()` can enable the experiment
+by passing `experimentalUserFfi: true` in its composition. The embedder must
+trust the project that supplies the manifest. The registration format
+still awaits the maintainer's decision.
 [F6-05](../evidence/ffi-rollout/WORK-GRAPH.md#f6-05-open-the-root-project-preview)
 owns the release decision. Ordinary builds read no registration file.
 
@@ -24,7 +24,7 @@ A system function
 
 The [development test](../../tests/user-ffi-root.test.ts) passes
 `experimentalUserFfi: true` in the trusted composition and supplies
-`--experimental-ffi ffi.json` to `run` or `build`. For a system binding,
+`--ffi ffi.json` to `run` or `build`. For a system binding,
 *ffi.json* can contain just these lists.
 
 ~~~~ json

@@ -1295,7 +1295,7 @@ Units for steps 6 to 8
     *packages/cli/src/options.ts*, *docs/using/ffi.md*, and
     *tests/user-ffi-root.test.ts*.
  -  Needs: F4-05, F6-01, `G-USER-ADAPTER`. [*PLAN-CLI.md*](../../../PLAN-CLI.md)
-    owns the spelling of the opt-in.
+    records the experimental opt-in `--ffi FILE`.
  -  Probe: a root project binds a function from a bundled static archive
     and calls it from two of its own modules.
  -  Negative tests: a declaration outside the root project; a real module

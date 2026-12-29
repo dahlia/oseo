@@ -93,7 +93,7 @@ function args(root: string, ...options: string[]) {
   return [
     ...options,
     "--module",
-    "--experimental-ffi",
+    "--ffi",
     join(root, "ffi.json"),
     join(root, "main.ts"),
   ];
@@ -110,7 +110,7 @@ test(
         args: args(root, "build", "--dump-mir"),
       };
       const closed = await runNativeCli(request, host);
-      assert.match(closed.stderr, /OSEO3002.*closed/u);
+      assert.match(closed.stderr, /OSEO3002.*--ffi.*experimental.*closed/u);
       const missing = await runNativeCli(
         { version: "test", args: ["build", "--dump-mir", entry] },
         host,
@@ -306,7 +306,7 @@ test("FFI preserves ordinary module identities", { skip }, async () => {
       );
     const ordinary = await dump();
     assert.equal(ordinary.exitStatus, 0, ordinary.stderr);
-    const registered = await dump("--experimental-ffi", join(root, "ffi.json"));
+    const registered = await dump("--ffi", join(root, "ffi.json"));
     if (macSanitizer) {
       assert.match(registered.stderr, /Pending FFI combination/u);
       return;

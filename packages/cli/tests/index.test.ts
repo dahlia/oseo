@@ -57,7 +57,7 @@ test("CLI metadata uses structured URLs", () => {
   }
 });
 
-test("embedded CLI renders the license notice in help", () => {
+test("embedded CLI shows the FFI status and license in help", () => {
   const version = "1.2.3";
   for (const args of [["--help"], ["run", "--help"], ["build", "--help"]]) {
     const parsed = parseCliRequest({ args, version });
@@ -65,6 +65,8 @@ test("embedded CLI renders the license notice in help", () => {
     assert.equal(parsed.value.exitStatus, 0);
     assert.equal(parsed.value.stderr, "");
     const output = parsed.value.stdout;
+    assert.match(output, /FFI is experimental.*preview is closed/u);
+    assert.doesNotMatch(output, /--ffi/u);
     assert.match(output, /Copyright \(C\) 2026 Hong Minhee/u);
     assert.match(output, /ABSOLUTELY NO WARRANTY/u);
     assert.match(output, /GNU GPL, version 3 or later/u);
@@ -85,6 +87,22 @@ test("embedded CLI renders the license notice in help", () => {
     kind: "result",
     value: { exitStatus: 0, stdout: "1.2.3\n", stderr: "" },
   });
+});
+
+test("the released CLI refuses --ffi before reading the manifest", () => {
+  for (const command of [[], ["run"], ["build", "--emit-c"]]) {
+    const request = {
+      args: [...command, "--ffi", "ffi.json", "entry.ts"],
+      version: "1.2.3",
+    };
+    const parsed = parseCliRequest(request);
+    assert.equal(parsed.kind, "invoke");
+    assert.equal(parsed.value.ffi, "ffi.json");
+    const result = runCli(request);
+    assert.equal(result.exitStatus, 1);
+    assert.match(result.stderr, /OSEO3002.*--ffi.*experimental.*closed/u);
+    assert.equal(result.stdout, "");
+  }
 });
 
 test("prints deterministic MIR and C for accepted source", () => {

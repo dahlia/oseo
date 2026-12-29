@@ -339,7 +339,10 @@ function diagnosticResult(diagnostic: Diagnostic): CliResult {
 
 function closedFfi(sourceId: string): CliResult {
   return diagnosticResult({
-    ...hostDiagnostic(sourceId, "The experimental FFI preview is closed."),
+    ...hostDiagnostic(
+      sourceId,
+      "The --ffi option is experimental. The preview is closed.",
+    ),
     code: "OSEO3002",
   });
 }
@@ -957,8 +960,7 @@ function emitCliMir(mode: CliInvocation["mode"], mir: MirProgram): CliResult {
 export function runCli(request: CliRequest): CliResult {
   const parsed = parseCliRequest(request);
   if (parsed.kind === "result") return parsed.value;
-  if (parsed.value.experimentalFfi != null)
-    return closedFfi(parsed.value.sourceId);
+  if (parsed.value.ffi != null) return closedFfi(parsed.value.sourceId);
   if (parsed.value.buildConfiguration != null) {
     return diagnosticResult(
       hostDiagnostic(
@@ -2657,7 +2659,7 @@ export async function executeCliInvocation(
   const runtimeInput = snapshotRuntimeInput(
     (composedRuntime ?? defaultComponents.runtime).getRuntimeInput(),
   );
-  const manifest = invocation.experimentalFfi;
+  const manifest = invocation.ffi;
   if (manifest != null && !composition.experimentalUserFfi)
     return closedFfi(invocation.sourceId);
   let user: UserBuild | undefined;
@@ -2757,7 +2759,7 @@ export async function executeCliInvocation(
     return diagnosticResult({
       ...hostDiagnostic(
         sourceId,
-        "Experimental FFI requires a file module and the default runtime.",
+        "The --ffi option requires a file module and the default runtime.",
       ),
       code: "OSEO3002",
     });

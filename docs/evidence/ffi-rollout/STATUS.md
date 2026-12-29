@@ -45,7 +45,11 @@ has to change first.
 Maintainer decisions of 2026-12-29
 ----------------------------------
 
-The maintainer settled the gates that the work graph lists under
+The maintainer chose `--ffi FILE` for [F6-03](./F6-03.md). Root-project
+FFI is experimental. Help says so without listing the option. The released
+CLI refuses it until F6-05 opens the preview.
+
+The maintainer also settled the gates that the work graph lists under
 [blocked steps](./WORK-GRAPH.md#blocked-steps) as follows.
 
  -  `G-STAGE1`: the gate accepts a built-in that enters through a scalar entry
