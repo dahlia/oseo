@@ -24,8 +24,6 @@ import {
   userBuild,
   userFfiFrontend,
   userFfiLoader,
-  userFfiResolver,
-  userFileId,
   userProviders,
   writeAdapters,
   type UserBuild,
@@ -763,7 +761,6 @@ async function compileCliModuleGraph(
       host.canonicalizeFile == null
         ? new URL(sourcePath).href
         : await host.canonicalizeFile(sourcePath);
-    if (ffi) entryId = userFileId(entryId);
   } catch {
     return {
       diagnostic: hostDiagnostic(
@@ -796,7 +793,7 @@ async function compileCliModuleGraph(
       ? userFfiFrontend(ffi, defaultComponents.moduleFrontend)
       : defaultComponents.moduleFrontend,
     ffi ? userFfiLoader(ffi, loader) : loader,
-    ffi ? userFfiResolver : fileModuleResolver,
+    ffi?.resolver ?? fileModuleResolver,
     entryId,
   );
   const graphDiagnostic = result.diagnostics[0];

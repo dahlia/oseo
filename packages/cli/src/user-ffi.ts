@@ -264,6 +264,7 @@ export class RegistrationError extends Error {
 export interface UserFfi {
   readonly root: string;
   readonly modules: ReadonlyMap<string, UserModule>;
+  readonly resolver: ModuleResolver;
   readonly sites: Map<string, ReadonlyMap<string, string>>;
   readonly inputs: readonly string[];
   readonly sdk?: NativeSdk;
@@ -295,7 +296,7 @@ export async function registerUserFfi(
   ]);
   const sdk =
     config.sdk === undefined ? undefined : sdkInput(root, config.sdk, target);
-  const importers = new Set(
+  const importers = new RootImporters(
     await Promise.all(
       list(config.importers, name).map((p) => rootFile(root, p)),
     ),
@@ -341,9 +342,19 @@ export async function registerUserFfi(
     )
       throw new Error("The output would occupy a virtual FFI module.");
   }
+  const modules = new Map(entries.map((m) => [m.canonicalId, m]));
   return {
     root,
-    modules: new Map(entries.map((m) => [m.canonicalId, m])),
+    modules,
+    resolver: {
+      resolve(id, specifier) {
+        const result = fileModuleResolver.resolve(id, specifier);
+        if (result.canonicalId == null) return result;
+        const canonicalId = userFileId(result.canonicalId);
+        // Only virtual bindings take their identity from the manifest.
+        return modules.has(canonicalId) ? { ...result, canonicalId } : result;
+      },
+    },
     sites: new Map(),
     target,
     ...(sdk && { sdk }),
@@ -365,7 +376,7 @@ export async function registerUserFfi(
  * API escapes them. Use the registration spelling on both compiler hosts
  * without dropping a query or fragment from the module identity.
  */
-export function userFileId(id: string): string {
+function userFileId(id: string): string {
   if (!id.startsWith("file:")) return id;
   const url = new URL(id);
   url.pathname = url.pathname
@@ -375,15 +386,12 @@ export function userFileId(id: string): string {
   return canonicalizeFileModuleUrl(url);
 }
 
-/** The entry and every resolved edge use the same file identities. */
-export const userFfiResolver: ModuleResolver = {
-  resolve(id, specifier) {
-    const result = fileModuleResolver.resolve(id, specifier);
-    return result.canonicalId == null
-      ? result
-      : { ...result, canonicalId: userFileId(result.canonicalId) };
-  },
-};
+/** Compare file identities without merging ordinary module instances. */
+class RootImporters extends Set<string> {
+  override has(id: string): boolean {
+    return super.has(userFileId(id));
+  }
+}
 
 /** Only registered virtual targets can lose their side-effect edge. */
 export function userFfiFrontend(
@@ -406,7 +414,7 @@ export function userFfiFrontend(
       if (!typeOnly.size) return result;
       const imports = module.imports.filter(({ specifier }) => {
         if (!typeOnly.has(specifier.byteRange.start)) return true;
-        const target = userFfiResolver.resolve(id, specifier).canonicalId;
+        const target = ffi.resolver.resolve(id, specifier).canonicalId;
         return target == null || !ffi.modules.has(target);
       });
       return { ...result, module: { ...module, imports } };
@@ -459,7 +467,7 @@ async function checkUserGraph(
     try {
       const path = relative(ffi.root, fileURLToPath(sourceId));
       // eslint-disable-next-line no-await-in-loop -- Diagnose the first edge.
-      if ((await rootFile(ffi.root, path)) !== sourceId)
+      if ((await rootFile(ffi.root, path)) !== userFileId(sourceId))
         refuse("Expected a canonical root module.");
     } catch {
       refuse("Only root project modules can reach an FFI binding.");

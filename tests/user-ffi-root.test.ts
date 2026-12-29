@@ -254,17 +254,17 @@ test("root and module URLs agree with the manifest", { skip }, async () => {
       join(root, "ffi.json"),
       JSON.stringify({
         declarations: ["[m].ffi.d.ts", "a~b.ffi.d.ts"],
-        importers: ["[id].ts", "w~.ts"],
+        importers: ["[id].ts", "[w~].ts"],
       }),
     );
     for (const file of ["[m].ffi.d.ts", "a~b.ffi.d.ts"])
       await writeFile(join(root, file), math);
     await writeFile(
       join(root, "[id].ts"),
-      'import "./w~.ts"; import { scale } from "./[m].ffi.js"; scale(3, 2);',
+      'import "./[w~].ts"; import { scale } from "./[m].ffi.js"; scale(3, 2);',
     );
     await writeFile(
-      join(root, "w~.ts"),
+      join(root, "[w~].ts"),
       'import { scale } from "./a~b.ffi.js"; scale(4, 2);',
     );
     const options = args(root, "build", "--emit-c");
@@ -285,6 +285,34 @@ test("root and module URLs agree with the manifest", { skip }, async () => {
       const unit = await readFile(join(root, `user_ffi_${i}.c`), "utf8");
       assert.match(unit, /OseoResult oseo_ffi_user_/u);
     }
+  });
+});
+
+test("FFI preserves ordinary module identities", { skip }, async () => {
+  await project(async (root) => {
+    const entry = join(root, "main.ts");
+    await writeFile(entry, 'import "./[lib].js"; import "./%5Blib%5D.js";');
+    await writeFile(join(root, "[lib].js"), 'console.log("loaded");');
+    const dump = (...options: string[]) =>
+      runNativeCli(
+        {
+          version: "test",
+          args: ["build", "--dump-mir", "--module", ...options, entry],
+        },
+        host,
+        undefined,
+        undefined,
+        preview,
+      );
+    const ordinary = await dump();
+    assert.equal(ordinary.exitStatus, 0, ordinary.stderr);
+    const registered = await dump("--experimental-ffi", join(root, "ffi.json"));
+    if (macSanitizer) {
+      assert.match(registered.stderr, /Pending FFI combination/u);
+      return;
+    }
+    assert.equal(registered.exitStatus, 0, registered.stderr);
+    assert.equal(registered.stdout, ordinary.stdout);
   });
 });
 
