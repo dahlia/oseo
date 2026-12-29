@@ -3,6 +3,7 @@
 #undef NDEBUG
 #include <assert.h>
 #include <locale.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -42,6 +43,7 @@ static void check(int mode, double n, int byte, int capacity,
     } else {
         assert(r.status == OSEO_STATUS_NORMAL && is_number(r.value));
         assert(number_value(r.value) == expected);
+        assert(!!signbit(number_value(r.value)) == !!signbit(expected));
     }
     oseo_roots_pop(&ctx, &frame);
     oseo_context_destroy(&ctx);
@@ -51,6 +53,8 @@ int main(void) {
     assert(getenv("LC_ALL") && !strcmp(getenv("LC_ALL"), "de_DE.UTF-8"));
     assert(!strcmp(localeconv()->decimal_point, "."));
     check(0, 4, 0, 4, 0, 1.5);
+    check(0, 3, '-', 3, 0, -0.0);
+    check(0, 3, '+', 3, 0, 0.0);
     check(1, 5, 'x', 5, 0, 3);
     check(2, 4, 0, 4, 1, 3);
     check(2, 3, 0, 4, 0, -1);
@@ -59,6 +63,7 @@ int main(void) {
     check(2, 5, 128, 5, 0, -1);
     check(2, 6, 0, 6, 0, -1);
     check(2, 3.5, 0, 4, 0, -1);
+    check(3, 3, '0', 5, 0, -1);
     check(3, 4, '0', 4, 0, -1);
     check(3, 4, '0', 5, 1, 4);
     check(3, 4, 255, 5, 0, -1);

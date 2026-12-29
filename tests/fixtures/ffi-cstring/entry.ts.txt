@@ -11,6 +11,11 @@ export function probe(mode, n, byte, Uint8, capacity) {
     return scanView(view, n)[1];
   }
   const lease = acquireU8(capacity);
+  if (mode === 0 && capacity === 3) {
+    writeLease(lease, 0, byte);
+    writeLease(lease, 1, 48);
+    writeLease(lease, 2, 0);
+  }
   if (capacity >= 4) {
     writeLease(lease, 0, 49);
     writeLease(lease, 1, 46);
