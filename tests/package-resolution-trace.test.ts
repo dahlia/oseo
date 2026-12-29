@@ -512,7 +512,7 @@ test("every module diagnostic is printed with its notes", async () => {
         [
           `${main}:1:8: error[OSEO3001]: ${unreadable}`,
           `${main}:2:8: error[OSEO3001]: ${unreadable}`,
-          `${main}:3:8: error[OSEO3001]: Unsupported module specifier 'pkg'.`,
+          `${main}:3:8: error[OSEO3001]: Package not found: pkg.`,
           `${wrapper}:1:34: error[OSEO3001]: ${unreadable}`,
           "",
         ],
@@ -520,7 +520,7 @@ test("every module diagnostic is printed with its notes", async () => {
       assert.match(stderr, /\n {2}note: resolution finding: missing-file\n/u);
       assert.match(stderr, /\n {2}note: A module URL must name a file\.\n/u);
       assert.match(stderr, /\n {2}note: resolution finding: directory\n/u);
-      assert.match(stderr, /note: resolution finding: unsupported-specifier/u);
+      assert.match(stderr, /note: resolution finding: missing-package/u);
       // The first three first lines already name the only request on the way.
       assert.equal(stderr.match(/imported by/gu)?.length, 1);
       assert.equal(traces[0]?.failures.length, 4);
