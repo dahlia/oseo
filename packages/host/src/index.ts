@@ -43,6 +43,8 @@ import {
   renameClaimedCacheLockDirectory,
 } from "./cache-files.ts";
 
+import { canonicalizeFileModuleUrl } from "./module-url.ts";
+
 import type { PackageIndex } from "./package-index.ts";
 import {
   createIndexedFileModuleResolution,
@@ -55,6 +57,7 @@ import {
   validateProcessStreams,
 } from "./spawn-protocol.ts";
 
+export { canonicalizeFileModuleUrl };
 export { createPackageIndex } from "./package-index.ts";
 export type { PackageIndex, PackageIndexFailure } from "./package-index.ts";
 export { fileModuleResolutionFindings } from "./package-resolution.ts";
@@ -938,30 +941,6 @@ function moduleDiagnostic(
   };
 }
 
-function isUnreservedPathByte(value: number): boolean {
-  return (
-    (value >= 0x41 && value <= 0x5a) ||
-    (value >= 0x61 && value <= 0x7a) ||
-    (value >= 0x30 && value <= 0x39) ||
-    value === 0x2d ||
-    value === 0x2e ||
-    value === 0x5f ||
-    value === 0x7e
-  );
-}
-
-/** Normalize one file URL to the canonical module identity spelling. */
-export function canonicalizeFileModuleUrl(url: URL): string {
-  const canonical = new URL(url.href);
-  canonical.pathname = canonical.pathname.replace(/%[0-9a-f]{2}/giu, (part) => {
-    const value = Number.parseInt(part.slice(1), 16);
-    return isUnreservedPathByte(value)
-      ? String.fromCharCode(value)
-      : part.toUpperCase();
-  });
-  return canonical.href;
-}
-
 /** Produce the stable content identity recorded in a module graph. */
 export function hashModuleSource(source: string): string {
   let hash = 0xcbf2_9ce4_8422_2325n;
@@ -980,7 +959,33 @@ export function createFileModuleResolution(
   return createIndexedFileModuleResolution(index, hashModuleSource, options);
 }
 
-/** Load canonical file URLs through one explicit compiler host. */
+/**
+ * Marks the readers of the hosts created here, which read what an index
+ * reads. The registered symbol is shared by every loaded copy of this module,
+ * because a host can come from a different copy than its consumer uses.
+ */
+const localReader = Symbol.for("@oseo/host/local-reader");
+
+function registerLocalReader<Host extends CompilerHost>(host: Host): Host {
+  Object.defineProperty(host.readTextFile, localReader, { value: true });
+  return host;
+}
+
+/**
+ * Whether a host's files can be resolved through {@link createPackageIndex}.
+ * A copy of a host keeps this property while it keeps the original
+ * `readTextFile`. A host that replaces it supplies its own text, which an
+ * index would not see.
+ */
+export function readsLocalFiles(host: CompilerHost): boolean {
+  return localReader in host.readTextFile;
+}
+
+/**
+ * Load canonical file URLs through one explicit compiler host. This loader
+ * and {@link fileModuleResolver} compare URLs only. For files on disk,
+ * {@link createFileModuleResolution} identifies modules by real path.
+ */
 export function createFileModuleLoader(
   host: CompilerHost,
   runtimeAbiVersion = "m5-171",
@@ -1139,7 +1144,10 @@ export function resolveFileModule(
   }
 }
 
-/** {@link resolveFileModule} as the policy that graph discovery awaits. */
+/**
+ * {@link resolveFileModule} as the policy that graph discovery awaits. Its
+ * targets need not exist, so it fits a closed snapshot of synthetic URLs.
+ */
 export const fileModuleResolver: ModuleResolver = {
   resolve: async (importerId, specifier) =>
     resolveFileModule(importerId, specifier),
@@ -1180,7 +1188,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
           createSpawnDelegate(),
         )
       : undefined;
-  return {
+  return registerLocalReader({
     async close() {
       await (await delegate)?.close();
     },
@@ -1300,14 +1308,14 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       const { writeFile } = await import("node:fs/promises");
       await writeFile(path, contents);
     },
-  };
+  });
 }
 
 /** Create the Deno implementation of compiler host operations. */
 export function createDenoHost(): CompilerHost {
   const runtime = denoRuntime();
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
-  return {
+  return registerLocalReader({
     readIdentifiedTextFile,
     cache: createDenoCache(runtime),
     captureEnvironment(policy) {
@@ -1446,7 +1454,7 @@ export function createDenoHost(): CompilerHost {
     async writeTextFile(path: string, contents: string): Promise<void> {
       await runtime.writeTextFile(path, contents);
     },
-  };
+  });
 }
 
 export { createExecutablePublisher } from "./executable-publication.ts";

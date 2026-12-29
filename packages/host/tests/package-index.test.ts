@@ -37,8 +37,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import {
+  createDenoHost,
+  createFileModuleLoader,
   createFileModuleResolution,
+  createNodeHost,
   createPackageIndex,
+  readsLocalFiles,
 } from "../src/index.ts";
 
 import { createPackageIndexWithPathAccess } from "../src/package-index.ts";
@@ -174,8 +178,11 @@ test("distinguishes misses, directories, symlink loops and hard links", () =>
     });
     assert.equal(
       directoryEntry.diagnostics[0]?.message,
-      "A module URL must name a file.",
+      "The module source could not be read.",
     );
+    assert.deepEqual(directoryEntry.diagnostics[0]?.notes, [
+      "A module URL must name a file.",
+    ]);
     const missingEntry = await resolution.resolveEntry(absent.href);
     assert.equal(missingEntry.canonicalId, undefined);
     assert.deepEqual(missingEntry.diagnostics[0]?.packageProvenance, {
@@ -664,3 +671,75 @@ test("projects late alias descendants through observed nested aliases", () =>
     assert.equal((await index.probe(alias.href)).kind, "io-error");
     assert.equal((await index.probe(target.href)).kind, "file");
   }));
+
+test("spells real paths as module identities, one for each path", () =>
+  temporaryTree(async (file) => {
+    // A Windows file name cannot contain a question mark.
+    const names = [
+      ["a~b.js", "a~b.js"],
+      ["a%7Eb.js", "a%257Eb.js"],
+      ["a%7eb.js", "a%257eb.js"],
+      ["a%257Eb.js", "a%25257Eb.js"],
+      ["a b.js", "a%20b.js"],
+      ["a%20b.js", "a%2520b.js"],
+      ["a#b.js", "a%23b.js"],
+      ["\u00e9.js", "%C3%A9.js"],
+      ["e\u0301.js", "e%CC%81.js"],
+      ["\ud55c.js", "%ED%95%9C.js"],
+      ...(platform === "win32" ? [] : [["a?b.js", "a%3Fb.js"] as const]),
+    ] as const;
+    const host = createNodeHost();
+    const resolution = createFileModuleResolution(createPackageIndex());
+    const seen = new Map<string, string>();
+    for (const [name, escaped] of names) {
+      const path = fileURLToPath(file(name));
+      // eslint-disable-next-line no-await-in-loop -- Create the file first.
+      await writeFile(path, `export default ${JSON.stringify(name)};`);
+      // eslint-disable-next-line no-await-in-loop -- Compare each real path.
+      const canonicalId = await host.canonicalizeFile?.(await realpath(path));
+      assert.ok(canonicalId != null);
+      // eslint-disable-next-line no-await-in-loop -- Check each spelling.
+      const { canonicalId: resolved } = await resolution.resolver.resolve(
+        file("main.js").href,
+        {
+          byteRange: { end: 1, start: 0 },
+          range: {
+            end: { column: 2, line: 1 },
+            start: { column: 1, line: 1 },
+          },
+          value: `./${escaped}`,
+        },
+      );
+      assert.equal(resolved, canonicalId);
+      // eslint-disable-next-line no-await-in-loop -- Check each spelling.
+      const { source } = await resolution.loader.load(canonicalId);
+      assert.equal(source?.source, `export default ${JSON.stringify(name)};`);
+      seen.set(canonicalId, name);
+    }
+    // macOS can treat the two spellings of one accented letter as one file.
+    assert.ok(seen.size >= names.length - 1);
+    if (platform === "linux") assert.equal(seen.size, names.length);
+
+    // An escape that decodes to the same character names the same file.
+    const target = file("a~b.js").href.replace(/%7e/iu, "~");
+    for (const url of [
+      target,
+      file("a~b.js").href,
+      target.replace("~", "%7e"),
+    ]) {
+      // eslint-disable-next-line no-await-in-loop -- Check each spelling.
+      const { canonicalId } = await resolution.resolveEntry(url);
+      assert.equal(canonicalId, target);
+    }
+  }));
+
+test("an index serves only hosts that read the filesystem", async () => {
+  const host = createNodeHost();
+  assert.ok(readsLocalFiles(host));
+  assert.ok(readsLocalFiles({ ...host }));
+  const replaced = { ...host, readTextFile: async () => "supplied" };
+  assert.ok(!readsLocalFiles(replaced));
+  const loaded = await createFileModuleLoader(replaced).load("file:///a.js");
+  assert.equal(loaded.source?.source, "supplied");
+  if ("Deno" in globalThis) assert.ok(readsLocalFiles(createDenoHost()));
+});

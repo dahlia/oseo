@@ -147,6 +147,9 @@ export interface FileModuleResolution {
   resolveEntry(url: string): Promise<FileResolutionResult>;
 }
 
+const unreadableMessage = "The module source could not be read.";
+const inadmissibleUrlNote =
+  "The URL must be local, without encoded separators or malformed escapes.";
 const builtinMessage =
   "Only node:process and node:fs builtin modules are supported.";
 
@@ -353,8 +356,9 @@ export function createIndexedFileModuleResolution(
           diagnostic(
             sourceId,
             specifier,
-            "Invalid module URL.",
+            unreadableMessage,
             fileModuleResolutionFindings.invalidFileUrl,
+            inadmissibleUrlNote,
           ),
         ],
       };
@@ -368,18 +372,18 @@ export function createIndexedFileModuleResolution(
           : result.kind === "missing"
             ? fileModuleResolutionFindings.missingFile
             : fileModuleResolutionFindings.unreadableFile;
-      const message =
-        result.kind === "directory"
-          ? "A module URL must name a file."
-          : "The module source could not be read.";
       return {
         diagnostics: [
           diagnostic(
             sourceId,
             specifier,
-            message,
+            unreadableMessage,
             classification,
-            result.kind === "io-error" ? result.message : undefined,
+            result.kind === "directory"
+              ? "A module URL must name a file."
+              : result.kind === "io-error"
+                ? result.message
+                : undefined,
           ),
         ],
         observation: { selectedUrl },
@@ -465,8 +469,9 @@ export function createIndexedFileModuleResolution(
             ],
           };
         }
-        const importer = parseLocalFileUrl(importerId);
-        const selected = importer == null ? null : URL.parse(value, importer);
+        const importer = URL.parse(importerId);
+        const selected =
+          importer?.protocol === "file:" ? URL.parse(value, importer) : null;
         if (selected == null) {
           return {
             diagnostics: [
@@ -532,13 +537,19 @@ export function createIndexedFileModuleResolution(
         }
         const url = parseLocalFileUrl(canonicalId);
         if (url == null) {
+          const protocol = URL.parse(canonicalId)?.protocol;
           return {
             diagnostics: [
               diagnostic(
                 sourceId,
                 specifier,
-                "Invalid module URL.",
+                protocol == null
+                  ? "Invalid module URL."
+                  : protocol === "file:"
+                    ? unreadableMessage
+                    : "Only file module URLs are supported in M4.",
                 fileModuleResolutionFindings.invalidFileUrl,
+                protocol === "file:" ? inadmissibleUrlNote : undefined,
               ),
             ],
           };
@@ -552,7 +563,7 @@ export function createIndexedFileModuleResolution(
               diagnostic(
                 sourceId,
                 specifier,
-                "The module source could not be read.",
+                unreadableMessage,
                 file.kind === "missing"
                   ? fileModuleResolutionFindings.missingFile
                   : fileModuleResolutionFindings.unreadableFile,
