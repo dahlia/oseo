@@ -204,6 +204,8 @@ test("invalid native and text options have no host effects", async () => {
     ["build"],
     ["run"],
     ["build", "entry.ts", "--build-config", "unsafe"],
+    ["run", "entry.ts", "--conditions", "types"],
+    ["build", "entry.ts", "--conditions"],
     ["run", "entry.ts", "--unknown"],
     ["run", "entry.ts", "extra"],
     ["build", "entry.ts", "--", "extra"],
@@ -306,6 +308,7 @@ test("publication protects the closed module graph", async () => {
 
 test("shared option order preserves command dispatch", async () => {
   const groups = [
+    ["--conditions", "development", "--conditions=browser"],
     ["--module"],
     ["--no-specialization"],
     ["--target", "linux-x86_64-gnu"],

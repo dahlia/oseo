@@ -26,6 +26,10 @@ import {
 
 import type {
   Diagnostic,
+  ModuleFileObservation as FileObservation,
+  ModuleManifestObservation as ManifestObservation,
+  ModulePackageObservation,
+  PackageFindingClassification as FileFinding,
   ModuleLoadReferrer,
   ModuleLoadResult,
   ModuleResolutionResult,
@@ -33,6 +37,15 @@ import type {
 } from "@oseo/compiler";
 
 import { parseLocalFileUrl, type PackageIndex } from "./package-index.ts";
+
+import { fileFormat, formatRefusal } from "./package-format.ts";
+import {
+  parseBareRequest,
+  selectMap,
+  type BareRequest,
+  type Choice,
+  type Target,
+} from "./package-target.ts";
 
 interface FileResolutionFindings {
   /** A URL cannot name a local file. */
@@ -79,39 +92,13 @@ interface Finding<Category extends string, Reason extends string> {
   readonly reason: Reason;
 }
 
-type FileFinding = FileResolutionFindings[keyof FileResolutionFindings];
-
-type FileFormat =
-  | "esm"
-  | "commonjs"
-  | "json"
-  | "typescript"
-  | "declaration"
-  | "native-addon";
-
-interface ManifestObservation {
-  readonly observedUrl: string;
-  readonly outcome: "read" | "missing" | "unreadable" | "invalid";
-  readonly canonicalUrl?: string;
-  readonly digest?: string;
-  readonly name?: string;
-  readonly version?: string;
-}
-
-/** Host observations compatible with the compiler graph boundary. */
-interface FileObservation {
-  readonly selectedUrl?: string;
-  readonly format?: FileFormat;
-  readonly scopeManifestUrl?: string;
-  readonly manifests?: readonly ManifestObservation[];
-  readonly sourceDigest?: string;
-}
-
 interface FileDiagnostic extends Diagnostic {
   readonly packageProvenance?: { readonly classification: FileFinding };
 }
 
 interface FileResolutionResult extends ModuleResolutionResult {
+  /** Whether the installed format policy selected the entry goal. */
+  readonly installed?: true;
   readonly diagnostics: readonly FileDiagnostic[];
   readonly observation?: FileObservation;
 }
@@ -124,12 +111,20 @@ interface FileLoadResult extends ModuleLoadResult {
 /** Compose the index with the existing builtin identity policy. */
 export interface FileModuleResolutionOptions {
   readonly runtimeAbiVersion?: string;
-  /** Reserved for installed package map selection. */
+  /**
+   * Treat direct files in this existing tree as project sources even
+   * inside an install. Nested dependencies retain installed formats.
+   * Ownership, manifest scope and private entry checks are unchanged.
+   */
+  readonly projectRootUrl?: string;
+  /** Additional executable conditions. The types condition is forbidden. */
   readonly extraConditions?: readonly string[];
 }
 
 /** File and synthetic module policy backed by one build's index. */
 export interface FileModuleResolution {
+  /** Reject a later installed boundary that would require a Module goal. */
+  recordScriptGoal?(canonicalId: string): void;
   readonly resolver: {
     readonly activeConditions: readonly string[];
     resolve(
@@ -178,18 +173,11 @@ function diagnostic(
   };
 }
 
-function formatForPath(url: URL): FileFormat | undefined {
-  const name = url.pathname;
-  if (/\.d\.[cm]?ts$/u.test(name)) return "declaration";
-  if (name.endsWith(".json")) return "json";
-  if (name.endsWith(".mjs")) return "esm";
-  if (/\.(?:cjs|cts)$/u.test(name)) return "commonjs";
-  if (/\.m?ts$/u.test(name)) return "typescript";
-  if (name.endsWith(".node")) return "native-addon";
-  return undefined;
-}
-
 interface ManifestFields {
+  readonly main?: string;
+  readonly type?: string;
+  readonly imports?: Target;
+  readonly exports?: Target;
   readonly name?: string;
   readonly version?: string;
 }
@@ -200,26 +188,159 @@ function isManifestObject(
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 
-function isString(value: string | undefined): value is string {
+function isString(value: string | Failure | undefined): value is string {
   return typeof value === "string";
 }
 
 interface ManifestRead {
+  readonly fields?: ManifestFields;
   readonly observation: ManifestObservation;
   readonly error?: string;
 }
 
 interface Scope {
-  readonly manifests: readonly ManifestObservation[];
-  readonly scopeManifestUrl?: string;
-  readonly failure?: {
-    readonly classification: FileFinding;
-    readonly message: string;
-    readonly note: string;
+  readonly directory: string;
+  readonly fields: ManifestFields;
+  readonly manifestUrl: string;
+}
+
+interface Failure {
+  readonly kind: "failed";
+  readonly classification: FileFinding;
+  readonly message: string;
+  readonly note?: string;
+  readonly selectedUrl?: string;
+}
+
+function missing(reason: string, message: string): Failure {
+  return {
+    kind: "failed",
+    classification: { category: "resolution", reason },
+    message,
   };
 }
 
-/** Resolve exact relative file requests over an injected index. */
+function ownershipConflict(id: string): Failure {
+  return {
+    ...missing(
+      "conflicting-package",
+      "A file conflicts with its installed package.",
+    ),
+    note: id,
+  };
+}
+
+function outside(selectedUrl: string): Failure {
+  return {
+    ...missing("outside-package", "The target leaves its package."),
+    selectedUrl,
+  };
+}
+
+function contains(root: string, file: string): boolean {
+  if (!file.startsWith(root)) return false;
+  const path = new URL(file).pathname.slice(new URL(root).pathname.length);
+  return !decodeURIComponent(path).split("/").includes("node_modules");
+}
+
+function directoryUrl(url: string): string {
+  return url.endsWith("/") ? url : url + "/";
+}
+
+/** Canonicalize the caller's explicit project before applying its policy. */
+async function projectDirectory(
+  index: PackageIndex,
+  value: string,
+): Promise<string | Failure> {
+  const failure = missing(
+    "invalid-project-root",
+    "The project root must be a local file URL of an existing directory.",
+  );
+  const url = parseLocalFileUrl(value);
+  if (url == null || !/^file:\//iu.test(value) || /[?#]/u.test(value))
+    return failure;
+  const probe = await index.probe(url.href);
+  if (probe.kind !== "directory") return failure;
+  return directoryUrl(probe.canonicalUrl);
+}
+
+function* ancestors(file: URL): Generator<URL> {
+  let directory = new URL("./", file);
+  while (true) {
+    yield directory;
+    const parent = new URL("../", directory);
+    if (parent.href === directory.href) return;
+    directory = parent;
+  }
+}
+
+/** A direct path can identify an installed root even without a manifest. */
+function installedRoot(url: URL): string | undefined {
+  const marker = "/node_modules/";
+  const start = url.pathname.lastIndexOf(marker);
+  if (start < 0) return undefined;
+  const parent = start + marker.length;
+  const rest = url.pathname.slice(parent).split("/");
+  const size = rest[0]?.startsWith("@") ? 2 : 1;
+  if (rest.length <= size) return undefined;
+  const root = new URL(url.href);
+  root.pathname =
+    url.pathname.slice(0, parent) + rest.slice(0, size).join("/") + "/";
+  return root.href;
+}
+
+function packageFacts(
+  rootUrl: string,
+  manifest?: ManifestObservation,
+): ModulePackageObservation {
+  return {
+    rootUrl,
+    ...(manifest?.canonicalUrl == null
+      ? null
+      : { manifestUrl: manifest.canonicalUrl }),
+    ...(manifest?.name == null ? null : { name: manifest.name }),
+    ...(manifest?.version == null ? null : { version: manifest.version }),
+  };
+}
+
+const variants = [".js", ".json", ".node"];
+
+/** Legacy main is a path. Treat URL metacharacters as filename bytes. */
+async function legacy(
+  index: PackageIndex,
+  boundary: string,
+  main: string | undefined,
+): Promise<Choice> {
+  const candidates: string[] = [];
+  if (isString(main)) {
+    if (main.startsWith("/") || /[\\\0]/u.test(main) || !main.isWellFormed())
+      return outside(boundary);
+    const path = "./" + main.split("/").map(encodeURIComponent).join("/");
+    candidates.push(
+      path,
+      ...variants.map((ext) => path + ext),
+      ...variants.map((ext) => path + "/index" + ext),
+    );
+  }
+  candidates.push(...variants.map((ext) => "./index" + ext));
+  for (const path of candidates) {
+    const selectedUrl = new URL(path, boundary).href;
+    if (!contains(boundary, selectedUrl)) return outside(selectedUrl);
+    // eslint-disable-next-line no-await-in-loop -- Probe in legacy order.
+    const result = await index.probe(selectedUrl);
+    if (result.kind === "file" || result.kind === "io-error")
+      return { kind: "selected", selectedUrl, boundary };
+  }
+  return missing("missing-file", unreadableMessage);
+}
+
+interface AcceptedFile {
+  readonly format?: FileObservation["format"];
+  readonly root?: string;
+  readonly scope?: Scope;
+}
+
+/** Resolve exact files and installed packages over an injected index. */
 export function createIndexedFileModuleResolution(
   index: PackageIndex,
   hashSource: (source: string) => string,
@@ -228,9 +349,12 @@ export function createIndexedFileModuleResolution(
   if (options.extraConditions?.includes("types") === true) {
     throw new Error("The 'types' condition cannot select executable source.");
   }
-  if ((options.extraConditions?.length ?? 0) > 0) {
-    throw new Error("Extra conditions require installed package resolution.");
-  }
+  const conditions = new Set([
+    "import",
+    "oseo",
+    ...(options.extraConditions ?? []),
+  ]);
+  conditions.delete("default");
 
   const runtimeAbiVersion = options.runtimeAbiVersion ?? "m5-172";
   const manifestDecoder = new TextDecoder("utf-8", { fatal: true });
@@ -276,6 +400,7 @@ export function createIndexedFileModuleResolution(
       );
       if (isManifestObject(parsed)) {
         return {
+          fields: parsed,
           observation: {
             ...facts,
             outcome: "read",
@@ -298,46 +423,206 @@ export function createIndexedFileModuleResolution(
     return next;
   }
 
-  async function findScope(file: URL): Promise<Scope> {
-    const consulted: ManifestObservation[] = [];
-    let directory = new URL("./", file);
-    while (!directory.pathname.endsWith("/node_modules/")) {
-      const url = new URL("package.json", directory).href;
-      // eslint-disable-next-line no-await-in-loop -- Stop at the nearest scope.
-      const { observation, error } = await observeManifest(url);
-      consulted.push(observation);
-      switch (observation.outcome) {
-        case "read":
-          return {
-            manifests: consulted,
-            scopeManifestUrl: observation.canonicalUrl ?? url,
-          };
-        case "invalid":
-          return {
-            manifests: consulted,
-            failure: {
-              classification: fileModuleResolutionFindings.invalidManifest,
-              message: "The package manifest is invalid.",
-              note: url,
-            },
-          };
-        case "unreadable":
-          return {
-            manifests: consulted,
-            failure: {
-              classification: fileModuleResolutionFindings.unreadableManifest,
-              message: "The package manifest could not be read.",
-              note: `${url}: ${error ?? "Unknown I/O failure."}`,
-            },
-          };
-        case "missing":
-          break;
-      }
-      const parent = new URL("../", directory);
-      if (parent.href === directory.href) break;
-      directory = parent;
+  const { projectRootUrl } = options;
+  let project: Promise<string | Failure> | undefined;
+  // Only explicit package walks establish new boundaries. Inferring a
+  // node_modules owner must not turn the whole project into a bare lookup.
+  const roots = new Set<string>();
+  const accepted = new Map<string, AcceptedFile>();
+  const scripts = new Set<string>();
+  function owner(url: URL): string | undefined {
+    let root = installedRoot(url);
+    for (const known of roots) {
+      if (known.length > (root?.length ?? 0) && contains(known, url.href))
+        root = known;
     }
-    return { manifests: consulted };
+    return root;
+  }
+
+  /**
+   * A workspace may be found by path before the package walk reaches it.
+   * Check every earlier file, including leaves with no outgoing requests.
+   * The compiler repeats outgoing lookups after the assignment.
+   */
+  function admitRoot(root: string): Failure | undefined {
+    if (roots.has(root)) return undefined;
+    for (const [id, earlier] of accepted) {
+      if (!contains(root, id)) continue;
+      if (earlier.root != null && earlier.root.length > root.length) continue;
+      const scope = earlier.scope;
+      const format = fileFormat(
+        new URL(id),
+        true,
+        scope?.fields.type === "module",
+      );
+      if (
+        scripts.has(id) ||
+        (earlier.root != null && earlier.root !== root) ||
+        (scope != null && !scope.directory.startsWith(root)) ||
+        formatRefusal(format, true) != null
+      )
+        return ownershipConflict(id);
+    }
+    roots.add(root);
+    return undefined;
+  }
+
+  /** Keep every consulted manifest, even across discarded array branches. */
+  function lookup() {
+    const consulted = new Map<string, ManifestObservation>();
+    async function manifestAt(
+      directory: string,
+    ): Promise<Scope | Failure | undefined> {
+      const url = directory + "package.json";
+      const { observation, fields, error } = await observeManifest(url);
+      consulted.set(url, observation);
+      if (fields != null)
+        return {
+          directory,
+          fields,
+          manifestUrl: observation.canonicalUrl ?? url,
+        };
+      if (observation.outcome === "invalid")
+        return {
+          kind: "failed",
+          classification: fileModuleResolutionFindings.invalidManifest,
+          message: "The package manifest is invalid.",
+          note: url,
+        };
+      if (observation.outcome === "unreadable")
+        return {
+          kind: "failed",
+          classification: fileModuleResolutionFindings.unreadableManifest,
+          message: "The package manifest could not be read.",
+          note: url + ": " + (error ?? "Unknown I/O failure."),
+        };
+      return undefined;
+    }
+
+    async function findScope(file: URL, root?: string) {
+      for (const directory of ancestors(file)) {
+        if (directory.pathname.endsWith("/node_modules/")) break;
+        // eslint-disable-next-line no-await-in-loop -- Nearest scope wins.
+        const result = await manifestAt(directory.href);
+        if (result != null || directory.href === root) return result;
+      }
+      return undefined;
+    }
+
+    async function bare(
+      request: BareRequest,
+      origin: URL,
+      scope: Scope | undefined,
+    ): Promise<Choice> {
+      const { name: requestedName, subpath: key } = request;
+      if (
+        scope?.fields.name === requestedName &&
+        scope.fields.exports != null
+      ) {
+        const result = await selectMap({
+          ...scope,
+          map: "exports",
+          value: scope.fields.exports,
+          key,
+          conditions,
+        });
+        // A block or a missing file can end the request before the selected
+        // file supplies package facts. Keep the known instance here too.
+        const root = owner(origin);
+        if (root == null) return { ...result, package: { requestedName } };
+        const manifest = root + "package.json";
+        if (!consulted.has(manifest)) await manifestAt(root);
+        return {
+          ...result,
+          package: {
+            requestedName,
+            ...packageFacts(root, consulted.get(manifest)),
+          },
+        };
+      }
+      // URL parsing trims trailing spaces and control characters. Preserve
+      // the validated name, including the slash in a scoped request.
+      const path = "./node_modules/" + encodeURI(requestedName);
+      for (const directory of ancestors(origin)) {
+        if (directory.pathname.endsWith("/node_modules/")) continue;
+        const url = new URL(path, directory);
+        // eslint-disable-next-line no-await-in-loop -- Nearest directory wins.
+        const probe = await index.probe(url.href);
+        if (probe.kind === "io-error")
+          return {
+            ...missing(
+              "unreadable-package",
+              "The package directory could not be read.",
+            ),
+            package: { requestedName },
+            note: probe.message,
+          };
+        if (probe.kind !== "directory") continue;
+        const root = directoryUrl(probe.canonicalUrl);
+        // eslint-disable-next-line no-await-in-loop -- Never try a higher copy.
+        const pkg = await manifestAt(root);
+        const facts = {
+          requestedName,
+          ...packageFacts(root, consulted.get(root + "package.json")),
+        };
+        if (pkg != null && "kind" in pkg) return { ...pkg, package: facts };
+        let choice: Choice;
+        if (pkg?.fields.exports != null) {
+          // eslint-disable-next-line no-await-in-loop -- Select only this copy.
+          choice = await selectMap({
+            ...pkg,
+            map: "exports",
+            value: pkg.fields.exports,
+            key,
+            conditions,
+          });
+        } else if (key === ".") {
+          // eslint-disable-next-line no-await-in-loop -- Only this copy's main.
+          choice = await legacy(index, root, pkg?.fields.main);
+        } else {
+          choice = {
+            kind: "selected",
+            selectedUrl: new URL(key, root).href,
+            boundary: root,
+          };
+        }
+        return { ...choice, package: facts };
+      }
+      return {
+        ...missing(
+          "missing-package",
+          "Package not found: " + requestedName + ".",
+        ),
+        package: { requestedName },
+      };
+    }
+
+    async function byName(importer: URL, value: string): Promise<Choice> {
+      const request = parseBareRequest(value);
+      if (
+        request == null &&
+        (!value.startsWith("#") || value === "#" || value.endsWith("/"))
+      )
+        return missing("invalid-specifier", "Invalid package specifier.");
+      const scope = await findScope(importer, owner(importer));
+      if (scope != null && "kind" in scope) return scope;
+      if (request != null) return await bare(request, importer, scope);
+      if (scope == null || scope.fields.imports == null)
+        return missing(
+          "undefined-import",
+          "The package import is not defined.",
+        );
+      return await selectMap({
+        ...scope,
+        map: "imports",
+        value: scope.fields.imports,
+        key: value,
+        conditions,
+        external: (target) => bare(target, new URL(scope.directory), scope),
+      });
+    }
+
+    return { byName, findScope, manifestAt, consulted };
   }
 
   async function resolveFile(
@@ -345,25 +630,80 @@ export function createIndexedFileModuleResolution(
     sourceId: string,
     specifier?: SyntaxModuleSpecifier,
   ): Promise<FileResolutionResult> {
-    const selected = parseLocalFileUrl(value);
-    if (selected == null) {
-      const url = URL.parse(value);
+    const { byName, findScope, manifestAt, consulted } = lookup();
+    const importer =
+      specifier == null ? undefined : parseLocalFileUrl(sourceId);
+    let facts: FileObservation = {};
+    function refuse(failure: Omit<Failure, "kind">): FileResolutionResult {
       return {
-        ...(url?.protocol === "file:"
-          ? { observation: { selectedUrl: url.href } }
-          : null),
         diagnostics: [
           diagnostic(
             sourceId,
             specifier,
-            unreadableMessage,
-            fileModuleResolutionFindings.invalidFileUrl,
-            inadmissibleUrlNote,
+            failure.message,
+            failure.classification,
+            failure.note,
           ),
         ],
+        observation: {
+          ...facts,
+          ...(failure.selectedUrl == null
+            ? null
+            : { selectedUrl: failure.selectedUrl }),
+          ...(consulted.size === 0
+            ? null
+            : { manifests: [...consulted.values()] }),
+        },
       };
     }
-    const selectedUrl = selected.href;
+    const directory =
+      projectRootUrl == null
+        ? undefined
+        : await (project ??= projectDirectory(index, projectRootUrl));
+    if (directory != null && !isString(directory)) return refuse(directory);
+    let boundary: string | undefined;
+    let selectedUrl = value;
+    if (specifier != null && !/^file:\//iu.test(value)) {
+      const relative = value.startsWith("./") || value.startsWith("../");
+      if (!relative && (!value || value.startsWith("/") || URL.canParse(value)))
+        return refuse({
+          classification: fileModuleResolutionFindings.unsupportedSpecifier,
+          message: "Unsupported module specifier '" + value + "'.",
+        });
+      if (importer == null)
+        return refuse({
+          classification: fileModuleResolutionFindings.invalidFileUrl,
+          message: "Cannot resolve module specifier '" + value + "'.",
+        });
+      if (relative) {
+        selectedUrl = new URL(value, importer).href;
+      } else {
+        const choice = await byName(importer, value);
+        facts = {
+          ...(choice.package == null ? null : { package: choice.package }),
+          ...(choice.selection == null
+            ? null
+            : { selection: choice.selection }),
+        };
+        if (choice.kind !== "selected") return refuse(choice);
+        boundary = choice.boundary;
+        selectedUrl = choice.selectedUrl;
+      }
+    }
+    const selected = parseLocalFileUrl(selectedUrl);
+    if (selected == null) {
+      const url = URL.parse(selectedUrl);
+      return refuse({
+        classification: fileModuleResolutionFindings.invalidFileUrl,
+        message: unreadableMessage,
+        note: inadmissibleUrlNote,
+        ...(url?.protocol === "file:" ? { selectedUrl: url.href } : null),
+      });
+    }
+    selectedUrl = selected.href;
+    facts = { ...facts, selectedUrl };
+    if (boundary != null && !contains(boundary, selectedUrl))
+      return refuse(outside(selectedUrl));
     const result = await index.probe(selectedUrl);
     if (result.kind !== "file") {
       const classification =
@@ -372,71 +712,93 @@ export function createIndexedFileModuleResolution(
           : result.kind === "missing"
             ? fileModuleResolutionFindings.missingFile
             : fileModuleResolutionFindings.unreadableFile;
-      return {
-        diagnostics: [
-          diagnostic(
-            sourceId,
-            specifier,
-            unreadableMessage,
-            classification,
-            result.kind === "directory"
-              ? "A module URL must name a file."
-              : result.kind === "io-error"
-                ? result.message
-                : undefined,
-          ),
-        ],
-        observation: { selectedUrl },
-      };
+      return refuse({
+        classification,
+        message: unreadableMessage,
+        ...(result.kind === "directory"
+          ? { note: "A module URL must name a file." }
+          : result.kind === "io-error"
+            ? { note: result.message }
+            : null),
+      });
     }
-
     const canonical = parseLocalFileUrl(result.canonicalUrl);
-    if (canonical == null) {
-      return {
-        diagnostics: [
-          diagnostic(
-            sourceId,
-            specifier,
-            "The module's real path does not have an admitted file URL.",
-            fileModuleResolutionFindings.invalidFileUrl,
-          ),
-        ],
-        observation: { selectedUrl },
-      };
-    }
-    const format = formatForPath(canonical);
-    const scope = await findScope(canonical);
-    const observation = {
-      selectedUrl,
-      ...(format == null ? null : { format }),
-      ...(scope.scopeManifestUrl == null
-        ? null
-        : {
-            scopeManifestUrl: scope.scopeManifestUrl,
-          }),
-      manifests: scope.manifests,
-    };
-    if (scope.failure != null) {
-      return {
-        diagnostics: [
-          diagnostic(
-            sourceId,
-            specifier,
-            scope.failure.message,
-            scope.failure.classification,
-            scope.failure.note,
-          ),
-        ],
-        observation,
-      };
-    }
+    if (canonical == null)
+      return refuse({
+        classification: fileModuleResolutionFindings.invalidFileUrl,
+        message: "The module's real path does not have an admitted file URL.",
+      });
+    if (boundary != null && !contains(boundary, canonical.href))
+      return refuse(outside(selectedUrl));
 
-    return { canonicalId: canonical.href, diagnostics: [], observation };
+    const selectedRoot = facts.package?.rootUrl;
+    const knownRoot = owner(canonical);
+    // An outer package cannot claim a file below an established workspace.
+    // admitRoot checks the reverse order when the child is found later.
+    if (
+      selectedRoot != null &&
+      knownRoot != null &&
+      knownRoot.length > selectedRoot.length
+    )
+      return refuse(ownershipConflict(canonical.href));
+    const root = selectedRoot ?? knownRoot;
+    const installed =
+      root != null &&
+      (directory == null ||
+        !contains(directory, canonical.href) ||
+        facts.package?.requestedName != null ||
+        roots.has(root));
+    const scope = await findScope(canonical, root);
+    if (scope != null && "kind" in scope) return refuse(scope);
+    const format = fileFormat(
+      canonical,
+      installed,
+      scope?.fields.type === "module",
+    );
+    facts = {
+      ...facts,
+      ...(format == null ? null : { format }),
+      ...(scope == null ? null : { scopeManifestUrl: scope.manifestUrl }),
+    };
+    if (root != null) {
+      const manifest = await manifestAt(root);
+      const observed = consulted.get(root + "package.json");
+      facts = {
+        ...facts,
+        package: { ...facts.package, ...packageFacts(root, observed) },
+      };
+      if (manifest != null && "kind" in manifest) return refuse(manifest);
+      if (installed) {
+        const refusal = formatRefusal(
+          format,
+          importer != null && contains(root, importer.href),
+        );
+        if (refusal != null) return refuse(refusal);
+      }
+      if (selectedRoot != null) {
+        const conflict = admitRoot(selectedRoot);
+        if (conflict != null) return refuse(conflict);
+      }
+    }
+    accepted.set(canonical.href, {
+      format,
+      ...(root == null ? null : { root }),
+      ...(scope == null ? null : { scope }),
+    });
+    return {
+      ...(specifier == null && installed ? { installed: true as const } : null),
+      canonicalId: canonical.href,
+      diagnostics: [],
+      observation: { ...facts, manifests: [...consulted.values()] },
+    };
   }
 
   return {
+    recordScriptGoal(canonicalId) {
+      scripts.add(canonicalId);
+    },
     resolver: {
-      activeConditions: Object.freeze(["import", "oseo"]),
+      activeConditions: Object.freeze([...conditions].toSorted()),
       async resolve(importerId, specifier) {
         const value = specifier.value;
         if (
@@ -457,34 +819,7 @@ export function createIndexedFileModuleResolution(
             ],
           };
         }
-        if (!value.startsWith("./") && !value.startsWith("../")) {
-          return {
-            diagnostics: [
-              diagnostic(
-                importerId,
-                specifier,
-                `Unsupported module specifier '${value}'.`,
-                fileModuleResolutionFindings.unsupportedSpecifier,
-              ),
-            ],
-          };
-        }
-        const importer = URL.parse(importerId);
-        const selected =
-          importer?.protocol === "file:" ? URL.parse(value, importer) : null;
-        if (selected == null) {
-          return {
-            diagnostics: [
-              diagnostic(
-                importerId,
-                specifier,
-                `Cannot resolve module specifier '${value}'.`,
-                fileModuleResolutionFindings.invalidFileUrl,
-              ),
-            ],
-          };
-        }
-        return await resolveFile(selected.href, importerId, specifier);
+        return await resolveFile(value, importerId, specifier);
       },
     },
     async resolveEntry(url) {
@@ -554,8 +889,14 @@ export function createIndexedFileModuleResolution(
             ],
           };
         }
-        const format = formatForPath(url);
-        const observation = format == null ? {} : { format };
+        // Direct loads must pass the same checks as a resolved entry.
+        const direct = accepted.has(canonicalId)
+          ? undefined
+          : await resolveFile(canonicalId, sourceId);
+        if (direct != null && direct.diagnostics.length > 0) return direct;
+        const format = accepted.get(canonicalId)?.format;
+        const observation =
+          direct?.observation ?? (format == null ? {} : { format });
         const file = await index.read(canonicalId);
         if (file.kind !== "file") {
           return {

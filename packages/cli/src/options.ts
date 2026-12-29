@@ -30,6 +30,8 @@ export interface CliInvocation {
   readonly command: "run" | "build";
   readonly mode: "execute" | "dump-mir" | "emit-c";
   readonly buildConfiguration: NativeBuildConfiguration | undefined;
+  /** Add executable package conditions without changing manifest order. */
+  readonly extraConditions?: readonly string[];
   readonly programArgs: readonly string[];
   readonly output: string | undefined;
   /** Manifest for the experimental root-project FFI. */
@@ -165,6 +167,11 @@ const sharedParsers = {
   buildConfiguration: optional(
     option("--build-config", choice(["checked", "optimized"] as const), {
       description: message`Select the native build configuration.`,
+    }),
+  ),
+  extraConditions: multiple(
+    option("--conditions", stringValue({ metavar: "NAME" }), {
+      description: message`Add a package condition (repeatable, except types).`,
     }),
   ),
   ffi: optional(

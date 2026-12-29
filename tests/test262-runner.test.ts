@@ -25,7 +25,14 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -3779,8 +3786,10 @@ test("never matches a harness parse failure as a module negative", async () => {
 });
 
 test("classifies module negatives by owned diagnostic phase", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "oseo-test262-negative-"));
+  const temp = await mkdtemp(join(tmpdir(), "oseo-test262-negative-"));
+  const directory = join(temp, "node_modules", "test262");
   try {
+    await mkdir(directory, { recursive: true });
     await writeFile(
       join(directory, "dep_FIXTURE.js"),
       "export const present = 1;\n",
@@ -3831,13 +3840,34 @@ test("classifies module negatives by owned diagnostic phase", async () => {
       'import { gone } from "package-name";\n',
       "resolution",
     );
-    assert.equal(bareSpecifier.classification, "unsupported-profile-feature");
+    // A missing installation supplies no SyntaxError phase evidence.
+    assert.equal(bareSpecifier.classification, "semantic-failure");
+    assert.equal(bareSpecifier.observation.failedPhase, undefined);
+    assert.match(
+      bareSpecifier.observation.detail ?? "",
+      /Package not found: package-name\./u,
+    );
+    const dynamic = await run('import("package-name");\n', "resolution");
+    assert.equal(dynamic.classification, "unsupported-profile-feature");
     assert.equal(
-      bareSpecifier.observation.unsupportedCapability,
+      dynamic.observation.unsupportedCapability,
+      "static-specifier-import-build",
+    );
+    assert.match(
+      dynamic.observation.detail ?? "",
+      /Package not found: package-name\./u,
+    );
+    const unsupported = await run(
+      'import "https://example.org/dep.js";\n',
+      "resolution",
+    );
+    assert.equal(unsupported.classification, "unsupported-profile-feature");
+    assert.equal(
+      unsupported.observation.unsupportedCapability,
       "module-resolution-profile",
     );
   } finally {
-    await rm(directory, { force: true, recursive: true });
+    await rm(temp, { force: true, recursive: true });
   }
 });
 

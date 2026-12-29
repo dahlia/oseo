@@ -482,9 +482,17 @@ async function checkUserGraph(
       return false;
     }
   };
+  // An installed link can end inside the project, even at a registered
+  // wrapper in a manifestless workspace. Check final graph ownership too.
+  const installed = new Set(
+    graph.modules
+      .filter((node) => node.observation?.package?.rootUrl != null)
+      .map((node) => node.canonicalId),
+  );
   const rootOnly = "Only root project modules can reach an FFI binding.";
   const reaching = requests.filter((edge) => reaches.has(edge.targetId));
   for (const edge of reaching) {
+    if (installed.has(edge.referrer.id)) refuse(edge, rootOnly);
     if (edge.edgeKind === "discovery")
       refuse(edge, "Dynamic paths to FFI bindings are closed.");
     // eslint-disable-next-line no-await-in-loop -- Diagnose the first edge.
