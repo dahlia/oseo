@@ -508,7 +508,9 @@ test(
         "driver.c",
         host,
         toolchain,
-        "enabled",
+        // Reuse would let the second build skip what the first one compiled
+        // on a cold cache, and the two command lists would then differ.
+        "disabled",
         prepared,
         nativeBuildConfiguration,
       );

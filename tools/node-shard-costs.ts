@@ -69,7 +69,7 @@ export const nodeShardCosts = {
     // Provisional: estimated from loaded local runs, pending CI.
     "tests/ffi-symbol-provenance.test.ts": 231,
     // Provisional: the longest loaded local run, pending CI.
-    "tests/ffi-combinations.test.ts": 233,
+    "tests/ffi-combinations.test.ts": 330,
     "tests/property/ffi-bytes.property.test.ts": 41,
     "tests/runtime-ffi-bytes.test.ts": 155,
     // Provisional: one loaded local run each, pending CI.
@@ -218,7 +218,7 @@ export const nodeShardCosts = {
   },
   "macos-aarch64": {
     // Provisional placement pending CI measurements.
-    "tests/ffi-combinations.test.ts": 233,
+    "tests/ffi-combinations.test.ts": 330,
     "tests/ffi-symbol-provenance.test.ts": 231,
     "tests/property/ffi-scalars.property.test.ts": 30,
     "tests/runtime-ffi-capabilities.test.ts": 90,
