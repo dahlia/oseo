@@ -738,3 +738,7 @@ families:
     owner: tests/property/ffi-digest.property.test.ts
     start: 0x6000bd00
     end: 0x6000bdff
+  - family: ffi-read-at
+    owner: tests/property/ffi-read-at.property.test.ts
+    start: 0x6000be00
+    end: 0x6000beff

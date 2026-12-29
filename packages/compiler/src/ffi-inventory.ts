@@ -294,6 +294,23 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
       },
     ],
     [
+      "read_bridge.h",
+      {
+        include: "read_bridge.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "read_bridge.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["read_open", "own read_file * release read_close()"],
+          [
+            "read_reserve",
+            "int(handle read_file * release read_close,off_t,size_t)",
+          ],
+          ["read_publish", "void()"],
+        ]),
+      },
+    ],
+    [
       "completion_bridge.h",
       {
         include: "completion_bridge.h",

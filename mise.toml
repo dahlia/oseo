@@ -390,6 +390,10 @@ deno test -A tests/runtime-ffi-decimal-probe.test.ts \
 deno test -A tests/runtime-ffi-digest-probe.test.ts \
   tests/property/ffi-digest.property.test.ts
 """,
+  """
+deno test -A tests/runtime-ffi-read-at-probe.test.ts \
+  tests/property/ffi-read-at.property.test.ts
+""",
   "deno test -A tests/user-ffi-root.test.ts",
 ]
 

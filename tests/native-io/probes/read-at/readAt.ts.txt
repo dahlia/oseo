@@ -1,0 +1,46 @@
+import { reserve, publish } from "./read.ffi.js";
+import { offerOperation, withdrawOperation } from "oseo:private/operation";
+import {
+  createPromise,
+  rejectPromise,
+  throwError,
+  throwRangeError,
+} from "oseo:private/realm";
+
+export function readAt(file, offset: number, length: number, options) {
+  const promise = createPromise();
+  const signal = options.signal;
+  let allocation;
+  let startError = 0;
+  try {
+    throwError("Cannot allocate read buffer");
+  } catch (error) {
+    error.name = "AllocationError";
+    allocation = error;
+  }
+
+  try {
+    if (signal.aborted) throw signal.reason;
+    if (typeof offset !== "number" || offset < 0 ||
+        offset > 9007199254740991 || offset % 1 !== 0 ||
+        typeof length !== "number" || length < 1 || length > 65536 ||
+        length % 1 !== 0) throwRangeError("Invalid read range");
+    offerOperation(promise, allocation, signal);
+    startError = reserve(file, offset, length);
+    if (startError !== 0) {
+      if (startError === -1) throw allocation;
+      throwError("Cannot start positioned read");
+    }
+    // The bridge registered the private algorithm while claiming the offer.
+    if (signal.aborted) throw signal.reason;
+    publish();
+  } catch (error) {
+    withdrawOperation();
+    if (startError > 0) {
+      error.name = "FileError";
+      error.errno = startError;
+    }
+    rejectPromise(promise, error);
+  }
+  return promise;
+}
