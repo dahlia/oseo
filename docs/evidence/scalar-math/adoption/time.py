@@ -47,7 +47,8 @@ NATIVE = "packages/runtime-c/native"
 CONTROL_SHA256 = (
     "a99bcac6400de899d667ef9c129f2b5d4f0f4644da912c84407beefa6a5f96b2")
 SOURCE, HEADER = "runtime_math.c", "runtime_math_scalar.generated.h"
-HOST = "revision", "cpu_model", "logical_cpu", "kernel"
+HOST = ("revision", "kernel", "cpu_model", "logical_cpu", "thread_siblings",
+        "available_cpus")
 # Limits on candidate/C, and on median absolute deviation/median.
 CALL_LIMIT, COLD_LIMIT, WARM_LIMIT, SIZE_LIMIT = 1.10, 1.15, 1.10, 1.01
 CALL_NOISE, BUILD_NOISE = 0.05, 0.10
@@ -268,7 +269,8 @@ def self_test():
     def side(name):
         return {
             "revision": "r", "cpu_model": "m", "logical_cpu": 0,
-            "kernel": "k", "foreign_cpus": 0.5,
+            "kernel": "k", "foreign_cpus": 0.5, "thread_siblings": "0",
+            "available_cpus": [0, 1],
             "runner_sha256": RUNNER_SHA256,
             "protocol_sha256": sha256((HERE / "PROTOCOL.md").read_bytes()),
             "input_sha256": {
@@ -339,6 +341,7 @@ def self_test():
         ([{"c": good["ts"], "ts": good["c"]}], ERROR),
         ([noisy, moved], ERROR),
         ([made(("revision", "other"))], ERROR),
+        ([made(("available_cpus", [0]))], ERROR),
         ([made(("runner_sha256", "other"))], ERROR),
         ([made(("protocol_sha256", "other"))], ERROR),
         ([made(("input_sha256", "error", "other"))], ERROR),
@@ -416,12 +419,14 @@ def main(args):
             attempts.append(attempt(stage, False))
             # Keep a noisy attempt as well, and replace the file at once, so
             # that no attempt can get lost.
-            partial = output.with_name(output.name + ".partial")
-            partial.write_text(json.dumps({
-                "script_sha256": sha256(Path(__file__).read_bytes()),
-                "attempts": attempts,
-            }, indent=2) + "\n")
-            os.replace(partial, output)
+            with tempfile.NamedTemporaryFile(
+                    "w", dir=output.parent, delete=False) as partial:
+                json.dump({
+                    "script_sha256": sha256(Path(__file__).read_bytes()),
+                    "attempts": attempts,
+                }, partial, indent=2)
+                partial.write("\n")
+            os.replace(partial.name, output)
             if eligible(attempts[-1]):
                 break
     if not attempts:
