@@ -158,6 +158,11 @@ function parse<T>(label: string, read: () => T): T {
   }
 }
 
+const isElf = (bytes: Uint8Array) =>
+  latin1.decode(bytes.subarray(0, 4)) === "\x7fELF";
+const isMach = (bytes: Uint8Array) =>
+  latin1.decode(bytes.subarray(0, 4)) === "\xcf\xfa\xed\xfe";
+
 /** Split GNU and BSD static archives, leaving out their symbol indexes. */
 function archiveEntries(
   bytes: Uint8Array,
@@ -174,6 +179,7 @@ function archiveEntries(
     if (!header.endsWith("`\n") || !/^\d+$/u.test(field))
       throw new RangeError();
     const size = Number(field);
+    const first = offset === 8;
     let contents = reader.slice(offset + 60, size);
     offset += 60 + size + (size % 2);
     let name = header.slice(0, 16).trimEnd();
@@ -197,7 +203,15 @@ function archiveEntries(
     } else {
       name = name.replace(/\/$/u, "");
     }
-    if (/^__\.SYMDEF(?:_64)?(?: SORTED)?$/u.test(name)) continue;
+    // Only the first member can be a BSD index. Another member with that name
+    // is an ordinary one, and so is an object in the first position.
+    if (
+      first &&
+      /^__\.SYMDEF(?:_64)?(?: SORTED)?$/u.test(name) &&
+      !isElf(contents) &&
+      !isMach(contents)
+    )
+      continue;
     entries.push({ name, bytes: contents });
   }
   return entries;
@@ -362,13 +376,16 @@ function readElfObject(
       });
     initializers.push(...(names.length ? names : [section.name]));
   }
+  // The resolver of a GNU indirect function runs before main, even when the
+  // function is static.
+  initializers.push(
+    ...all.filter((s) => s.type === 10 && s.section !== 0).map((s) => s.raw),
+  );
   const symbols = all
     .filter((symbol) => symbol.bind !== 0 && symbol.raw !== "")
     .map((symbol): NativeObjectSymbol => {
       const { name, version, versionedOnly } = elfName(symbol.raw);
       const undefinedSymbol = symbol.section === 0;
-      // A GNU indirect function runs its resolver before main.
-      if (symbol.type === 10 && !undefinedSymbol) initializers.push(name);
       const common =
         symbol.type === 5 || [0xfff2, 0xff02].includes(symbol.section);
       return {
@@ -497,14 +514,23 @@ function readMachObject(
     );
     initializers.push(...(names.length ? names : [section.name]));
   }
+  // N_SYMBOL_RESOLVER also marks static functions.
+  initializers.push(
+    ...file.symbols
+      .filter(
+        (s) =>
+          (s.type & 0xe0) === 0 &&
+          (s.type & 0xe) !== 0 &&
+          (s.description & 0x100) !== 0,
+      )
+      .map((s) => machName(s.raw)),
+  );
   const symbols = file.symbols
     // Skip debugger records and symbols without N_EXT.
     .filter((s) => (s.type & 0xe0) === 0 && (s.type & 1) !== 0)
     .map((symbol): NativeObjectSymbol => {
       const name = machName(symbol.raw);
       const undefinedSymbol = (symbol.type & 0xe) === 0;
-      if (!undefinedSymbol && symbol.description & 0x100)
-        initializers.push(name);
       return {
         name,
         binding: undefinedSymbol
@@ -525,11 +551,6 @@ function readMachObject(
     linkerDirectives: file.linkerDirectives,
   };
 }
-
-const isElf = (bytes: Uint8Array) =>
-  latin1.decode(bytes.subarray(0, 4)) === "\x7fELF";
-const isMach = (bytes: Uint8Array) =>
-  latin1.decode(bytes.subarray(0, 4)) === "\xcf\xfa\xed\xfe";
 
 /** Read every member of an archive built for the selected target. */
 export function readNativeArchive(
@@ -732,7 +753,10 @@ function otherOwner(target: TargetName, name: string): string | undefined {
     return "the Oseo runtime or generated code";
   if (linkerNames.has(name)) return "the linker or C startup files";
   if (sanitizerName.test(name)) return "a sanitizer runtime";
-  if (systemNames(target).has(name)) return `the ${target} system libraries`;
+  // Darwin exports variants of a function under suffixed names, such as
+  // open$NOCANCEL. The table holds the name before the suffix.
+  const base = target === "macos-aarch64" ? name.replace(/\$.*$/u, "") : name;
+  if (systemNames(target).has(base)) return `the ${target} system libraries`;
   if (compilerRuntimeNames.has(name)) return "the compiler runtime";
   return undefined;
 }
@@ -815,8 +839,12 @@ export interface NativeFfiBinding {
   readonly adapter: string;
   /** Position of the adapter among the runtime's source files. */
   readonly adapterIndex: number;
-  /** Identifiers in the generated source that contains the adapter. */
-  readonly adapterNames: ReadonlySet<string>;
+  /**
+   * Whether no call can pass the adapter's checks. Only one scratch lease
+   * exists at a time, so an adapter that borrows two always fails first, and
+   * the compiler may remove its call.
+   */
+  readonly unreachable: boolean;
   readonly provider:
     | { readonly kind: "system"; readonly library: string }
     | {
@@ -842,10 +870,9 @@ function systemLibrary(target: TargetName, library: string): string {
   return name;
 }
 
-/** One generated translation unit and the inputs that it came from. */
+/** One generated translation unit, by the inputs that it came from. */
 export interface GeneratedAdapterSource {
   readonly name: string;
-  readonly contents: string;
   readonly provenance: GeneratedRuntimeProvenance;
 }
 
@@ -886,13 +913,12 @@ export async function collectFfiBindings(
       )
         throw new NativeSymbolError(`The FFI declaration changed: ${href}.`);
       const { provider } = header;
-      const adapterNames = new Set(unit.contents.match(/[A-Za-z_]\w*/gu));
       return parsed.declaration.bindings.map(
-        ({ symbol }, index): NativeFfiBinding => ({
+        ({ parameters, symbol }, index): NativeFfiBinding => ({
           symbol,
           adapter: ffiAdapterName(runtime.abiVersion, input.moduleIndex, index),
           adapterIndex: sources.indexOf(input.name),
-          adapterNames,
+          unreachable: parameters.filter((p) => p.kind === "lease").length > 1,
           provider:
             provider.kind === "system"
               ? {
@@ -920,32 +946,6 @@ export interface RuntimeReferences {
   readonly names: ReadonlySet<string>;
   /** Adapters whose call the compiler removed as unreachable. */
   readonly uncalled: ReadonlySet<string>;
-}
-
-/** Calls that a C compiler adds without a reference in the source. */
-const implicitCalls = new Set(
-  "memcpy memmove memset memcmp bzero __stack_chk_fail".split(" "),
-);
-
-/**
- * Names that a header put in place of a bound symbol, through a macro or an
- * assembler label. The generated source never spells such a name, and the
- * call has no recorded provider.
- */
-function redirectedReferences(
-  adapter: NativeObject | undefined,
-  written: ReadonlySet<string>,
-): readonly string[] {
-  return (adapter?.symbols ?? [])
-    .filter(
-      ({ binding, name }) =>
-        binding === "undefined" &&
-        !written.has(name) &&
-        !implicitCalls.has(name) &&
-        !linkerNames.has(name) &&
-        !sanitizerName.test(name),
-    )
-    .map(({ name }) => name);
 }
 
 /**
@@ -1005,15 +1005,9 @@ export async function checkRuntimeArchive(
         (s) => s.name === symbol && s.binding === "undefined",
       )
     ) {
-      const others = redirectedReferences(member, binding.adapterNames);
-      if (member == null || others.length > 0)
-        problems.push(
-          `The adapter for ${symbol} does not refer to it` +
-            (others.length > 0 ? `, but to ${others.join(", ")}.` : "."),
-        );
-      // An adapter that can never succeed keeps no call, such as one that
-      // borrows the exclusive scratch lease twice.
-      else uncalled.add(adapter);
+      // Otherwise a header macro or an assembler label redirected the call.
+      if (member != null && binding.unreachable) uncalled.add(adapter);
+      else problems.push(`The adapter for ${symbol} does not refer to it.`);
     }
     const found = definitions.get(symbol) ?? [];
     const expected = provider.kind === "bundled" ? [provider.index] : [];

@@ -50,6 +50,7 @@ import {
 } from "../packages/compiler/src/index.ts";
 import { createDenoHost, createNodeHost } from "../packages/host/src/index.ts";
 import { cRuntimeProvider } from "../packages/runtime-c/src/index.ts";
+import { runNativeCli } from "./native-cli.ts";
 import {
   hostCcLane,
   nativeBuildConfiguration,
@@ -92,11 +93,14 @@ async function archive(
   parent: string,
   target: TargetDescription,
   sources: Readonly<Record<string, string>>,
+  headers: Readonly<Record<string, string>> = {},
 ): Promise<Uint8Array> {
   const directory = await mkdtemp(join(parent, "archive-"));
   const paths = Object.keys(sources).map((name) => join(directory, name));
   await Promise.all(
-    Object.values(sources).map((source, i) => writeFile(paths[i]!, source)),
+    Object.entries({ ...sources, ...headers }).map(([name, source]) =>
+      writeFile(join(directory, name), source),
+    ),
   );
   const plan = nativeToolchain.createBuildPlan({
     buildConfiguration: nativeBuildConfiguration,
@@ -205,7 +209,7 @@ test(
 const collisions: readonly {
   readonly sources: Readonly<Record<string, string>>;
   readonly reason: RegExp;
-  readonly only?: TargetDescription["executableFormat"] | "linux-x86_64-gnu";
+  readonly only?: TargetDescription["executableFormat" | "name"];
 }[] = [
   {
     sources: { "a.c": "void oseo_collect(void) {}\n" },
@@ -308,6 +312,26 @@ int api(void) __attribute__((ifunc("resolve")));
     reason: /runs api outside any binding/u,
     only: "linux-x86_64-gnu",
   },
+  {
+    sources: {
+      "a.c": `static int chosen(void) { return 1; }
+static int (*resolve(void))(void) { return chosen; }
+static int inner(void) __attribute__((ifunc("resolve")));
+int api(void) { return inner(); }
+`,
+    },
+    reason: /runs inner outside any binding/u,
+    only: "linux-x86_64-gnu",
+  },
+  {
+    sources: {
+      "a.c": `int variant(void) __asm__("_open$NOCANCEL");
+int variant(void) { return 1; }
+`,
+    },
+    reason: /definition of open\$NOCANCEL, .*system libraries/u,
+    only: "macos-aarch64",
+  },
 ];
 
 test("refuses collisions in each object format", { skip }, async () => {
@@ -385,7 +409,7 @@ test("refuses archives that it cannot inspect", { skip }, async () => {
       );
       const sections =
         target.executableFormat === "elf"
-          ? [".llvm.lto", ".gnu.lto_.decls"]
+          ? [".gnu.lto_.decls"]
           : ["__LLVM,__bitcode", "__GNU_LTO,__wrapper_sects"];
       for (const section of sections) {
         // eslint-disable-next-line no-await-in-loop -- One target at a time.
@@ -399,6 +423,15 @@ int api(void) { return 1; }
           () => checked(target, mixed),
           /is not a native object for/u,
         );
+      }
+      if (target.executableFormat === "elf") {
+        // A later member with the name of a BSD index is still an object.
+        const renamed = Uint8Array.from(bytes);
+        const last = renamed.findLastIndex((_, i) =>
+          magic.every((byte, j) => renamed[i + j] === byte),
+        );
+        renamed.set(new TextEncoder().encode("__.SYMDEF/      "), last - 60);
+        assert.ok(checked(target, renamed).has("other"));
       }
       // Damage may go unnoticed, but it never escapes as another error.
       for (let i = 8; i < bytes.length; i += 37) {
@@ -416,46 +449,76 @@ int api(void) { return 1; }
   });
 });
 
-test("tells an unreachable call from a redirected one", { skip }, async () => {
+test("only an unreachable call may lack its reference", { skip }, async () => {
   await scratch(async (directory) => {
     const path = join(directory, "runtime.a");
     for (const target of targets) {
-      const check = async (body: string, macro = "") => {
-        const adapter = `int oseo_ffi(double);
-int oseo_other(void);
-int bound(void);
-int kept(void);
-double trunc(double);
-int oseo_other(void) { return kept(); }
-int oseo_ffi(double x) { return (int)trunc(x)${body}; }
+      const source = `#define smaller larger
+int smaller(void);
+int oseo_ffi(void);
+int oseo_ffi(void) { return smaller(); }
 `;
-        const adapterNames = new Set(adapter.match(/[A-Za-z_]\w*/gu));
-        await writeFile(
-          path,
-          await archive(directory, target, { "adapter.c": macro + adapter }),
-        );
-        const library = "unused";
-        const binding = (symbol: string, name: string) => ({
-          symbol,
-          adapter: name,
-          adapterIndex: 0,
-          adapterNames,
-          provider: { kind: "system" as const, library },
-        });
-        return await checkRuntimeArchive(target, path, new Map(), [
-          binding("bound", "oseo_ffi"),
-          binding("kept", "oseo_other"),
-        ]);
-      };
       // eslint-disable-next-line no-await-in-loop -- One target at a time.
-      const { uncalled } = await check("");
-      assert.deepEqual([...uncalled], ["oseo_ffi"]);
+      const bytes = await archive(directory, target, { "adapter.c": source });
+      // eslint-disable-next-line no-await-in-loop -- As above.
+      await writeFile(path, bytes);
+      const check = async (unreachable: boolean) =>
+        await checkRuntimeArchive(target, path, new Map(), [
+          {
+            symbol: "smaller",
+            adapter: "oseo_ffi",
+            adapterIndex: 0,
+            unreachable,
+            provider: { kind: "system", library: "unused" },
+          },
+        ]);
+      // eslint-disable-next-line no-await-in-loop -- As above.
+      assert.deepEqual([...(await check(true)).uncalled], ["oseo_ffi"]);
       // eslint-disable-next-line no-await-in-loop -- As above.
       await assert.rejects(
-        check(" + bound()", "#define bound elsewhere\n"),
-        /adapter for bound does not refer to it, but to elsewhere\./u,
+        check(false),
+        /adapter for smaller does not refer to it\./u,
       );
     }
+  });
+});
+
+test("a compiled program defines only reserved names", { skip }, async () => {
+  await scratch(async (directory) => {
+    const target = nativeTarget!;
+    const program = join(directory, "program.ts");
+    await writeFile(
+      program,
+      `class Box { #v = 1; get v() { return this.#v; } }
+export async function read() { await 1; return new Box().v; }
+console.log([1, 2].map((v) => v + new Box().v));
+`,
+    );
+    const emitted = await runNativeCli(
+      { args: ["build", "--emit-c", program], version: "0.0.0" },
+      concrete,
+    );
+    assert.equal(emitted.exitStatus, 0, emitted.stderr);
+    const headers = await Promise.all(
+      original.assets
+        .filter((asset) => asset.kind === "header")
+        .map(async (asset) => [asset.name, await readFile(asset.url, "utf8")]),
+    );
+    const bytes = await archive(
+      directory,
+      target,
+      { "program.c": emitted.stdout },
+      Object.fromEntries(headers),
+    );
+    // An SDK cannot define these names, so it cannot be mistaken for them.
+    const [object] = readNativeArchive(target, bytes, "program.a");
+    assert.deepEqual(
+      object!.symbols
+        .filter((symbol) => symbol.binding !== "undefined")
+        .map((symbol) => symbol.name)
+        .filter((name) => !name.startsWith("oseo_")),
+      ["main"],
+    );
   });
 });
 
