@@ -238,7 +238,7 @@ jobs:
 
   # macOS. The wrapper reproduces Node's default discovery, removes the
   # dedicated Array and exhaustive RegExp literal files, and assigns the
-  # rest to six shards by measured file weights; see
+  # rest to seven shards by measured file weights; see
   # docs/evidence/node-shards/README.md.
   test_node_shard:
     name: >-
@@ -250,17 +250,19 @@ jobs:
       matrix:
         include:
           - shard: 1
-            total: 6
+            total: 7
           - shard: 2
-            total: 6
+            total: 7
           - shard: 3
-            total: 6
+            total: 7
           - shard: 4
-            total: 6
+            total: 7
           - shard: 5
-            total: 6
+            total: 7
           - shard: 6
-            total: 6
+            total: 7
+          - shard: 7
+            total: 7
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1138,10 +1140,12 @@ jobs:
       - test_array_constructor_macos
       - test_regexp_exhaustive_linux
       - test_regexp_exhaustive_macos
+      - test_node_shard_linux
+      - test_node_shard
       - test_test262
     runs-on: ubuntu-latest
     steps:
-      - name: Require every native and test262 shard
+      - name: Require every listed job
         run: |
           test "${{ needs.test_native.result }}" = success
           test "${{ needs.test_native_support.result }}" = success
@@ -1149,6 +1153,8 @@ jobs:
           test "${{ needs.test_array_constructor_macos.result }}" = success
           test "${{ needs.test_regexp_exhaustive_linux.result }}" = success
           test "${{ needs.test_regexp_exhaustive_macos.result }}" = success
+          test "${{ needs.test_node_shard_linux.result }}" = success
+          test "${{ needs.test_node_shard.result }}" = success
           test "${{ needs.test_test262.result }}" = success
 
   release_identity:
