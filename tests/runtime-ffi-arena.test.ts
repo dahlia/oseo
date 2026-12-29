@@ -168,41 +168,65 @@ static OseoResult build(OseoContext *ctx, int mode, double n, double value) {
     return result;
 }
 
-static size_t control(OseoContext *ctx) {
-    assert(build(ctx, -1, 5, 42).status == OSEO_STATUS_NORMAL);
+static OseoResult control(OseoContext *ctx) {
+    OseoResult result = build(ctx, -1, 5, 42);
+    if (result.status != OSEO_STATUS_NORMAL) return result;
     void *frames = NULL, *registers = NULL;
     size_t sizes[] = {2, 4, 5};
     for (size_t i = 0; i < 3; ++i) {
-        frames = oseo_internal_reallocate_work_bytes(
+        void *next = oseo_internal_reallocate_work_bytes(
             ctx, frames, sizes[i] * sizeof(Frame));
-        assert(frames);
+        if (!next) goto failed;
+        frames = next;
     }
     for (size_t i = 1; i <= 2; ++i) {
-        registers = oseo_internal_reallocate_work_bytes(
+        void *next = oseo_internal_reallocate_work_bytes(
             ctx, registers, i * sizeof(Register));
-        assert(registers);
+        if (!next) goto failed;
+        registers = next;
+    }
+    result = oseo_internal_ffi_handle_prepare(ctx, &oseo_arena_owner_rows.type);
+    if (result.status == OSEO_STATUS_NORMAL) {
+        void *artifact = oseo_internal_allocate_work_bytes(
+            ctx, sizeof(Artifact));
+        if (!artifact) goto failed;
+        free(artifact);
     }
     free(frames);
     free(registers);
-    assert(oseo_internal_ffi_handle_prepare(
-        ctx, &oseo_arena_owner_rows.type).status == OSEO_STATUS_NORMAL);
-    void *artifact = oseo_internal_allocate_work_bytes(ctx, sizeof(Artifact));
-    assert(artifact);
-    free(artifact);
-    return ctx->allocation_attempts;
+    return result;
+
+failed:
+    free(frames);
+    free(registers);
+    return failure(ctx, "OSEO2001", "Control allocation failed.");
+}
+
+static size_t budget(size_t fail) {
+    OseoContext ctx;
+    oseo_context_init(&ctx, "arena", 5);
+    oseo_context_fail_allocation_at(&ctx, fail);
+    OseoResult result = control(&ctx);
+    size_t attempts = ctx.allocation_attempts;
+    if (fail) {
+        assert(attempts >= fail && result.status == OSEO_STATUS_THROW);
+        assert(ctx.has_diagnostic && !strcmp(ctx.error_code, "OSEO2001"));
+    } else {
+        assert(result.status == OSEO_STATUS_NORMAL);
+    }
+    oseo_context_destroy(&ctx);
+    return attempts;
 }
 
 int main(void) {
     OseoContext ctx;
-    oseo_context_init(&ctx, "arena", 5);
-    oseo_context_fail_allocation_at(&ctx, 0);
-    size_t attempts = control(&ctx);
-    oseo_context_destroy(&ctx);
+    size_t attempts = budget(0);
     for (size_t i = 0; i <= attempts; ++i) {
         oseo_context_init(&ctx, "arena", 5);
         oseo_context_fail_allocation_at(&ctx, i);
         OseoResult result = build(&ctx, 0, 5, UINT32_MAX);
         if (i) {
+            assert(ctx.allocation_attempts == budget(i));
             assert(result.status == OSEO_STATUS_THROW && ctx.has_diagnostic);
             assert(strcmp(ctx.error_code, "OSEO2001") == 0);
         } else {
