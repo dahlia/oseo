@@ -62,6 +62,7 @@ import {
 } from "@oseo/parser-babel";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { emitFfiCapabilityDeclarations } from "./ffi-capability-emitters.ts";
 
 /**
  * Versioned name of the private entry generator. It is written into every
@@ -514,6 +515,7 @@ async function generatePrivateModule(
   modules: readonly RegisteredFfiModule[],
   privateIntrinsicModule: PrivateIntrinsicRegistration | undefined,
   grants: readonly RegisteredFfiCapability[],
+  assets: RuntimeInput["assets"],
 ): Promise<string> {
   const sourceId = entry.url.href;
   const admission = inspectPrivateFfiEntry(
@@ -565,13 +567,25 @@ async function generatePrivateModule(
         ),
       ),
   );
-  return emitCheckedPrivateEntry(
-    entry,
-    compiled.mir,
-    digest,
-    adapters,
-    privateIntrinsicModule,
-    leaseWidths,
+  let declarations: string;
+  try {
+    declarations = emitFfiCapabilityDeclarations(compiled.mir, grants, assets);
+  } catch (error) {
+    throw new GeneratedRuntimeInputError(
+      sourceId,
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+  return (
+    declarations +
+    emitCheckedPrivateEntry(
+      entry,
+      compiled.mir,
+      digest,
+      adapters,
+      privateIntrinsicModule,
+      leaseWidths,
+    )
   );
 }
 
@@ -810,6 +824,7 @@ export async function generateRuntimeAssets(
           registered,
           privateIntrinsicModule,
           ffiCapabilitiesFor(capabilities, input.url.href),
+          runtime.assets,
         );
         contents =
           `/* ${generator}${intrinsicProvenance}` +
