@@ -71,10 +71,10 @@ scripts, whose first run counts, are as frozen.
     build used the preparation, and its snapshot check linked a cached archive.
     Both now build from an empty cache. The three builds passed again.
  -  The unit's comparison now also runs the control without specialization.
- -  *time.py* checks the inputs, the archives, and the sample counts of a
-    result, computes every figure from the raw samples, and judges each limit
-    alone. An eligible failure stands even if a repetition passes. No
-    comparison had run.
+ -  *time.py* checks which implementation, inputs, and archives a result comes
+    from, computes every figure from the raw samples, and judges each limit
+    alone. An eligible failure stands even if a repetition passes. No comparison
+    had been judged.
 
 
 Replay
