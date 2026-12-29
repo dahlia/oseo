@@ -90,6 +90,9 @@ const privateStringHeader = assets.find(
 const privateRealmHeader = assets.find(
   (asset) => asset.name === "runtime_private_realm.h",
 );
+const privateLeaseHeader = assets.find(
+  (asset) => asset.name === "runtime_private_lease.h",
+);
 const sources = assets.filter((asset) => asset.kind === "source");
 
 test("keeps the reviewed ordered runtime asset list", () => {
@@ -102,6 +105,7 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["header", "runtime_uri_scan.generated.h"],
       ["header", "runtime_unicode_tables.h"],
       ["header", "runtime_private_realm.h"],
+      ["header", "runtime_private_lease.h"],
       ["source", "runtime_core.c"],
       ["source", "runtime_memory.c"],
       ["source", "runtime_process.c"],
@@ -150,6 +154,7 @@ test("keeps the reviewed ordered runtime asset list", () => {
       ["source", "runtime_atomics.c"],
       ["source", "runtime_agent.c"],
       ["source", "runtime_realm.c"],
+      ["source", "runtime_ffi_lease.c"],
       ["source", "runtime_ffi_handle.c"],
     ],
   );
@@ -161,12 +166,17 @@ test("keeps the internal header out of the generated-code boundary", () => {
   assert.deepEqual(quotedIncludes(internalHeader.source), [
     "oseo_runtime.h",
     "runtime_private_string.h",
+    "runtime_private_lease.h",
   ]);
   assert.ok(privateStringHeader);
   assert.deepEqual(quotedIncludes(privateStringHeader.source), [
     "oseo_runtime.h",
   ]);
   assert.ok(privateRealmHeader);
+  assert.ok(privateLeaseHeader);
+  assert.deepEqual(quotedIncludes(privateLeaseHeader.source), [
+    "oseo_runtime.h",
+  ]);
   assert.deepEqual(quotedIncludes(privateRealmHeader.source), [
     "oseo_runtime.h",
   ]);
@@ -205,9 +215,11 @@ test("defines each declared runtime symbol exactly once", () => {
   );
   assert.ok(privateStringHeader);
   assert.ok(privateRealmHeader);
+  assert.ok(privateLeaseHeader);
   const privateDeclarations = [
     ...parseFunctions(privateStringHeader.source),
     ...parseFunctions(privateRealmHeader.source),
+    ...parseFunctions(privateLeaseHeader.source),
   ];
   assert.deepEqual(
     privateDeclarations.map((entry) => entry.name),
@@ -225,6 +237,14 @@ test("defines each declared runtime symbol exactly once", () => {
       "oseo_private_realm_create_promise",
       "oseo_private_realm_resolve_promise",
       "oseo_private_realm_reject_promise",
+      "oseo_private_lease_u8",
+      "oseo_private_lease_u16",
+      "oseo_private_lease_u32",
+      "oseo_private_lease_u64",
+      "oseo_private_lease_read",
+      "oseo_private_lease_write",
+      "oseo_private_lease_close",
+      "oseo_private_lease_release",
     ],
   );
   const definitionCounts = new Map<string, number>();

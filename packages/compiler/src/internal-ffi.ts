@@ -54,6 +54,14 @@ export interface FfiByteRange {
   readonly exclusive: readonly number[];
 }
 
+/** One exclusive, synchronous prefix. Its size_t bound counts elements. */
+export interface FfiLeaseRange {
+  readonly kind: "lease";
+  readonly access: FfiRangeAccess;
+  readonly width: 8 | 16 | 32 | 64;
+  readonly lengthIndex: number;
+}
+
 /**
  * A native resource behind an opaque object. The name identifies the type
  * within its declaration, and the generated type record adds the provider.
@@ -83,6 +91,7 @@ export type FfiParameter =
   | FfiByteRange
   | FfiOutput
   | { readonly kind: "utf16"; readonly lengthIndex: number }
+  | FfiLeaseRange
   | FfiHandle;
 
 /** One checked declaration, retaining its original diagnostic location. */

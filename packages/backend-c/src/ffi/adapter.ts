@@ -38,6 +38,7 @@ import {
   prepareHandles,
 } from "./handles.ts";
 import { outputFrame, outputSlot, structuredResult } from "./outputs.ts";
+import { leaseRange } from "./lease.ts";
 import { byteRange } from "./bytes.ts";
 import {
   pilotBytes,
@@ -68,6 +69,7 @@ const emitters: EmitterTable = {
   range: byteRange,
   output: outputSlot,
   utf16: utf16Parameter,
+  lease: leaseRange,
   handle: handleParameter,
 };
 

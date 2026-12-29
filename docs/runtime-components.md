@@ -91,6 +91,11 @@ The private runtime units own these parts:
     and canonical form of `RuntimeInput.ffiCapabilities`. It adds no runtime
     assets or identifiers; a unit that implements a capability registers data
     and owns its own native side.
+ -  *runtime\_ffi\_lease.c* owns the exclusive scratch lease, the root for
+    its token, and the initialized prefix. *runtime\_private\_lease.h*
+    declares the activation that a generated entry releases on exit.
+    *packages/backend-c/src/ffi/lease.ts* checks each borrow and the
+    provider's reported count. The scratch region holds no managed values.
  -  *runtime\_ffi\_handle.c* owns heap kind 46, the handle's `close()` in
     builtin code range 32, and the context's cleanup queue. The collector
     appends the resource of an unreachable handle to that queue and never
@@ -102,7 +107,7 @@ The private runtime units own these parts:
 Component ownership after extraction
 ------------------------------------
 
-The runtime input lists fifty-five reviewed assets in this order:
+The runtime input lists fifty-seven reviewed assets in this order:
 *oseo\_runtime.h*, *runtime\_internal.h*,
 *runtime\_private\_string.h*, *runtime\_uri\_scan.generated.h*,
 *runtime\_unicode\_tables.h*, *runtime\_private\_realm.h*,
@@ -122,7 +127,8 @@ The runtime input lists fifty-five reviewed assets in this order:
 *runtime\_regexp.c*, *runtime\_regexp\_matcher.c*, *runtime\_regexp\_symbol.c*,
 and *runtime\_math.c*, *runtime\_uri.c*, *runtime\_reflect.c*,
 *runtime\_proxy.c*, *runtime\_json.c*, *runtime\_atomics.c*,
-*runtime\_agent.c*, *runtime\_realm.c*, and *runtime\_ffi\_handle.c*. The M5
+*runtime\_agent.c*, *runtime\_realm.c*, *runtime\_ffi\_lease.c*, and
+*runtime\_ffi\_handle.c*. The M5
 named-error-intrinsics unit added *runtime\_error.c* as the first
 post-componentization component, and the symbol, iterator-protocol, generator,
 asynchronous-generator, BigInt, string-prototype-match-and-split,

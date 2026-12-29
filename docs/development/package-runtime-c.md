@@ -49,7 +49,7 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
-Runtime ABI `m5-164`
+Runtime ABI `m5-165`
 --------------------
 
 Generated FFI adapters can own native resources through opaque handles.

@@ -647,6 +647,8 @@ typedef struct {
 } OseoRealm;
 
 struct OseoContext {
+    /* F5-01: at most one live scratch lease across all agent realms. */
+    struct OseoPrivateLease *ffi_lease;
     const OseoHostScript *host_scripts;
     size_t host_script_count;
     OseoRootFrame *roots;
