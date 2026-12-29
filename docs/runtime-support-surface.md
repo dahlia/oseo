@@ -37,6 +37,8 @@ boundary changes.
     validate bounded ASCII strings and convert end pointers to offsets.
  -  The fixed C templates in *packages/backend-c/src/ffi/format.ts*
     pass constant decimal formats and verify the output prefix.
+ -  The fixed C templates in *packages/backend-c/src/ffi/handles.ts* cover
+    resource type records, handle arguments, and ownership transfer.
 
 `packages/backend-c/src/emitted-c.ts` is the MIT template module, including
 its types and asset notice. The fixed C fragments in
@@ -73,6 +75,7 @@ The following files under `packages/runtime-c/native/` are MIT:
  -  `runtime_enumeration.c`
  -  `runtime_error.c`
  -  `runtime_event_loop.c`
+ -  `runtime_ffi_handle.c`
  -  `runtime_function.c`
  -  `runtime_generator.c`
  -  `runtime_internal.h`

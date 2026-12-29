@@ -21,6 +21,7 @@ import type {
   Diagnostic,
   FfiBinding,
   FfiDeclaration,
+  FfiHandle,
   FfiParameter,
   SourceInput,
 } from "@oseo/compiler";
@@ -36,6 +37,7 @@ import { parseFormat } from "./format.ts";
 import { parseCString } from "./cstring.ts";
 import { leaseRanges, validLeaseResult } from "./lease.ts";
 import { byteRanges } from "./bytes.ts";
+import { handleDescriptors, isResource, parseResource } from "./handles.ts";
 import {
   pilotBytes,
   pilotDouble,
@@ -145,7 +147,7 @@ const headerDirective = /^@oseo-ffi-include\s+"([A-Za-z0-9_]+\.h)"$/u;
 /** Read directives only from a declaration selected by the closed registry. */
 function parseDeclaration(
   input: SourceInput,
-  descriptors: readonly FfiDescriptorParser[],
+  standard: readonly FfiDescriptorParser[],
 ): FfiParseResult {
   const index = createSourceIndex(input.source);
   const fail = (message: string, offset = 0): FfiParseResult => ({
@@ -187,9 +189,31 @@ function parseDeclaration(
     return fail("Only FFI function declarations are admitted.");
   }
   const bindings: FfiBinding[] = [];
+  const resources = new Map<string, FfiHandle>();
+  const descriptors = [...handleDescriptors(resources), ...standard];
   let previousEnd = directives[1]!.end!;
   let cursor = 2;
   for (const statement of nodes(file.program.body)) {
+    const next = directives[cursor];
+    const comment = next?.value.trim() ?? "";
+    if (version === 2 && isResource(comment)) {
+      const resource = parseResource(comment, statement);
+      if (
+        resource == null ||
+        resources.has(resource.name) ||
+        next!.start! < previousEnd ||
+        next!.end! > statement.start!
+      ) {
+        return fail(
+          "Expected one directed interface per FFI resource.",
+          statement.start,
+        );
+      }
+      resources.set(resource.name, resource);
+      previousEnd = statement.end!;
+      cursor++;
+      continue;
+    }
     const symbolComment = directives[cursor++];
     const format =
       version === 2 &&

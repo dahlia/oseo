@@ -49,7 +49,26 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-167`
+--------------------
+
+Trusted entries can read rooted BigInt limbs and publish a normalized
+BigInt from a u32 scratch lease. *runtime\_private\_bigint.h* declares
+the view activation and the checked native publication entry.
+
+
 Runtime ABI `m5-166`
+--------------------
+
+Generated FFI adapters can own native resources through opaque handles.
+*runtime\_ffi\_handle.c* prepares a handle before the provider call, closes
+it at most once, and queues the resource of a collected handle. The runtime
+releases queued resources when an adapter prepares a handle, when a handle
+is closed, and when the context is destroyed. `OseoContext` gains the two
+queue pointers.
+
+
+Runtime ABI `m5-165`
 --------------------
 
 Trusted generated entries can read registered native tables by checked

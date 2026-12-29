@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { FfiBinding, FfiInteger } from "./internal-ffi.ts";
+import type { FfiBinding, FfiHandle, FfiInteger } from "./internal-ffi.ts";
 import type { PrivateFfiAdapter, RuntimeAsset, TargetName } from "./native.ts";
 
 /** Only the adapter prelude supplies the corresponding C definition. */
@@ -123,6 +123,49 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
           ],
           ["pair_probe", "void(out double,out int64_t)"],
           ["output_calls", "int()"],
+        ]),
+      },
+    ],
+    [
+      "handles.h",
+      {
+        include: "handles.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "handles.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["context_create", "own probe_context * release context_free(int)"],
+          [
+            "context_measure",
+            "own probe_context * release context_free(int,out int64_t)",
+          ],
+          ["context_read", "int(handle probe_context * release context_free)"],
+          [
+            "context_sum",
+            "int(handle probe_context * release context_free," +
+              "handle probe_context * release context_free)",
+          ],
+          [
+            "session_open",
+            "status(int,out own probe_session release session_close," +
+              "out own probe_context * release context_free,out int)",
+          ],
+          ["session_read", "int(handle probe_session release session_close)"],
+          ["handle_calls", "int()"],
+          ["handles_created", "int()"],
+          ["handles_released", "int()"],
+        ]),
+      },
+    ],
+    [
+      "handles_other.h",
+      {
+        include: "handles_other.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "handles_other.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["other_create", "own probe_context * release context_free(int)"],
         ]),
       },
     ],
@@ -259,6 +302,11 @@ export function resolveFfiHeader(
   return entry;
 }
 
+/** The release function is part of the reviewed prototype. */
+function handleSpelling(mode: "handle" | "own", handle: FfiHandle): string {
+  return `${mode} ${handle.cType} release ${handle.release}`;
+}
+
 /** Check the declared ABI before C checks the actual header's prototype. */
 export function admitsFfiBinding(
   header: FfiHeaderEntry,
@@ -279,16 +327,23 @@ export function admitsFfiBinding(
   const returnType =
     result === "void" || result === "int" || result === "double"
       ? result
-      : result.cType;
+      : result.kind === "handle"
+        ? handleSpelling("own", result)
+        : result.cType;
   const parameters = binding.parameters.map((parameter) => {
     if (parameter.kind === "output") {
       const { scalar, rangeIndex } = parameter;
       const type =
-        scalar === "int" || scalar === "double" ? scalar : scalar.cType;
+        scalar === "int" || scalar === "double"
+          ? scalar
+          : scalar.kind === "handle"
+            ? handleSpelling("own", scalar)
+            : scalar.cType;
       const bound = rangeIndex == null ? "" : `[${rangeIndex}]`;
       return `out ${type}${bound}`;
     }
     if (parameter.kind === "integer") return parameter.cType;
+    if (parameter.kind === "handle") return handleSpelling("handle", parameter);
     if (parameter.kind === "bytes" || parameter.kind === "utf16") {
       return `${parameter.kind}[${parameter.lengthIndex}]`;
     }
