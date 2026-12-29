@@ -1360,7 +1360,11 @@ test("approval paths have one spelling on each kind of host", () => {
   for (const [project, root, expected] of [
     ["/w/app", "/w/app/node_modules/pkg", "node_modules/pkg"],
     ["/w/app", "/w/app/node_modules/@s/pkg", "node_modules/@s/pkg"],
+    // A project that moves keeps the path of an instance outside it only
+    // while the relative path between the two stays the same.
     ["/w/app", "/w/shared/bindings", "../shared/bindings"],
+    ["/w/new", "/w/shared/bindings", "../shared/bindings"],
+    ["/w/deep/new", "/w/shared/bindings", "../../shared/bindings"],
     ["/w/app/sub", "/x/pkg", "../../../x/pkg"],
     ["/", "/pkg", "pkg"],
     ["/w/app", "/w/app/caf\u00e9/100%25 a", "caf\u00e9/100%25 a"],
