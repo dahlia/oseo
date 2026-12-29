@@ -566,7 +566,7 @@ depends = ["build"]
 run = ["node --test --test-concurrency=1 tests/runtime-*.test.ts", """
   node --test --test-name-pattern='composed private FFI' \
     tests/private-runtime-native.test.ts
-  """]
+  """, "node --test tests/user-ffi-root.test.ts"]
 env.OSEO_NATIVE_TOOLCHAIN = "host-cc"
 
 [tasks."test:sanitizer:native"]

@@ -353,6 +353,31 @@ test("publication preserves the closed SDK directory", { skip }, async () => {
   });
 });
 
+test("a manifest cannot traverse a symlink and parent", { skip }, async () => {
+  await project(async (root) => {
+    const directory = join(root, "..", "nested");
+    await mkdir(directory);
+    await symlink(directory, join(root, "alias"));
+    await writeFile(
+      join(root, "..", "ffi.json"),
+      JSON.stringify({
+        declarations: [],
+        importers: [],
+      }),
+    );
+    const options = args(root, "build", "--dump-mir");
+    options[options.length - 2] = `${root}/alias/../ffi.json`;
+    const result = await runNativeCli(
+      { version: "test", args: options },
+      host,
+      undefined,
+      undefined,
+      preview,
+    );
+    assert.match(result.stderr, /OSEO3002.*manifest path/u);
+  });
+});
+
 test("the opened entry must match the root importer", { skip }, async () => {
   await project(async (root) => {
     const directory = join(root, "..", "nested");

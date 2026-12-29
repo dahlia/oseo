@@ -277,6 +277,8 @@ export async function registerUserFfi(
   destination?: string,
 ): Promise<UserFfi> {
   const path = resolve(manifest);
+  if ((await realpath(manifest)) !== path)
+    throw new Error("Expected a canonical FFI manifest path.");
   const root = dirname(path);
   const input = await rootFile(root, relative(root, path));
   const config = fields(JSON.parse(await readFile(path, "utf8")), [
