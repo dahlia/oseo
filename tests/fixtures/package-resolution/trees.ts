@@ -26,7 +26,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, posix } from "node:path";
+import { join, normalize, posix } from "node:path";
 
 /** A JSON value in a *package.json*. */
 export type Json =
@@ -70,7 +70,8 @@ export async function writeTree(root: string, tree: FileTree): Promise<void> {
     // Windows needs the type. A link to a file has an extension here, and a
     // link to a package directory has none.
     const type = posix.extname(target) === "" ? "dir" : "file";
-    await symlink(target, join(root, path), type);
+    // Deno writes the target as it is given, and Windows follows only "\\".
+    await symlink(normalize(target), join(root, path), type);
   }
 }
 

@@ -20,7 +20,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { rm, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import process from "node:process";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -750,7 +750,7 @@ test("an edit between builds changes the trace", async () => {
         () => writeFile(join(root, dep, "b.js"), "export const b = 1;\n"),
         async () => {
           await rm(link);
-          await symlink("../store/two", link, "dir");
+          await symlink(normalize("../store/two"), link, "dir");
         },
       ];
       for (const edit of edits) {
