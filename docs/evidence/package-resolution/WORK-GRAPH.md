@@ -2,22 +2,143 @@ Package resolution delivery steps 2 and 3
 =========================================
 
 This handoff follows the [delivery order in *PLAN-PKG.md*][delivery].
-Start implementation after the maintainer accepts
-[ADR 0033](../../adr/0033-installed-package-resolution.md). The
-[FFI definitions](./FFI-PROPOSAL.md) need a separate decision. Neither
-package delivery step implements approvals or opens the package preview.
-
-Before dispatching parallel workers, agree on the resolver result and
-trace fields in ADR 0033, the read-only index operations, and the host
-factory signature. The graph worker owns the compiler types. The index
-worker owns the host types. After these workers agree on the interfaces,
-they can implement and test their sides independently.
+The maintainer accepted
+[ADR 0033](../../adr/0033-installed-package-resolution.md) and the
+[package FFI definitions](./FFI-PROPOSAL.md) on 2026-12-29. Neither package
+delivery step implements approvals or opens the package preview.
 
 [delivery]: ../../../PLAN-PKG.md#delivery-order
 
 
 Step 2: Host boundary and observations
 --------------------------------------
+
+### Interface agreement for PKG-2A and PKG-2B
+
+PKG-2A owns these compiler exports. PKG-2B can implement against these
+signatures and use fixture data until the exports land.
+
+~~~~ ts
+interface ModuleResolver {
+  readonly activeConditions?: readonly string[];
+  resolve(
+    importerId: string,
+    specifier: SyntaxModuleSpecifier,
+  ): Promise<ModuleResolutionResult>;
+}
+
+interface ModuleResolutionResult {
+  readonly canonicalId?: string;
+  readonly diagnostics: readonly Diagnostic[];
+  readonly observation?: ModuleFileObservation;
+}
+
+interface ModuleFileObservation {
+  readonly selectedUrl?: string;
+  readonly format?: ModuleFileFormat;
+  readonly package?: ModulePackageObservation;
+  readonly scopeManifestUrl?: string;
+  readonly selection?: readonly ModuleSelectionStep[];
+  readonly manifests?: readonly ModuleManifestObservation[];
+  readonly sourceDigest?: string;
+}
+~~~~
+
+ -  Keep `ModuleLoader.load(canonicalId, referrer?)` returning
+    `Promise<ModuleLoadResult>` with the existing source and synthetic
+    variants. Add `observation?: ModuleFileObservation` to its result.
+    Resolution reports the URL before real-path normalization in
+    `selectedUrl`. Loading reports `sourceDigest` for the bytes used
+    by the frontend. A digest has the form `sha256:<lowercase hex>`.
+    Keep the existing `sourceHash` and synthetic identities.
+ -  `ModuleFileFormat` is
+    `esm | commonjs | json | typescript | declaration | native-addon | unknown`,
+    with each member a string literal. Leave it absent for synthetic modules or
+    unknown facts. `ModulePackageObservation` has optional string fields
+    `requestedName`, `name`, `version`, `rootUrl`, and `manifestUrl`. The root
+    and manifest IDs are absolute canonical URLs for filesystem packages,
+    including when the approval path would be relative. `scopeManifestUrl` may
+    identify a different, nested manifest.
+ -  `ModuleSelectionStep` has `manifestUrl: string`,
+    `map: "exports" | "imports"`, `key: string`, and
+    `path: readonly (string | number)[]`. A string is a condition
+    key and a number is a zero-based array index. The host supplies
+    steps and manifest observations in lookup order.
+    `ModuleManifestObservation` has `observedUrl: string`,
+    `outcome: "read" | "missing" | "unreadable" | "invalid"`, and
+    optional strings `canonicalUrl`, `digest`, `name`, and
+    `version`. Retain consulted manifests on both failure and success.
+ -  Expected lookup and load failures return diagnostics with the
+    partial facts known at the failure. A failed resolution leaves
+    `canonicalId` absent. The compiler owns `Diagnostic.packageProvenance`
+    and fills in request kind, locations, and importer chain when
+    merging the host's facts with the graph. It owns request and visit
+    numbering. Keep `ModuleGraphResult` and `ScriptRequestResult`
+    as the return types of their existing entry points and add a
+    required `trace: ModuleResolutionTrace` to both, even on failure.
+    The trace has `kind: "module-resolution-trace"`, `version: 1`,
+    and the fields in ADR 0033. The graph assembles it in deterministic
+    order. The resolver's optional condition set excludes `default`,
+    which always matches. Use an empty set in the trace when a custom
+    resolver supplies none.
+
+PKG-2B owns the host-only factory and index.
+
+~~~~ ts
+declare function createFileModuleResolution(
+  index: PackageIndex,
+  options?: FileModuleResolutionOptions,
+): FileModuleResolution;
+
+interface FileModuleResolutionOptions {
+  readonly runtimeAbiVersion?: string;
+  readonly extraConditions?: readonly string[];
+}
+
+interface FileModuleResolution {
+  readonly resolver: ModuleResolver;
+  readonly loader: ModuleLoader;
+  resolveEntry(url: string): Promise<ModuleResolutionResult>;
+}
+~~~~
+
+`resolveEntry()` accepts the entry or Script's absolute file URL
+before real-path canonicalization, and the paired loader consumes
+its canonical ID. Reserve `extraConditions` for step 3 and reject
+`types` when the option is enabled.
+
+The index exposes these operations on absolute file URLs behind the
+host package.
+
+~~~~ ts
+type PackageIndexFailure =
+  | { readonly kind: "missing" }
+  | { readonly kind: "io-error"; readonly message: string };
+
+interface PackageIndex {
+  probe(url: string): Promise<
+    | { readonly kind: "file" | "directory"; readonly canonicalUrl: string }
+    | PackageIndexFailure
+  >;
+  read(url: string): Promise<
+    | {
+        readonly kind: "file";
+        readonly canonicalUrl: string;
+        readonly bytes: Uint8Array;
+      }
+    | PackageIndexFailure
+  >;
+}
+~~~~
+
+A read returns its canonical URL and bytes from the same observation.
+Treat the returned bytes as an immutable snapshot. The index is per build and
+shares raw observations between resolution, entry discovery, and loading.
+Neither compiler entry point needs the index. PKG-2C composes the factory and
+migrates the existing resolver and caller fixtures alongside the strict async
+signature, including snapshot callers that supply synthetic file URLs.
+
+### Work units
 
 | Unit                              | File ownership                                                                                                                                                                                                                                                                                                                                                            | Dependencies                                                                                                 |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |

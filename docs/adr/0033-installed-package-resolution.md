@@ -4,10 +4,10 @@ ADR 0033: Installed package resolution and real-path module identity
 Status
 ------
 
-Proposed on 2026-11-03 for delivery step 1 of
-[*PLAN-PKG.md*](../../PLAN-PKG.md). Acceptance is a maintainer decision.
+Accepted on 2026-12-29 for delivery step 1 of
+[*PLAN-PKG.md*](../../PLAN-PKG.md). Implementation follows in steps 2 and 3.
 This record amends the file identity rule in
-[ADR 0009](./0009-module-identity-and-linking.md) upon acceptance. The
+[ADR 0009](./0009-module-identity-and-linking.md). The
 resolver and loader remain replaceable host policies. Linking order,
 live cells, export semantics, JSON modules, and import attributes retain
 their current contracts. [ADR 0016](./0016-dynamic-source-boundary.md)

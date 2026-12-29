@@ -1,18 +1,17 @@
-Proposed installed-package FFI definitions
-==========================================
+Installed-package FFI decisions
+===============================
 
-These two proposals need maintainer confirmation before they become
-part of [*PLAN-PKG.md*](../../../PLAN-PKG.md). The
-[`G-PKG` gate](../ffi-rollout/WORK-GRAPH.md#blocked-steps) also requires
-package delivery steps 1 to 3 to land. Its F7 units own implementation
-and preview evidence under
+Accepted on 2026-12-29 under [*PLAN-PKG.md*](../../../PLAN-PKG.md).
+The [`G-PKG` gate](../ffi-rollout/STATUS.md#maintainer-decisions-of-2026-12-29)
+still requires package delivery steps 2 and 3 to land. Its F7 units own
+implementation and preview evidence under
 [*PLAN-FFI.md*](../../../PLAN-FFI.md#pilot-and-rollout).
 
 
 Locked package identity
 -----------------------
 
-### Recommendation
+### Approval identity
 
 Bind a root-project approval to the package instance selected by
 [ADR 0033](../../adr/0033-installed-package-resolution.md) and to an
@@ -21,9 +20,46 @@ of the approval.
 
 | Field            | Comparison                                                                                                                                                                                 |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Instance root    | Canonical absolute `file:` URL of the selected package directory's real path.                                                                                                              |
+| Instance path    | Normalized relative path from the consuming root project's real directory to the selected package's real directory.                                                                        |
 | Name and version | Exact observed strings from the instance's root manifest. Both must be present for package bindings.                                                                                       |
 | Content snapshot | Versioned digest of the files and directories owned by that installed instance. Include the root manifest, JavaScript wrappers, nested manifests, declarations, and bundled native inputs. |
+
+The resolved graph, diagnostics, and trace continue to use the absolute
+canonical `file:` URLs defined by ADR 0033. Derive the approval path
+from the instance already selected by the graph and the real root of
+the project that owns the approval file. Use the project root even if
+the file is in a subdirectory or the build starts in a different
+working directory. Follow symlinks on both sides before comparing
+paths. A symlinked checkout and its real directory yield the same key.
+An approval path is a comparison field. Package lookup never follows
+paths supplied by the approval file.
+
+Compute the relative path by removing the common ancestor from both
+real paths, emitting one leading `..` per remaining project component,
+then appending the package components. Use identical path components
+from the host's real path results to find the common ancestor.
+The persisted form is UTF-8 with `/` separators and exact spelling of
+the resulting components. Emit no leading `./`, trailing slash, empty
+components, or internal dot segments. Allow `..` only as leading
+components followed by a named component. A package elsewhere under
+the same native path root can yield `../shared/bindings`. An absolute path,
+drive prefix, UNC prefix, or backslash is invalid in the stored field. Reject
+noncanonical spellings instead of normalizing them on read. Reject native
+components that cannot be represented losslessly in this format, including a
+literal backslash in a POSIX filename.
+
+Convert Windows-style separators when deriving the key from native
+paths. Require the same native path root before removing the prefix.
+On Windows, different drives or UNC shares fail approval with a
+location diagnostic, even if a path helper returns leading `..`.
+A POSIX mount reached from the same filesystem root can still have a
+relative path. The graph retains the resolved URLs. Preserve the real path's
+case and Unicode spelling in the serialized key. Do not case-fold, normalize
+Unicode, or apply URL escaping or decoding to the stored text. When starting
+with the graph's `file:` URLs, decode them through the host's file URL
+conversion before deriving the native path. For example, a real directory
+written as `C:\team\app\node_modules\café` under the real project `C:\team\app`
+produces `node_modules/café`.
 
 For version 1, enumerate the instance's real root by relative path.
 Prune each entry named *node\_modules* that is a directory or symlink,
@@ -65,7 +101,7 @@ version still match and the new SDK passes native input verification.
 Package-owned inputs still require exact content. F7-02 owns the
 approval file encoding and renewal diagnostics.
 
-Use the observed identity from the resolved graph. Hash the same raw
+Use the selected instance from the resolved graph. Hash the same raw
 manifest, declaration, and executable source bytes that the build
 consumes. Keep the verified snapshots as the input to parsing and
 adapter preparation. Check the selected roots, package digests, and
@@ -75,11 +111,15 @@ observed bytes cannot be reconciled with the approval, including when an
 install changes during preparation. Apply the existing native input
 rechecks before later build steps and publication.
 
-The approval is local to an installation, including its absolute
-location. A manifest digest and the graph's source hashes alone cover
-only files discovery happened to read. The package snapshot also covers
-an edited wrapper, declaration, or bundled file that the reviewed build
-did not previously visit. A content digest records the observed install
+The approval can be committed and shared with teammates and CI.
+A checkout at a new absolute location can use it when the resolved
+package has the same relative path, name, version, and content digest.
+The same rule applies when the package is outside the project. Moving
+just the project can put that package at a different relative path
+and require a new approval. A manifest digest and the graph's source
+hashes alone cover only files discovery happened to read. The package snapshot
+also covers an edited wrapper, declaration, or bundled file that the reviewed
+build did not previously visit. A content digest records the observed install
 and does not attest to its registry origin.
 
 Apply the same rule to a linked workspace whose real path is outside
@@ -96,16 +136,20 @@ use the root-project preview.
 
 ### Cases the approval must distinguish
 
-| Case                                                                       | Result                                                                                                                                                                                                          |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Two installed versions with the same name                                  | The roots and versions differ. Approving one grants no access to the other.                                                                                                                                     |
-| Two copies with equal name, version, and bytes                             | The real roots differ, including for separate pnpm peer instances with hard-linked files. Approval is per root.                                                                                                 |
-| Two pnpm symlinks to the same package root                                 | They select one instance and can use the same approval. The trace retains both requests. Retargeting one link to a different root requires approval there.                                                      |
-| Hoisting, deduplication, or relocation                                     | If lookup selects a different real root, obtain approval for that root. An alias change that still selects the same root and bytes preserves identity.                                                          |
-| Reinstall at the same path                                                 | Identical observed bytes and tree preserve identity. A patch to JavaScript, an altered declaration, a repacked bundled header, or a byte-order mark changes the digest even at the same version.                |
-| Changed nested dependency                                                  | The containing instance's snapshot stays the same. Recheck approvals for selected binding owners and wrappers on the value path under F7-03.                                                                    |
-| Edited linked workspace                                                    | The real root still matches. An edited included file changes its snapshot and fails the old approval before native tools run. A change confined to excluded dependencies is checked on the resolved value path. |
-| Package entry now chooses a different declaration, or native inputs change | Require an exact approved declaration and binding, target, provider, link kind, and verified inputs for the new selection. A stale approval cannot authorize it.                                                |
+| Case                                                                       | Result                                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Two installed versions with the same name                                  | The relative paths and versions differ. Approving one grants no access to the other.                                                                                                                                     |
+| Two copies with equal name, version, and bytes                             | Their relative real paths from the same project differ, including separate pnpm peer instances with hard-linked files.                                                                                                   |
+| Two pnpm symlinks to the same package root                                 | Both produce the same approval path. The trace retains both requests. A link retargeted to a different relative path needs approval there.                                                                               |
+| Hoisting or deduplication                                                  | A newly selected relative real path requires approval. An alias change that preserves the relative real path and other fields preserves the match.                                                                       |
+| Moved checkout or different CI checkout                                    | Different absolute roots preserve the match when the relative install layout, name, version, and bytes match.                                                                                                            |
+| Package outside the checkout                                               | A path such as `../shared/bindings` must match exactly on each machine. Moving the checkout and its external dependency together can preserve the match.                                                                 |
+| Symlinked project root                                                     | Opening the same checkout through another symlink leaves the approval path unchanged.                                                                                                                                    |
+| Windows-style paths and non-ASCII names                                    | Equivalent same-volume native paths yield the same slash spelling. Different canonical Unicode or case spelling changes the key. No portable key exists across unrelated native roots.                                   |
+| Reinstall at the same relative path                                        | Identical observed bytes and tree preserve identity. A source patch, altered declaration, repacked bundled header, or byte-order mark changes the digest even at the same version.                                       |
+| Changed nested dependency                                                  | The containing instance's snapshot stays the same. Recheck approvals for selected binding owners and wrappers on the value path under F7-03.                                                                             |
+| Edited linked workspace                                                    | The relative real path still matches. An edited included file changes its snapshot and fails the old approval before native tools run. A change confined to excluded dependencies is checked on the resolved value path. |
+| Package entry now chooses a different declaration, or native inputs change | Require an exact approved declaration and binding, target, provider, link kind, and verified inputs for the new selection. A stale approval cannot authorize it.                                                         |
 
 ### Alternatives
 
@@ -120,16 +164,15 @@ use the root-project preview.
  -  Registry or lockfile integrity as the approval key requires
     package-manager-specific data and says nothing about edits to the
     installed bytes. The laboratory can retain that data for replay.
- -  Reusable approvals across install locations would require an
-    independently verified mapping to the same reviewed instance and
-    peers. Revisit this policy if the preview demonstrates that
-    installation-local approvals prevent reproducible use.
+ -  An absolute real path would tie the approval to a particular
+    checkout location, even when another checkout retained the same
+    relative install layout and package bytes.
 
 
 Package declaration entry points
 --------------------------------
 
-### Recommendation
+### Declaration list
 
 Give the root *package.json* an explicit `oseo.ffi` array of exact,
 package-relative declaration paths. A package can keep a declaration
@@ -213,6 +256,15 @@ approval to another downstream binding.
 Try a consumer nested inside the workspace package it imports by name.
 Reject package approval before native tools run because the consumer
 cannot place its approval file outside that package.
+
+Replay one approval from two real project roots with the same relative
+layout and from a symlink to either project. Move both a project and its
+external package while retaining their relative placement, then move
+only the package and check for renewed approval. Use path fixtures for
+Windows drive and UNC boundaries, non-ASCII names, literal percent
+characters, and rejection of stored internal `..` segments. Compare
+persisted approval fields separately from the absolute URLs in the
+resolution trace.
 
 ### Alternatives
 

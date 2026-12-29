@@ -4,8 +4,9 @@ Package track plan
 Status
 ------
 
-Implementation status: planned, not started. The maintainer approved this
-track on 2026-11-02. It separates the use of installed ecosystem packages from
+Implementation status: planned. The maintainer approved this
+track on 2026-11-02 and accepted its resolver contract on 2026-12-29.
+The track separates the use of installed ecosystem packages from
 Node.js compatibility: a program should be able to `import` a package that
 npm, pnpm, or Yarn installed into *node\_modules*, and the build should
 compile it into the closed module graph before M7 supplies broader
@@ -109,7 +110,7 @@ functions. An ordinary use such as `instanceof Function` is admitted.
 Resolution contract
 -------------------
 
-Proposed [ADR 0033](./docs/adr/0033-installed-package-resolution.md)
+[ADR 0033](./docs/adr/0033-installed-package-resolution.md)
 defines the Node.js 24 reference and the deliberate differences in
 specifier lookup, condition matching, format, and identity. It defines
 the async host boundary, diagnostic provenance, and success and failure
@@ -120,16 +121,25 @@ the install tool, version, and lockfile digest for replay.
 printing more than the first graph diagnostic.
 
 
-Package FFI proposals
+Package FFI decisions
 ---------------------
 
-The [separate proposals](./docs/evidence/package-resolution/FFI-PROPOSAL.md)
-recommend a content snapshot bound to the selected real package instance
-and an explicit declaration list in the package manifest. The maintainer
-must confirm both definitions before the `G-PKG` gate opens for F7-01
-through F7-04 in the [FFI work graph][ffi-gate]. Package delivery steps 1
-to 3 also have to land. Oseo's package resolver does not parse lockfiles.
+On 2026-12-29 the maintainer accepted an approval identity made up of the
+selected package's real path relative to the real consuming project
+root, its manifest name and version, and a content snapshot digest.
+Absolute canonical URLs still identify modules and package instances
+in the resolved graph. A project and its install can move together if
+the relative path and the other approval fields still match. The
+package's root manifest names declarations in `oseo.ffi`.
 
+The [installed-package FFI decision record][package-ffi-decisions]
+defines path normalization, the snapshot, and how declarations register
+virtual modules. Oseo's package resolver does not parse lockfiles.
+The design conditions for `G-PKG` are settled. F7-01 to F7-04 in the
+[FFI work graph][ffi-gate] still need package delivery steps 2 and 3
+to land.
+
+[package-ffi-decisions]: ./docs/evidence/package-resolution/FFI-PROPOSAL.md
 [ffi-gate]: ./docs/evidence/ffi-rollout/WORK-GRAPH.md#blocked-steps
 
 
@@ -296,7 +306,7 @@ Relationship to other plans
     a release gate unless the maintainer names it one.
  -  [ADR 0009](./docs/adr/0009-module-identity-and-linking.md) already keeps
     the resolver and loader outside the compiler core as replaceable host
-    policy. Proposed
+    policy.
     [ADR 0033](./docs/adr/0033-installed-package-resolution.md) amends its
     identity rule to real paths.
 
@@ -333,6 +343,8 @@ Delivery order
 1.  Record the resolution contract, condition set, format policy, identity
     rule, provenance field, and trace shape in an architecture decision, with
     the alternatives considered and the triggers for revisiting it.
+    [ADR 0033](./docs/adr/0033-installed-package-resolution.md) was
+    accepted on 2026-12-29.
 2.  Land the host boundary and observation model: the asynchronous
     `ModuleResolver`, the package index and pure core, real-path identity
     for every module, the `Diagnostic` provenance field, and the trace
