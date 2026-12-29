@@ -213,6 +213,7 @@ export const nativeShardCosts = {
     "tests/property/ffi-completion.property.test.ts": 45,
     // Provisional digest estimate pending CI measurements.
     "tests/property/ffi-digest.property.test.ts": 45,
+    "tests/property/ffi-read-at.property.test.ts": 45,
     "tests/property/erasable-typescript.property.test.ts": 423,
     "tests/property/preview-process.property.test.ts": 423,
     "tests/property/es2026-array-from-async.property.test.ts": 470,
@@ -404,6 +405,7 @@ export const nativeShardCosts = {
     "tests/property/ffi-completion.property.test.ts": 45,
     // Provisional digest estimate pending CI measurements.
     "tests/property/ffi-digest.property.test.ts": 45,
+    "tests/property/ffi-read-at.property.test.ts": 45,
     "tests/property/m4-async.property.test.ts": 266,
     "tests/property/m5-aggregate-error.property.test.ts": 183,
     "tests/property/m5-annexb-legacy-lookup-boundary.property.test.ts": 281,
