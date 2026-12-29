@@ -66,6 +66,7 @@ test("native helper imports require a native host guard", () => {
   for (const helper of [
     "assertNativeMemberReference",
     "withDigestProbe",
+    "withReadProbe",
     "assertMemberReferenceCase",
     "assertReferenceCase",
   ]) {

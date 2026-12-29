@@ -1,0 +1,7 @@
+import { cancelOperation } from "oseo:private/operation";
+
+// The private signal invokes this algorithm once, with its first reason.
+export function abort(token: number, signal, reason) {
+  signal.reason = reason;
+  return cancelOperation(token);
+}

@@ -1,0 +1,6 @@
+import { open } from "./read.ffi.js";
+
+export function file(handle) {
+  if (handle === undefined) return open();
+  return handle.close();
+}

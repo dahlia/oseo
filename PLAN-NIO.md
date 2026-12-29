@@ -403,6 +403,130 @@ contracts. File capability work may extend the adapter after M6 networking
 lands; M6 does not need to pre-implement the whole Node.js filesystem surface.
 
 
+Positioned file read probe
+--------------------------
+
+The maintainer named
+[F4-11](./docs/evidence/ffi-rollout/STATUS.md#maintainer-decisions-of-2026-12-29)
+as the first consumer of
+[ADR 0039](./docs/adr/0039-native-operation-completion.md). The
+[fixture](./tests/native-io/probes/read-at/) adds no default runtime asset or
+public API. The work graph called for a worker and a written ring trace. This
+probe also runs a ring where available and includes a Dispatch I/O
+implementation. It selects no production backend and leaves delivery steps 5
+through 9 below unchanged.
+
+The compiled TypeScript helper accepts a private file handle, a nonnegative
+safe integer position, a length of 1 through 65,536 bytes and a private
+signal. It reserves a promise and an allocation error before calling the
+generated adapter. The bridge claims the offer, leases the file, allocates
+exactly the requested capacity and registers the abort algorithm. The
+helper checks the signal again before publication. A second request while
+the slot is occupied fails with `EBUSY`. The three targets use signed
+64-bit `off_t`. No admitted request reaches its limit, so the native driver
+also tests the last representable byte and a range that crosses it.
+
+The producer posts one count or error to the existing queue. Delivery
+checks the count against the allocation, copies only the bytes read into a
+fresh `ArrayBuffer` and releases the storage. TypeScript returns the buffer
+unchanged, including an empty buffer at EOF. It maps a native failure to a
+`FileError` carrying the saved `errno`. A requested cancellation that wins
+rejects with the first reason. An unsolicited one reports `ECANCELED`. The
+cancel hook borrows the platform request under the commitment lock, drops that
+lock before asking the platform to stop and returns the lease afterwards. The
+finish hook joins the producer, removes the observer and drops the file lease
+even when delivery cannot allocate the result.
+
+### Platform paths
+
+ -  Linux uses a two-entry ring and direct system calls. One entry submits
+    `IORING_OP_READ` (Linux 5.6 or later). The other can request cancellation
+    by the read's user data. Only the read completion ends kernel access to
+    the buffer. The worker waits with `poll()`. Setup, mapping or submission
+    failure and an unsupported read select `pread()` on the same worker.
+    A read [interrupted during cancellation][ring cancellation]
+    can report `EINTR`. The worker checks for cancellation before retrying.
+    The driver injects that result with and without an abort request.
+    Neither path adds a library.
+ -  The macOS bridge uses `DISPATCH_IO_RANDOM` on a new file description
+    whose initial position is zero. It copies the regions of each callback,
+    waits for the last callback and channel cleanup, then posts. Cancellation
+    uses `DISPATCH_IO_STOP`. Blocks stay in the Darwin branch. Zig compiled
+    it to an arm64 Mach-O object. The automatic and active cancellation
+    tests require Dispatch I/O on a Mac. Native behavior and linkage to
+    libSystem still need verification there.
+ -  A Network.framework bridge would retain the connection, queue and
+    handler blocks through the final callback. An IOCP bridge would retain
+    the file handle, `OVERLAPPED` record and destination through the packet
+    for the read, even after a cancel request. Neither trace selects or
+    tests a backend.
+
+[ring cancellation]: https://man7.org/linux/man-pages/man7/io_uring_cancelation.7.html
+
+### Evidence and replay
+
+On Linux AMD64, kernel `7.3.9-300.fc45.x86_64`, the automatic path used
+`io_uring`. An injected `ENOSYS` selected the worker. The live cancellation
+lost to the read. The driver also pauses the worker before reading and after
+commitment, and waits for an accepted post before firing a late abort.
+Those cases test both outcomes without relying on kernel timing. Closing the
+handle denies another read while a different file opens on another descriptor.
+The original read still returns its own bytes. Its descriptor becomes reusable
+after the last lease ends.
+
+Failure injection covers both native reservations, refusal after claim,
+submission failure, a write-only descriptor, excess count, both result
+allocations and every allocation of a warm start. The two reactions
+receive the same allocation error in registration order with zero further
+allocation attempts through enqueue. Teardown discards a queued result or
+refuses a late post, with one storage release in either order.
+
+When the clock refuses a wakeup during a real worker read, the queue counts
+one failure. The fixture ends the otherwise unbounded wait with a diagnostic.
+The next run delivers once. This reproduces the consequence in ADR 0039.
+It gives no evidence that a working platform clock can fail this way and
+leaves the response beyond counting open.
+
+~~~~ sh
+mise run build
+set -- tests/runtime-ffi-read-at-probe.test.ts \
+  tests/property/ffi-read-at.property.test.ts
+mise exec -- node --test --test-concurrency=1 "$@"
+mise exec -- deno test -A "$@"
+OSEO_NATIVE_BUILD_CONFIG=optimized mise exec -- node --test \
+  --test-concurrency=1 "$@"
+OSEO_NATIVE_TOOLCHAIN=host-cc mise exec -- node --test \
+  --test-concurrency=1 "$@"
+mise exec -- zig cc -target aarch64-macos -std=c11 -Wall -Wextra \
+  -Werror -pedantic -Ipackages/runtime-c/native \
+  -c tests/native-io/probes/read-at/read_bridge.c -o "$TMPDIR/read.o"
+~~~~
+
+There was no previous asynchronous file reader. The new bridge, including
+its header and both platform headers, adds 511 handwritten C lines.
+The generated adapter and the test driver are separate. TypeScript owns
+validation, the abort checks and the mapping to promise results.
+
+The checked Zig build passed on Node.js 24.22.3 and Deno 2.9.8. Node.js
+also passed with optimized Zig 0.17.1 and with GCC 16.2.1 under ASan and
+UBSan. The warm start made 22 allocation attempts, or 26 under forced
+collection. Adding the three private prototypes left the version 1
+adapter bytes and archive keys unchanged across all three targets and
+both configurations.
+
+The [property](./tests/property/ffi-read-at.property.test.ts) compares
+counts and bytes with `FileHandle.read()` on 64 generated regular files
+(seed `0x6000be00`). It exercises both paths with and without forced
+collection. It makes no claim about replaying native interleavings.
+The fixed test checks archive publication and reuse, stale preparation,
+standalone linking and a static AArch64 musl cross-link. The shared host
+supplies no decision timing. Shard weights follow F4-10 pending CI data.
+
+M6 still owns the two real `abort` event cases. Stopping propagation must
+not suppress cancellation, and a synthetic event must leave the read
+pending. Neither case can run with the private signal.
+
+
 Delivery order
 --------------
 

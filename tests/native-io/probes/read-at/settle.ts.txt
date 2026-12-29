@@ -1,0 +1,13 @@
+import { throwError } from "oseo:private/realm";
+
+export function settle(status, bytes, detail, requested, signal) {
+  if (status === 0) return bytes;
+  if (status === 2 && requested) throw signal.reason;
+  try {
+    throwError(status === 3 ? "Invalid read count" : "Positioned read failed");
+  } catch (error) {
+    error.name = "FileError";
+    error.errno = detail;
+    throw error;
+  }
+}
