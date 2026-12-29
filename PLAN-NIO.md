@@ -412,6 +412,10 @@ Delivery order
     deterministic adapter in *tests/native-io/deterministic-clock.c*; the
     operation, completion, cancellation, buffer, and referenced-operation
     liveness parts remain open.
+    [ADR 0039](./docs/adr/0039-native-operation-completion.md) proposes the
+    operation, completion, cancellation, and liveness parts, with a candidate
+    that only test fixtures compose. It is not accepted, and the default
+    runtime contains none of it.
 2.  Add the checked-in native probe harness and retain reproducible build,
     target, capability, safety, and measurement records. The clock probe
     harness is in place; socket and resolver probes extend it.

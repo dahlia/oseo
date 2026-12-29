@@ -64,6 +64,9 @@ export const nodeShardCosts = {
     // Provisional: estimated from loaded local runs, pending CI.
     "tests/property/ffi-bytes.property.test.ts": 41,
     "tests/runtime-ffi-bytes.test.ts": 155,
+    // Provisional: one loaded local run each, pending CI.
+    "tests/property/ffi-completion.property.test.ts": 40,
+    "tests/runtime-ffi-completion.test.ts": 120,
     "packages/runtime-c/tests/dense-index.test.ts": 42,
     "tests/annex-b-mixed-core-native.test.ts": 49,
     "tests/annexb-function-declarations-native.test.ts": 56,
@@ -228,6 +231,9 @@ export const nodeShardCosts = {
     "tests/property/ffi-bigint-probe.property.test.ts": 60,
     "tests/runtime-private-realm.test.ts": 90,
     "tests/verified-native-inputs.test.ts": 90,
+    // Provisional: the Linux estimates, pending CI.
+    "tests/property/ffi-completion.property.test.ts": 40,
+    "tests/runtime-ffi-completion.test.ts": 120,
     "packages/runtime-c/tests/dense-index.test.ts": 54,
     "tests/annex-b-mixed-core-native.test.ts": 61,
     "tests/annexb-function-declarations-native.test.ts": 43,

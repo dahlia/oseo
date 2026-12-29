@@ -265,6 +265,24 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
         ]),
       },
     ],
+    [
+      "completion_bridge.h",
+      {
+        include: "completion_bridge.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "deterministic-completion.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          [
+            "completion_reserve",
+            "status(int,in ubytes[2],size_t,out uint64_t)",
+          ],
+          ["completion_publish", "void(uint64_t)"],
+          ["completion_cancel", "int(uint64_t)"],
+          ["completion_last_tag", "int()"],
+        ]),
+      },
+    ],
   ]);
 }
 
