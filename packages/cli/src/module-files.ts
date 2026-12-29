@@ -27,15 +27,16 @@ import {
   type ModuleRootObservation,
 } from "@oseo/compiler";
 import {
-  fileModuleUrl,
   createFileModuleLoader,
   createFileModuleResolution,
   createPackageIndex,
   fileModuleResolutionFindings,
   fileModuleResolver,
+  fileModuleUrl,
   hashModuleSource,
   readsLocalFiles,
 } from "@oseo/host";
+import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -173,10 +174,23 @@ function findsNoFile(result: ModuleResolutionResult): boolean {
 }
 
 /**
+ * Whether a path opens a regular file. The index's refusal of such a file is
+ * final: reading it anyway would give it an identity below the wrong
+ * directory and hide that a link led to it.
+ */
+async function opensRegularFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(sourceReadLocation(path))).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The CLI chooses an entry's goal and never makes it a JSON module, so the
  * format its name suggests does not describe it.
  */
-function entryObservation(
+export function entryObservation(
   observation: ModuleFileObservation | undefined,
   sourceDigest?: string,
 ): ModuleFileObservation {
@@ -219,7 +233,9 @@ function indexedFiles(
           },
         };
       }
-      return findsNoFile(result) ? await fileless() : result;
+      return findsNoFile(result) && !(await opensRegularFile(path))
+        ? await fileless()
+        : result;
     },
     async readEntry(path, verified) {
       // A pipe has text without being a file that the index can identify, and
@@ -233,7 +249,9 @@ function indexedFiles(
       const result = await files.resolveEntry(url);
       const { canonicalId, observation } = result;
       if (canonicalId == null) {
-        return findsNoFile(result) ? await read() : result;
+        if (!findsNoFile(result)) return result;
+        const entry = await read();
+        return (await opensRegularFile(path)) ? result : entry;
       }
       const loaded = await files.loader.load(canonicalId);
       if (loaded.source == null) throw new Error("The entry was not read.");

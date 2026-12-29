@@ -3162,14 +3162,9 @@ test("repeats lookups that a late package assignment outdates", async () => {
 });
 
 test("rejects a lookup that a late assignment changes", async () => {
-  const manifest = {
-    observedUrl: "file:///app/node_modules/other/package.json",
-    outcome: "missing",
-  } as const;
   const changed = {
     canonicalId: "file:///app/other.js",
     diagnostics: [],
-    observation: { manifests: [manifest] },
   };
   for (const script of [false, true]) {
     // eslint-disable-next-line no-await-in-loop -- Cases are independent.
@@ -3177,12 +3172,6 @@ test("rejects a lookup that a late assignment changes", async () => {
       direct: true,
       script,
     });
-    // The changed lookup is refused, and what it consulted stays in the trace.
-    assert.ok(
-      result.trace.manifests.some(
-        ({ observedUrl }) => observedUrl === manifest.observedUrl,
-      ),
-    );
     assert.equal(result.graph, undefined);
     const importer = `${libraryRoot}/${script ? "setup" : "early"}.js`;
     assert.deepEqual(
@@ -3211,6 +3200,44 @@ test("rejects a lookup that a late assignment changes", async () => {
     assert.equal(
       provenance?.importerPackage?.name,
       script ? undefined : "library",
+    );
+  }
+});
+
+const missingManifest = (name: string) =>
+  ({
+    observedUrl: `file:///app/${name}/package.json`,
+    outcome: "missing",
+  }) as const;
+
+const consulting = (
+  result: ModuleResolutionResult,
+  ...manifests: readonly ModuleManifestObservation[]
+) => ({ ...result, observation: { ...result.observation, manifests } });
+
+test("keeps the manifests of every attempt at a lookup", async () => {
+  const [shared, first, second] = ["shared", "first", "second"].map(
+    missingManifest,
+  );
+  const accepted = consulting(lateAnswer, shared!, first!);
+  const failure: ModuleResolutionResult = { diagnostics: [diagnostic] };
+  for (const [outcome, repeated] of [
+    ["resolved", lateAnswer],
+    ["refused", { canonicalId: "file:///app/other.js", diagnostics: [] }],
+    ["unresolved", failure],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- Cases are independent.
+    const { trace } = await buildLateAssignment([
+      accepted,
+      consulting(repeated, second!, shared!),
+    ]);
+    const request = trace.requests.find(
+      ({ specifier }) => specifier === "#target",
+    );
+    assert.equal(request?.outcome, outcome);
+    assert.deepEqual(
+      request?.manifests?.map((index) => trace.manifests[index]?.observedUrl),
+      [shared, first, second].map((each) => each?.observedUrl),
     );
   }
 });

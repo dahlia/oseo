@@ -25,6 +25,9 @@ Behavior that changed
     a parse error that used to come first.
  -  An invalid or unreadable *package.json* above a file fails the build, even
     for an entry that imports nothing. Node.js also refuses such a file.
+ -  An entry whose real path contains a backslash on Linux or macOS is refused.
+    Imports of such files were already refused, because an encoded separator is
+    not admitted in a `file:` URL.
 
 
 First lines
@@ -70,7 +73,8 @@ Decisions
     Script turns out to be in a package that was unknown when its requests
     resolved, discovery resolves them again. A different target, selected URL,
     or map selection fails the build, and so does a fact that contradicts the
-    trace. No package is known in step 2, so nothing is repeated yet.
+    trace. The request keeps the manifests of every attempt. No package is
+    known in step 2, so nothing is repeated yet.
  -  Compilation diagnostics in a module get package provenance with the reason
     `compile`. A Script's own diagnostics get none.
 

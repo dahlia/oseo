@@ -285,6 +285,45 @@ test(
   },
 );
 
+test(
+  "an entry whose real path the index refuses is not read",
+  { skip: platform === "win32" ? "Windows has no such file name" : false },
+  async () => {
+    await tree(
+      {
+        "app/dep.js": "export {};\n",
+        "real/a\\b.mjs": 'import "./dep.js";\n',
+        "real/dep.js": "export {};\n",
+      },
+      async (root) => {
+        const entry = join(root, "app/main.mjs");
+        await symlink(join(root, "real/a\\b.mjs"), entry);
+        for (const source of [undefined, 'import "./dep.js";\n']) {
+          const { exitStatus, stderr, traces } = await build(entry, {
+            ...(source == null ? null : { source }),
+          });
+          assert.equal(exitStatus, 1);
+          assert.match(stderr, /does not have an admitted file URL\./u);
+          assert.deepEqual(traces, []);
+        }
+      },
+    );
+  },
+);
+
+test("a module entry with a JSON name can import itself", async () => {
+  await tree(
+    { "main.json": 'import "./main.json";\nexport {};\n' },
+    async (root) => {
+      const { stderr, traces } = await build(join(root, "main.json"));
+      assert.equal(stderr, "");
+      assert.deepEqual(targets(traces[0]), [
+        ["./main.json", fileId(root, "main.json")],
+      ]);
+    },
+  );
+});
+
 test("supplied text belongs to the path it was given for", async () => {
   await tree({ "lib/value.js": "export const value = 1;\n" }, async (root) => {
     await symlink("lib", join(root, "link"), "dir");

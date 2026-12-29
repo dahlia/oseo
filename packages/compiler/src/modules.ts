@@ -478,6 +478,24 @@ function contradictionDiagnostic(
   };
 }
 
+/** The manifests that two attempts at one lookup consulted, in order. */
+function mergeManifests(
+  earlier: ModuleFileObservation["manifests"],
+  repeated: ModuleFileObservation["manifests"],
+): Pick<ModuleFileObservation, "manifests"> {
+  if (earlier == null || repeated == null) {
+    const manifests = earlier ?? repeated;
+    return manifests == null ? {} : { manifests };
+  }
+  const known = new Set(earlier.map(({ observedUrl }) => observedUrl));
+  return {
+    manifests: [
+      ...earlier,
+      ...repeated.filter(({ observedUrl }) => !known.has(observedUrl)),
+    ],
+  };
+}
+
 /** The first part of a repeated lookup that differs from the accepted one. */
 function changedLookup(
   site: ResolvedSite,
@@ -765,9 +783,15 @@ async function discoverModules(
       origin: siteOrigin(referrer, site),
       request,
     };
+    // The request consulted the manifests of every attempt.
+    const manifests = mergeManifests(
+      site.observation?.manifests,
+      observation?.manifests,
+    );
+    const accepted = { ...site.observation, ...manifests };
     if (diagnostics.length > 0) {
       recorder.observe(undefined, observation);
-      recorder.settle(request, "unresolved");
+      recorder.settle(request, "unresolved", undefined, accepted);
       for (const diagnostic of diagnostics) {
         report(diagnostic, compilerFindings.unresolved, context);
       }
@@ -786,7 +810,7 @@ async function discoverModules(
         : recorder.observe(undefined, observation);
     const conflict = changed ?? observed;
     if (conflict != null) {
-      recorder.settle(request, "refused");
+      recorder.settle(request, "refused", undefined, accepted);
       report(
         contradictionDiagnostic(referrer.id, specifier, conflict),
         compilerFindings.contradictoryObservation,
@@ -802,6 +826,7 @@ async function discoverModules(
     site.observation = {
       ...site.observation,
       ...observation,
+      ...manifests,
       ...includePropertiesWhen(() =>
         lookupPackage == null ? undefined : { package: lookupPackage },
       ),

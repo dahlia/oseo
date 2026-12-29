@@ -108,6 +108,7 @@ import type { CliInvocation } from "./options.ts";
 import { renderModuleDiagnostic } from "./diagnostics.ts";
 import {
   entryLoader,
+  entryObservation,
   openModuleFiles,
   sourceReadLocation,
   suppliedEntry,
@@ -597,9 +598,13 @@ function resolveVirtualModules(
     ),
     async resolve(importerId, specifier) {
       const canonicalId = virtualId(importerId, specifier);
-      return canonicalId == null
-        ? await resolver.resolve(importerId, specifier)
-        : { canonicalId, diagnostics: [] };
+      if (canonicalId != null) return { canonicalId, diagnostics: [] };
+      const result = await resolver.resolve(importerId, specifier);
+      // A module that imports the entry gets the goal that the CLI chose.
+      return result.canonicalId === entry.canonicalId &&
+        result.observation != null
+        ? { ...result, observation: entryObservation(result.observation) }
+        : result;
     },
   };
 }
