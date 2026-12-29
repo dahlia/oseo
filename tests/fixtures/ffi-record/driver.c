@@ -452,8 +452,28 @@ static void agents(void) {
     REFUSED(ctx, &view, oseo_undefined());
     REFUSED(ctx, &view, zero);
     checked(oseo_private_record_key(ctx, &view, token, zero));
+    /* Nor can a view be used while a later record is lent. */
+    OseoPrivateRecord later = {0};
+    OseoValue unused;
+    assert(oseo_internal_ffi_record_lend(ctx, &later,
+        &oseo_ffi_record_fields, site.slots, 3u, NULL, &unused, &refused));
+    REFUSED(ctx, &view, token);
+    oseo_internal_ffi_record_reclaim(&later);
+    checked(oseo_private_record_key(ctx, &view, token, zero));
+    /* A released view is over, and the record does not open again. */
+    oseo_private_record_release(&view);
+    REFUSED(ctx, &view, token);
+    assert(oseo_private_record_adopt(ctx, &stranger, token, granted, 1u)
+        .status == OSEO_STATUS_THROW);
+    assert(record.adopted && stranger.record == NULL);
     for (int i = 2; i >= 0; --i) oseo_roots_pop(ctx, &frames[i]);
-    /* The owner takes the record back even from a view that is open. */
+    oseo_internal_ffi_record_reclaim(&record);
+    /* The owner takes a record back even from a view that is open. */
+    assert(oseo_internal_ffi_record_lend(ctx, &record,
+        &oseo_ffi_record_fields, site.slots, 3u, NULL, &token, &refused));
+    for (int i = 0; i < 3; ++i) oseo_roots_push(ctx, &frames[i]);
+    checked(oseo_private_record_adopt(ctx, &view, token, granted, 1u));
+    for (int i = 2; i >= 0; --i) oseo_roots_pop(ctx, &frames[i]);
     oseo_internal_ffi_record_reclaim(&record);
     assert(view.record == NULL && record.owner == NULL);
     REFUSED(ctx, &view, token);

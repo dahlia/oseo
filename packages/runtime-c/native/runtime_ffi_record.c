@@ -275,7 +275,7 @@ OseoResult oseo_private_record_call(
     const OseoValue *slot = slot_at(
         context, view, token, index, OSEO_RECORD_CALLABLE, &thrown);
     if (slot == NULL) return thrown;
-    if (!is_callable(*slot)) return invalid_record(context);
+    /* An empty slot throws there, as any call of undefined does. */
     return oseo_call_function(
         context, *slot, receiver, 0u, NULL, oseo_undefined());
 }
