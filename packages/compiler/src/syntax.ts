@@ -16,11 +16,17 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type {
+  ModuleFileObservation,
+  ModuleResolutionTrace,
+  ModuleRootObservation,
+} from "./module-resolution-trace.ts";
 import type { RegisteredPrivateIntrinsicModule } from "./private-intrinsics.ts";
 import type { RegExpMatcherProgram } from "./regexp-matcher.ts";
 import type {
   ByteRange,
   Diagnostic,
+  ModulePackageObservation,
   SourceInput,
   SourceRange,
 } from "./source.ts";
@@ -1405,6 +1411,8 @@ export interface ModuleLoadResult {
   readonly internalFfi?: import("./internal-ffi.ts").RegisteredFfiModule;
   readonly privateIntrinsicModule?: RegisteredPrivateIntrinsicModule;
   readonly diagnostics: readonly Diagnostic[];
+  /** File facts known from this load, on success and on failure. */
+  readonly observation?: ModuleFileObservation;
   readonly source?: LoadedModuleSource | LoadedJsonModule;
   readonly builtin?: LoadedBuiltinModule;
 }
@@ -1423,18 +1431,31 @@ export interface ModuleLoader {
   ): Promise<ModuleLoadResult>;
 }
 
-/** Owned result of resolving one source specifier. */
+/**
+ * Owned result of resolving one source specifier. An expected lookup
+ * failure leaves `canonicalId` absent and returns diagnostics along with
+ * whatever the host observed first.
+ */
 export interface ModuleResolutionResult {
   readonly canonicalId?: string;
   readonly diagnostics: readonly Diagnostic[];
+  readonly observation?: ModuleFileObservation;
 }
 
-/** Host-neutral module resolution policy. */
+/**
+ * Host-neutral module resolution policy. Graph discovery awaits each
+ * request before it asks for the next, in source order.
+ */
 export interface ModuleResolver {
+  /**
+   * Package map conditions this policy matches. `default` always matches
+   * and is not a member.
+   */
+  readonly activeConditions?: readonly string[];
   resolve(
     importerId: string,
     specifier: SyntaxModuleSpecifier,
-  ): ModuleResolutionResult;
+  ): Promise<ModuleResolutionResult>;
 }
 
 /** One resolved dependency edge in source order. */
@@ -1455,6 +1476,8 @@ interface ModuleGraphNodeBase {
    */
   readonly discoveredBy?: number;
   readonly dependencies: readonly ModuleDependency[];
+  /** Host facts about this module, absent when no host reported any. */
+  readonly observation?: ModuleFileObservation;
   readonly resolutions: readonly ModuleResolution[];
   readonly sourceHash: string;
 }
@@ -1498,7 +1521,11 @@ export interface ModuleRequestReferrer {
 export interface ModuleRequestRecord extends LocatedSyntax {
   readonly byteRange: ByteRange;
   readonly edgeKind: "discovery" | "evaluation";
+  /** A Script referrer's package. A module referrer's node has its own. */
+  readonly importerPackage?: ModulePackageObservation;
   readonly index: number;
+  /** Host facts from resolving this request. */
+  readonly observation?: ModuleFileObservation;
   readonly referrer: ModuleRequestReferrer;
   readonly specifier: SyntaxModuleSpecifier;
   readonly targetId: string;
@@ -1512,10 +1539,14 @@ export interface ModuleRequestRecord extends LocatedSyntax {
 export interface ScriptRequestReferrer {
   readonly canonicalId: string;
   readonly program: SyntaxProgram;
+  /** How the caller reached the Script, for the trace. */
+  readonly root?: ModuleRootObservation;
 }
 
 /** Optional referrers that graph discovery reads besides the entry. */
 export interface ModuleGraphOptions {
+  /** How the caller reached the entry module, for the trace. */
+  readonly root?: ModuleRootObservation;
   /**
    * Scripts whose `import-call` sites join the build. Their requests are
    * discovered after the entry's static closure and before any request
@@ -1547,6 +1578,8 @@ export interface ModuleGraph {
 export interface ModuleGraphResult {
   readonly diagnostics: readonly Diagnostic[];
   readonly graph?: ModuleGraph;
+  /** What discovery observed, whether or not it produced a graph. */
+  readonly trace: ModuleResolutionTrace;
 }
 
 /** The modules and requests that Script referrers alone reach. */
@@ -1560,4 +1593,6 @@ export interface ScriptRequestClosure {
 export interface ScriptRequestResult {
   readonly closure?: ScriptRequestClosure;
   readonly diagnostics: readonly Diagnostic[];
+  /** What discovery observed, whether or not it produced a closure. */
+  readonly trace: ModuleResolutionTrace;
 }

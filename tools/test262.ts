@@ -1126,10 +1126,11 @@ async function graphHasImportCall(
       ),
     ];
     for (const specifier of specifiers) {
-      const target = fileModuleResolver.resolve(
+      // eslint-disable-next-line no-await-in-loop -- One request at a time.
+      const { canonicalId: target } = await fileModuleResolver.resolve(
         moduleId,
         specifier,
-      ).canonicalId;
+      );
       if (target != null && !seen.has(target)) {
         seen.add(target);
         work.push(target);

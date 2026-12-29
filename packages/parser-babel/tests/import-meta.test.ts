@@ -50,7 +50,7 @@ async function compileModules(
       },
     },
     {
-      resolve(importerId, specifier) {
+      async resolve(importerId, specifier) {
         return {
           canonicalId: new URL(specifier.value, importerId).href,
           diagnostics: [],

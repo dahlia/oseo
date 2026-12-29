@@ -61,6 +61,14 @@ export type { Position } from "./source.ts";
 export type { SourceRange } from "./source.ts";
 export type { Diagnostic } from "./source.ts";
 export type { SourceInput } from "./source.ts";
+export type {
+  ModulePackageObservation,
+  ModuleRequestSite,
+  ModuleSelectionStep,
+  PackageFindingCategory,
+  PackageFindingClassification,
+  PackageProvenance,
+} from "./source.ts";
 export type { HintProvenance } from "./syntax.ts";
 export type { HintName } from "./syntax.ts";
 export type { Hint } from "./syntax.ts";
@@ -152,6 +160,22 @@ export type { ScriptRequestResult } from "./syntax.ts";
 export type { SyntaxImportCall } from "./syntax.ts";
 export { buildModuleGraph } from "./modules.ts";
 export { buildScriptRequests } from "./modules.ts";
+export type {
+  ModuleFileFormat,
+  ModuleFileObservation,
+  ModuleManifestObservation,
+  ModuleResolutionTrace,
+  ModuleRootObservation,
+  ModuleTraceFacts,
+  ModuleTraceFailure,
+  ModuleTraceManifest,
+  ModuleTraceManifestReference,
+  ModuleTracePackage,
+  ModuleTraceRequest,
+  ModuleTraceRoot,
+  ModuleTraceVisit,
+} from "./module-resolution-trace.ts";
+export { printModuleResolutionTrace } from "./module-resolution-trace.ts";
 export { importCallProfileMessage } from "./hir-build.ts";
 export type { LinkedModuleCell } from "./modules.ts";
 export type { LinkedModuleImport } from "./modules.ts";

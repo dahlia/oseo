@@ -52,8 +52,8 @@ import {
 } from "@oseo/compiler";
 import {
   canonicalizeFileModuleUrl,
-  fileModuleResolver,
   hashModuleSource,
+  resolveFileModule,
 } from "@oseo/host";
 import { inspectUserFfiSource, parseFfiDeclaration } from "@oseo/parser-babel";
 import { requireNativeCombinations } from "./native-combinations.ts";
@@ -265,6 +265,8 @@ export interface UserFfi {
   readonly root: string;
   readonly modules: ReadonlyMap<string, UserModule>;
   readonly resolver: ModuleResolver;
+  /** The resolver's policy for the frontend, which cannot await it. */
+  readonly resolveRequest: typeof resolveFileModule;
   readonly sites: Map<string, ReadonlyMap<string, string>>;
   readonly inputs: readonly string[];
   readonly sdk?: NativeSdk;
@@ -343,18 +345,20 @@ export async function registerUserFfi(
       throw new Error("The output would occupy a virtual FFI module.");
   }
   const modules = new Map(entries.map((m) => [m.canonicalId, m]));
+  const resolveRequest: typeof resolveFileModule = (id, specifier) => {
+    const result = resolveFileModule(id, specifier);
+    if (result.canonicalId == null) return result;
+    const canonicalId = userFileId(result.canonicalId);
+    // Only virtual bindings take their identity from the manifest.
+    return modules.has(canonicalId) ? { ...result, canonicalId } : result;
+  };
   return {
     root,
     modules,
     resolver: {
-      resolve(id, specifier) {
-        const result = fileModuleResolver.resolve(id, specifier);
-        if (result.canonicalId == null) return result;
-        const canonicalId = userFileId(result.canonicalId);
-        // Only virtual bindings take their identity from the manifest.
-        return modules.has(canonicalId) ? { ...result, canonicalId } : result;
-      },
+      resolve: async (id, specifier) => resolveRequest(id, specifier),
     },
+    resolveRequest,
     sites: new Map(),
     target,
     ...(sdk && { sdk }),
@@ -414,7 +418,7 @@ export function userFfiFrontend(
       if (!typeOnly.size) return result;
       const imports = module.imports.filter(({ specifier }) => {
         if (!typeOnly.has(specifier.byteRange.start)) return true;
-        const target = ffi.resolver.resolve(id, specifier).canonicalId;
+        const target = ffi.resolveRequest(id, specifier).canonicalId;
         return target == null || !ffi.modules.has(target);
       });
       return { ...result, module: { ...module, imports } };

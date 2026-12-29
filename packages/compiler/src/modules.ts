@@ -21,9 +21,28 @@ import {
   isPrivateIntrinsicModuleId,
   privateIntrinsicArities,
 } from "./private-intrinsics.ts";
-import type { ByteRange, Diagnostic } from "./source.ts";
-import { moduleNodeSyntax } from "./module-builtin.ts";
+import type {
+  ByteRange,
+  Diagnostic,
+  ModulePackageObservation,
+  ModuleRequestSite,
+  PackageFindingClassification,
+} from "./source.ts";
+import {
+  isBuiltinModuleSpecifier,
+  moduleNodeSyntax,
+} from "./module-builtin.ts";
 import { jsonModuleSyntax } from "./module-json.ts";
+import {
+  compilerFindings,
+  createModuleTraceRecorder,
+  mergePackage,
+  type ModuleFailureSubject,
+  type ModuleFileObservation,
+  type ModuleResolutionTrace,
+  type ModuleRootObservation,
+  type ModuleTraceVisit,
+} from "./module-resolution-trace.ts";
 import type {
   LocatedSyntax,
   ModuleDependency,
@@ -91,13 +110,17 @@ interface RequestSite {
 /** The request that first brought a module into the build. */
 interface ModuleOrigin {
   readonly edgeKind: ModuleRequestRecord["edgeKind"];
-  readonly location: LocatedSyntax;
+  readonly location: LocatedSyntax & { readonly byteRange: ByteRange };
   readonly referrer: ModuleRequestReferrer;
+  readonly specifier: SyntaxModuleSpecifier;
 }
 
 /** A request site whose specifier resolved to a canonical target. */
 interface ResolvedSite extends RequestSite {
   readonly canonicalId: string;
+  readonly observation: ModuleFileObservation | undefined;
+  /** The request's index in the trace, which also counts failed requests. */
+  readonly traceIndex: number;
 }
 
 /** A resolved site waiting for its target to be visited. */
@@ -187,6 +210,76 @@ function withNotes(
     : { ...diagnostic, notes: [...(diagnostic.notes ?? []), ...notes] };
 }
 
+function requestSite(origin: ModuleOrigin): ModuleRequestSite {
+  return {
+    byteRange: origin.location.byteRange,
+    edgeKind: origin.edgeKind,
+    range: origin.location.range,
+    referrer: origin.referrer,
+    specifier: origin.specifier.value,
+  };
+}
+
+/** The request sites from a root to a finding, ending with `last`. */
+function importerChain(
+  origins: ReadonlyMap<string, ModuleOrigin>,
+  last: ModuleOrigin | undefined,
+): readonly ModuleRequestSite[] {
+  const chain: ModuleRequestSite[] = [];
+  const seen = new Set<string>();
+  let origin = last;
+  while (origin != null) {
+    chain.push(requestSite(origin));
+    const { referrer } = origin;
+    // A Script is a root even when a module has the same identity.
+    if (referrer.kind === "script" || seen.has(referrer.id)) break;
+    seen.add(referrer.id);
+    origin = origins.get(referrer.id);
+  }
+  return chain.toReversed();
+}
+
+/** Graph facts that explain where a finding came from. */
+interface FindingFacts {
+  readonly importerPackage: ModulePackageObservation | undefined;
+  /** The request that failed or that brought the failing module in. */
+  readonly origin: ModuleOrigin | undefined;
+  readonly package: ModulePackageObservation | undefined;
+  readonly selection: ModuleFileObservation["selection"];
+}
+
+/**
+ * Attach provenance to a finding that the host classified or that touches a
+ * known package. Any other diagnostic is returned unchanged.
+ */
+function withProvenance(
+  diagnostic: Diagnostic,
+  fallback: PackageFindingClassification,
+  origins: ReadonlyMap<string, ModuleOrigin>,
+  facts: FindingFacts,
+): Diagnostic {
+  const supplied = diagnostic.packageProvenance;
+  const packageFacts = supplied?.package ?? facts.package;
+  const importerPackage = supplied?.importerPackage ?? facts.importerPackage;
+  if (supplied == null && packageFacts == null && importerPackage == null) {
+    return diagnostic;
+  }
+  return {
+    ...diagnostic,
+    packageProvenance: {
+      classification: supplied?.classification ?? fallback,
+      importerChain: importerChain(origins, facts.origin),
+      ...includePropertiesWhen(() =>
+        importerPackage == null ? undefined : { importerPackage },
+      ),
+      ...includePropertiesWhen(() =>
+        packageFacts == null ? undefined : { package: packageFacts },
+      ),
+      selection: supplied?.selection ?? facts.selection ?? [],
+    },
+  };
+}
+
 /** The origin of each module, recovered from a discovered graph. */
 function graphOrigins(graph: ModuleGraph): ReadonlyMap<string, ModuleOrigin> {
   const origins = new Map<string, ModuleOrigin>();
@@ -195,56 +288,189 @@ function graphOrigins(graph: ModuleGraph): ReadonlyMap<string, ModuleOrigin> {
     const request =
       module.discoveredBy == null ? undefined : requests[module.discoveredBy];
     if (request == null) continue;
-    origins.set(module.canonicalId, {
-      edgeKind: request.edgeKind,
-      location: request,
-      referrer: request.referrer,
-    });
+    origins.set(module.canonicalId, recordOrigin(request));
   }
   return origins;
 }
 
-/**
- * Add the importer chain of each referrer to the diagnostic located in
- * it, when that chain crosses an `import()` edge. Other diagnostics are
- * returned unchanged.
- */
-function withReferrerChains(
-  graph: ModuleGraph,
-  located: readonly {
-    readonly diagnostic: Diagnostic;
-    readonly referrer: ModuleRequestReferrer;
-  }[],
-): readonly Diagnostic[] {
-  if (
-    !(graph.requests ?? []).some((request) => request.edgeKind === "discovery")
-  ) {
-    return located.map(({ diagnostic }) => diagnostic);
-  }
-  const origins = graphOrigins(graph);
-  return located.map(({ diagnostic, referrer }) =>
-    withNotes(diagnostic, importerChainNotes(origins, referrer)),
-  );
+function recordOrigin(request: ModuleRequestRecord): ModuleOrigin {
+  return {
+    edgeKind: request.edgeKind,
+    location: request,
+    referrer: request.referrer,
+    specifier: request.specifier,
+  };
 }
 
-/** {@link withReferrerChains} for diagnostics located in modules. */
-function withImporterChains(
+/** A link diagnostic and the request it is about, if it is about one. */
+interface LinkFinding {
+  readonly diagnostic: Diagnostic;
+  readonly specifier?: SyntaxModuleSpecifier;
+}
+
+/**
+ * Complete link diagnostics with what discovery recorded. The importer
+ * chain appears in the notes when it crosses an `import()` edge, and
+ * package provenance when either end of the edge is in a known package.
+ */
+function withDiscoveryContext(
   graph: ModuleGraph,
-  diagnostics: readonly Diagnostic[],
+  findings: readonly LinkFinding[],
 ): readonly Diagnostic[] {
-  return withReferrerChains(
-    graph,
-    diagnostics.map((diagnostic) => ({
-      diagnostic,
-      referrer: { id: diagnostic.sourceId, kind: "module" },
-    })),
+  const origins = graphOrigins(graph);
+  const nodes = new Map(
+    graph.modules.map((module) => [module.canonicalId, module]),
   );
+  const requests = graph.requests ?? [];
+  return findings.map(({ diagnostic, specifier }) => {
+    const { sourceId } = diagnostic;
+    const located = nodes.get(sourceId);
+    const discoveredBy = located?.discoveredBy;
+    // A finding about one edge is explained by that edge's own request. Any
+    // other finding belongs to the module, reached by its first request.
+    const request =
+      specifier == null
+        ? discoveredBy == null
+          ? undefined
+          : requests[discoveredBy]
+        : requests.find(
+            (candidate) =>
+              candidate.edgeKind === "evaluation" &&
+              candidate.referrer.kind === "module" &&
+              candidate.referrer.id === sourceId &&
+              sameSpecifier(candidate.specifier, specifier),
+          );
+    const target =
+      specifier == null
+        ? located
+        : request == null
+          ? undefined
+          : nodes.get(request.targetId);
+    const importer =
+      request?.referrer.kind === "module"
+        ? nodes.get(request.referrer.id)
+        : undefined;
+    const importerRequest =
+      importer?.discoveredBy == null
+        ? undefined
+        : requests[importer.discoveredBy];
+    const importerPackage = mergePackage(
+      importerRequest?.observation?.package ?? request?.importerPackage,
+      importer?.observation?.package,
+    );
+    return withNotes(
+      withProvenance(diagnostic, compilerFindings.link, origins, {
+        importerPackage,
+        origin: request == null ? undefined : recordOrigin(request),
+        package: mergePackage(
+          request?.observation?.package,
+          target?.observation?.package,
+        ),
+        selection: request?.observation?.selection,
+      }),
+      importerChainNotes(origins, { id: sourceId, kind: "module" }),
+    );
+  });
 }
 
 interface DiscoveryResult {
   readonly diagnostics: readonly Diagnostic[];
   readonly modules: readonly ModuleGraphNode[];
   readonly requests: readonly ModuleRequestRecord[];
+  readonly trace: ModuleResolutionTrace;
+}
+
+function pendingRequest(
+  referrer: ModuleRequestReferrer,
+  site: ResolvedSite,
+): PendingRequest {
+  return {
+    origin: siteOrigin(referrer, site),
+    site,
+  };
+}
+
+function siteOrigin(
+  referrer: ModuleRequestReferrer,
+  site: RequestSite,
+): ModuleOrigin {
+  return {
+    edgeKind: site.edgeKind,
+    location: site.location,
+    referrer,
+    specifier: site.specifier,
+  };
+}
+
+/** Where a diagnostic with no request to point at is located. */
+const moduleStart: LocatedSyntax = {
+  range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
+};
+
+function contradictionDiagnostic(
+  sourceId: string,
+  location: LocatedSyntax,
+  field: string,
+): Diagnostic {
+  return {
+    ...linkDiagnostic(
+      sourceId,
+      location,
+      `The host reported a contradictory ${field} in one build.`,
+    ),
+    code: "OSEO3001",
+  };
+}
+
+/** Whether a load produced something other than diagnostics. */
+function supplies(loaded: ModuleLoadResult): boolean {
+  return (
+    loaded.source != null ||
+    loaded.builtin != null ||
+    loaded.internalFfi != null ||
+    loaded.privateIntrinsicModule != null
+  );
+}
+
+/** What a finding is about, as known when it was reported. */
+interface FindingContext extends ModuleFailureSubject {
+  readonly notes?: readonly string[] | undefined;
+  readonly observation?: ModuleFileObservation | undefined;
+  readonly origin?: ModuleOrigin | undefined;
+}
+
+/** A finding whose package provenance is not complete yet. */
+interface PendingFinding {
+  readonly context: FindingContext;
+  readonly diagnostic: Diagnostic;
+  readonly finding: PackageFindingClassification;
+}
+
+/** Whether a source is JSON where the host reported otherwise, or not. */
+function contradictsFormat(
+  loaded: ModuleLoadResult | undefined,
+  format: ModuleFileObservation["format"],
+): boolean {
+  const source = loaded?.source;
+  return (
+    source != null &&
+    format != null &&
+    format !== "unknown" &&
+    (source.kind === "json") !== (format === "json")
+  );
+}
+
+/** A failed load leaves only the identity to tell the two kinds apart. */
+function visitKind(
+  canonicalId: string,
+  loaded: ModuleLoadResult,
+): ModuleTraceVisit["kind"] {
+  if (loaded.source != null) return "file";
+  return supplies(loaded) ||
+    isPrivateIntrinsicModuleId(canonicalId) ||
+    isBuiltinModuleSpecifier(canonicalId)
+    ? "synthetic"
+    : "file";
 }
 
 /**
@@ -258,24 +484,16 @@ interface DiscoveryResult {
  * static closure the same way. A module is parsed once however many
  * requests reach it.
  */
-function pendingRequest(
-  referrer: ModuleRequestReferrer,
-  site: ResolvedSite,
-): PendingRequest {
-  return {
-    origin: { edgeKind: site.edgeKind, location: site.location, referrer },
-    site,
-  };
-}
-
 async function discoverModules(
   frontend: ModuleSourceFrontend,
   loader: ModuleLoader,
   resolver: ModuleResolver,
   entryId: string | undefined,
   scripts: readonly ScriptRequestReferrer[],
+  entryRoot?: ModuleRootObservation,
 ): Promise<DiscoveryResult> {
-  const diagnostics: Diagnostic[] = [];
+  const recorder = createModuleTraceRecorder(resolver.activeConditions);
+  const findings: PendingFinding[] = [];
   const modules: ModuleGraphNode[] = [];
   const discovered = new Set<string>();
   const loadedSources = new Map<string, ModuleLoadResult>();
@@ -284,38 +502,138 @@ async function discoverModules(
   const moduleSites = new Map<string, readonly ResolvedSite[]>();
   const queue: PendingRequest[] = [];
 
+  const referrerPackage = (
+    referrer: ModuleRequestReferrer,
+  ): ModulePackageObservation | undefined =>
+    referrer.kind === "module"
+      ? mergePackage(
+          originSites.get(referrer.id)?.observation?.package,
+          recorder.facts(referrer.id)?.package,
+        )
+      : recorder.completePackage(
+          scripts.find((script) => script.canonicalId === referrer.id)?.root
+            ?.observation?.package,
+        );
+
+  /**
+   * Report one finding. Its provenance waits until discovery ends, because
+   * a later request can establish the package of a module that has already
+   * failed.
+   */
+  const report = (
+    diagnostic: Diagnostic,
+    finding: PackageFindingClassification,
+    context: FindingContext,
+  ): void => {
+    findings.push({ context, diagnostic, finding });
+  };
+
+  /** Complete the findings, in the order they were reported. */
+  const completeFindings = (): readonly Diagnostic[] =>
+    findings.map(({ context, diagnostic, finding }) => {
+      const { canonicalId, notes, observation, origin, request } = context;
+      const completed = withNotes(
+        withProvenance(diagnostic, finding, origins, {
+          importerPackage:
+            origin == null ? undefined : referrerPackage(origin.referrer),
+          origin,
+          package: mergePackage(
+            recorder.completePackage(observation?.package),
+            canonicalId == null
+              ? undefined
+              : recorder.facts(canonicalId)?.package,
+          ),
+          selection: observation?.selection,
+        }),
+        notes,
+      );
+      recorder.fail(completed, {
+        ...includePropertiesWhen(() =>
+          canonicalId == null ? undefined : { canonicalId },
+        ),
+        ...includePropertiesWhen(() =>
+          request == null ? undefined : { request },
+        ),
+      });
+      return completed;
+    });
+
+  /** Add facts about a module, and compare its format with its source. */
+  const observeModule = (
+    canonicalId: string | undefined,
+    observation: ModuleFileObservation | undefined,
+    loaded: ModuleLoadResult | undefined,
+  ): string | undefined => {
+    const conflict = recorder.observe(canonicalId, observation);
+    if (conflict != null || canonicalId == null) return conflict;
+    return contradictsFormat(loaded, recorder.facts(canonicalId)?.format)
+      ? "format"
+      : undefined;
+  };
+
   /** Resolve a referrer's sites in source order, reporting failures. */
-  const resolveSites = (
+  const resolveSites = async (
     referrer: ModuleRequestReferrer,
     sites: readonly RequestSite[],
-  ): readonly ResolvedSite[] => {
+  ): Promise<readonly ResolvedSite[]> => {
     const resolved: ResolvedSite[] = [];
     for (const site of sites) {
       const notes = importerChainNotes(origins, referrer, site.edgeKind);
-      const unsupportedAttribute = site.specifier.attributes?.find(
+      const origin = siteOrigin(referrer, site);
+      const attributes = site.specifier.attributes ?? [];
+      const request = recorder.request(
+        requestSite(origin),
+        attributes.map(({ key, value }) => ({ key, value })),
+      );
+      const unsupportedAttribute = attributes.find(
         (attribute) => attribute.key !== "type" || attribute.value !== "json",
       );
       if (unsupportedAttribute != null) {
-        diagnostics.push(
-          withNotes(
-            linkDiagnostic(
-              referrer.id,
-              unsupportedAttribute,
-              "Unsupported static import attribute.",
-            ),
-            notes,
+        recorder.settle(request, "invalid-attributes");
+        report(
+          linkDiagnostic(
+            referrer.id,
+            unsupportedAttribute,
+            "Unsupported static import attribute.",
           ),
+          compilerFindings.importAttribute,
+          { notes, origin, request },
         );
         continue;
       }
-      const result = resolver.resolve(referrer.id, site.specifier);
-      diagnostics.push(
-        ...result.diagnostics.map((diagnostic) => withNotes(diagnostic, notes)),
+      // eslint-disable-next-line no-await-in-loop -- Preserve source order.
+      const result = await resolver.resolve(referrer.id, site.specifier);
+      const { canonicalId, observation } = result;
+      const failed = canonicalId == null || result.diagnostics.length > 0;
+      const conflict = observeModule(
+        failed ? undefined : canonicalId,
+        observation,
+        canonicalId == null ? undefined : loadedSources.get(canonicalId),
       );
-      if (result.canonicalId == null || result.diagnostics.length > 0) {
-        continue;
+      recorder.settle(
+        request,
+        failed ? "unresolved" : conflict == null ? "resolved" : "refused",
+        canonicalId,
+        observation,
+      );
+      const context = { notes, observation, origin, request };
+      for (const diagnostic of result.diagnostics) {
+        report(diagnostic, compilerFindings.unresolved, context);
       }
-      resolved.push({ ...site, canonicalId: result.canonicalId });
+      if (conflict != null) {
+        report(
+          contradictionDiagnostic(referrer.id, site.specifier, conflict),
+          compilerFindings.contradictoryObservation,
+          failed ? context : { ...context, canonicalId },
+        );
+      }
+      if (failed || conflict != null) continue;
+      resolved.push({
+        ...site,
+        canonicalId,
+        observation,
+        traceIndex: request,
+      });
     }
     return resolved;
   };
@@ -339,27 +657,76 @@ async function discoverModules(
             request.origin.referrer,
             request.origin.edgeKind,
           );
+    const context = {
+      canonicalId,
+      observation: request?.site.observation,
+      origin: request?.origin,
+      ...includePropertiesWhen(() =>
+        request == null ? undefined : { request: request.site.traceIndex },
+      ),
+    };
+    /** Report that this request may not use its target. */
+    const refuse = (
+      diagnostic: Diagnostic,
+      finding: PackageFindingClassification,
+      notes?: readonly string[],
+    ): void => {
+      if (request != null) recorder.settle(request.site.traceIndex, "refused");
+      report(diagnostic, finding, { ...context, notes });
+    };
     let loaded = loadedSources.get(canonicalId);
     if (loaded == null) {
       loaded = await loader.load(canonicalId, referrer);
-      loadedSources.set(canonicalId, loaded);
-      diagnostics.push(
-        ...loaded.diagnostics.map((diagnostic) =>
-          withNotes(diagnostic, failingNotes),
-        ),
+      const conflict = observeModule(canonicalId, loaded.observation, loaded);
+      recorder.visit(
+        canonicalId,
+        visitKind(canonicalId, loaded),
+        loaded.diagnostics.length > 0 || conflict != null || !supplies(loaded)
+          ? "load-failed"
+          : "loaded",
+        loaded.source?.sourceHash ??
+          loaded.builtin?.sourceHash ??
+          loaded.internalFfi?.sourceHash,
       );
+      for (const diagnostic of loaded.diagnostics) {
+        report(diagnostic, compilerFindings.unloadable, {
+          ...context,
+          notes: failingNotes,
+        });
+      }
+      if (conflict != null) {
+        const diagnostic = contradictionDiagnostic(
+          referrer?.importerId ?? canonicalId,
+          referrer?.specifier ?? moduleStart,
+          conflict,
+        );
+        report(diagnostic, compilerFindings.contradictoryObservation, {
+          ...context,
+          notes: failingNotes,
+        });
+        loaded = { diagnostics: [...loaded.diagnostics, diagnostic] };
+      }
+      loadedSources.set(canonicalId, loaded);
     }
     if (loaded.diagnostics.length > 0) return;
     const intrinsic = loaded.privateIntrinsicModule;
     if (intrinsic != null || isPrivateIntrinsicModuleId(canonicalId)) {
-      const site = request?.site.location ?? {
-        range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
-      };
-      const fail = (message: string) =>
-        diagnostics.push({
-          ...linkDiagnostic(referrer?.importerId ?? canonicalId, site, message),
-          code: "OSEO1001",
-        });
+      const site = request?.site.location ?? moduleStart;
+      const fail = (
+        message: string,
+        finding: PackageFindingClassification = compilerFindings.privateModule,
+      ) =>
+        refuse(
+          {
+            ...linkDiagnostic(
+              referrer?.importerId ?? canonicalId,
+              site,
+              message,
+            ),
+            code: "OSEO1001",
+          },
+          finding,
+        );
       if (intrinsic == null || request?.site.edgeKind === "discovery") {
         fail("Module absent from the closed source snapshot.");
         return;
@@ -379,7 +746,10 @@ async function discoverModules(
         return;
       }
       if (referrer?.specifier.attributes?.length) {
-        fail("A private intrinsic does not accept import attributes.");
+        fail(
+          "A private intrinsic does not accept import attributes.",
+          compilerFindings.importAttribute,
+        );
         return;
       }
       if (discovered.has(canonicalId)) return;
@@ -413,10 +783,10 @@ async function discoverModules(
     }
     if (loaded.internalFfi != null) {
       const ffi = loaded.internalFfi;
-      const site = request?.site.location ?? {
-        range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
-      };
+      const site = request?.site.location ?? moduleStart;
       let error;
+      let finding: PackageFindingClassification =
+        compilerFindings.privateModule;
       if (loaded.source != null || loaded.builtin != null) {
         error = "A real module occupies the internal FFI identity.";
       } else if (
@@ -427,10 +797,12 @@ async function discoverModules(
         error = "Only a registered trusted module may import this FFI binding.";
       } else if (referrer?.specifier.attributes?.length) {
         error = "An internal FFI binding does not accept import attributes.";
+        finding = compilerFindings.importAttribute;
       }
       if (error != null) {
-        diagnostics.push(
+        refuse(
           linkDiagnostic(referrer?.importerId ?? canonicalId, site, error),
+          finding,
         );
         return;
       }
@@ -451,27 +823,24 @@ async function discoverModules(
     }
     if (loaded.builtin != null) {
       if (canonicalId !== loaded.builtin.specifier) {
-        diagnostics.push(
+        refuse(
           linkDiagnostic(
             canonicalId,
-            {
-              range: {
-                start: { line: 1, column: 1 },
-                end: { line: 1, column: 1 },
-              },
-            },
+            moduleStart,
             "A builtin module must use its canonical specifier identity.",
           ),
+          compilerFindings.privateModule,
         );
         return;
       }
       if (referrer?.specifier.attributes?.length) {
-        diagnostics.push(
+        refuse(
           linkDiagnostic(
             referrer.importerId,
             referrer.specifier,
             "A builtin module does not accept import attributes.",
           ),
+          compilerFindings.importAttribute,
         );
         return;
       }
@@ -493,17 +862,13 @@ async function discoverModules(
     }
     if (loaded.source == null) return;
     if (referrer == null && loaded.source.kind === "json") {
-      diagnostics.push(
+      refuse(
         linkDiagnostic(
           canonicalId,
-          {
-            range: {
-              start: { line: 1, column: 1 },
-              end: { line: 1, column: 1 },
-            },
-          },
+          moduleStart,
           "A JSON module cannot be the entry module.",
         ),
+        compilerFindings.moduleKind,
       );
       return;
     }
@@ -512,20 +877,14 @@ async function discoverModules(
         (attribute) => attribute.key === "type" && attribute.value === "json",
       ) ?? false;
     if (requestedJson !== (loaded.source.kind === "json")) {
-      diagnostics.push(
-        withNotes(
-          linkDiagnostic(
-            referrer?.importerId ?? canonicalId,
-            referrer?.specifier ?? {
-              range: {
-                start: { line: 1, column: 1 },
-                end: { line: 1, column: 1 },
-              },
-            },
-            "The module kind does not match its import attributes.",
-          ),
-          failingNotes,
+      refuse(
+        linkDiagnostic(
+          referrer?.importerId ?? canonicalId,
+          referrer?.specifier ?? moduleStart,
+          "The module kind does not match its import attributes.",
         ),
+        compilerFindings.moduleKind,
+        failingNotes,
       );
       return;
     }
@@ -544,25 +903,20 @@ async function discoverModules(
       try {
         parsed = { diagnostics: [], module: jsonModuleSyntax(loaded.source) };
       } catch (error) {
-        const diagnostic = withNotes(
-          linkDiagnostic(
-            referrer?.importerId ?? canonicalId,
-            referrer?.specifier ?? {
-              range: {
-                start: { line: 1, column: 1 },
-                end: { line: 1, column: 1 },
-              },
-            },
-            error instanceof SyntaxError
-              ? "Invalid JSON module source."
-              : "JSON module construction exceeds compiler limits.",
-          ),
-          failingNotes,
+        const diagnostic = linkDiagnostic(
+          referrer?.importerId ?? canonicalId,
+          referrer?.specifier ?? moduleStart,
+          error instanceof SyntaxError
+            ? "Invalid JSON module source."
+            : "JSON module construction exceeds compiler limits.",
         );
-        diagnostics.push(
+        recorder.visit(canonicalId, "file", "parse-failed");
+        report(
           error instanceof SyntaxError
             ? diagnostic
             : { ...diagnostic, code: "OSEO1001" },
+          compilerFindings.json,
+          { ...context, notes: failingNotes },
         );
         return;
       }
@@ -572,17 +926,20 @@ async function discoverModules(
         sourceId: canonicalId,
       });
     }
-    diagnostics.push(
-      ...parsed.diagnostics.map((diagnostic) =>
-        withNotes(diagnostic, moduleNotes),
-      ),
-    );
-    if (parsed.module == null || parsed.diagnostics.length > 0) return;
+    const rejected = parsed.module == null || parsed.diagnostics.length > 0;
+    recorder.visit(canonicalId, "file", rejected ? "parse-failed" : "parsed");
+    for (const diagnostic of parsed.diagnostics) {
+      report(diagnostic, compilerFindings.parse, {
+        ...context,
+        notes: moduleNotes,
+      });
+    }
+    if (parsed.module == null || rejected) return;
     const moduleReferrer: ModuleRequestReferrer = {
       id: canonicalId,
       kind: "module",
     };
-    const sites = resolveSites(
+    const sites = await resolveSites(
       moduleReferrer,
       requestSites(parsed.module, parsed.module.importCalls),
     );
@@ -625,19 +982,50 @@ async function discoverModules(
 
   // Script requests resolve first, and their targets are visited after
   // the entry's static closure and before any module's `import()` target.
-  const scriptSites = scripts.map((script) => {
+  const scriptSites: {
+    readonly referrer: ModuleRequestReferrer;
+    readonly sites: readonly ResolvedSite[];
+  }[] = [];
+  const observeRoot = (
+    kind: ModuleRequestReferrer["kind"],
+    canonicalId: string,
+    root: ModuleRootObservation | undefined,
+  ): void => {
+    recorder.root(kind, canonicalId, root);
+    // A Script is not a module, so its facts stay with its root record.
+    const conflict = recorder.observe(
+      kind === "module" ? canonicalId : undefined,
+      root?.observation,
+      canonicalId,
+    );
+    if (conflict == null) return;
+    report(
+      contradictionDiagnostic(canonicalId, moduleStart, conflict),
+      compilerFindings.contradictoryObservation,
+      {
+        observation: root?.observation,
+        ...includePropertiesWhen(() =>
+          kind === "module" ? { canonicalId } : undefined,
+        ),
+      },
+    );
+  };
+  if (entryId != null) observeRoot("module", entryId, entryRoot);
+  for (const script of scripts) {
+    observeRoot("script", script.canonicalId, script.root);
+  }
+  for (const script of scripts) {
     const referrer: ModuleRequestReferrer = {
       id: script.canonicalId,
       kind: "script",
     };
-    return {
+    // eslint-disable-next-line no-await-in-loop -- Preserve Script order.
+    const sites = await resolveSites(
       referrer,
-      sites: resolveSites(
-        referrer,
-        requestSites(undefined, script.program.importCalls),
-      ),
-    };
-  });
+      requestSites(undefined, script.program.importCalls),
+    );
+    scriptSites.push({ referrer, sites });
+  }
   if (entryId != null) await visit(entryId);
   queue.unshift(
     ...scriptSites.flatMap(({ referrer, sites }) =>
@@ -656,12 +1044,22 @@ async function discoverModules(
     referrer: ModuleRequestReferrer,
     sites: readonly ResolvedSite[],
   ): void => {
+    const importerPackage =
+      referrer.kind === "script" ? referrerPackage(referrer) : undefined;
     for (const site of sites) {
       siteIndices.set(site, requests.length);
       requests.push({
         byteRange: site.location.byteRange,
         edgeKind: site.edgeKind,
+        ...includePropertiesWhen(() =>
+          importerPackage == null ? undefined : { importerPackage },
+        ),
         index: requests.length,
+        ...includePropertiesWhen(() =>
+          site.observation == null
+            ? undefined
+            : { observation: site.observation },
+        ),
         range: site.location.range,
         referrer,
         specifier: site.specifier,
@@ -680,11 +1078,24 @@ async function discoverModules(
   for (const module of modules) {
     const site = originSites.get(module.canonicalId);
     const discoveredBy = site == null ? undefined : siteIndices.get(site);
-    discoveredModules.push(
-      discoveredBy == null ? module : { ...module, discoveredBy },
-    );
+    const observation = recorder.facts(module.canonicalId);
+    discoveredModules.push({
+      ...module,
+      ...includePropertiesWhen(() =>
+        discoveredBy == null ? undefined : { discoveredBy },
+      ),
+      ...includePropertiesWhen(() =>
+        observation == null ? undefined : { observation },
+      ),
+    });
   }
-  return { diagnostics, modules: discoveredModules, requests };
+  const diagnostics = completeFindings();
+  return {
+    diagnostics,
+    modules: discoveredModules,
+    requests,
+    trace: recorder.finish(),
+  };
 }
 
 /**
@@ -710,9 +1121,10 @@ export async function buildModuleGraph(
     resolver,
     entryId,
     options.scripts ?? [],
+    options.root,
   );
   return result.diagnostics.length > 0
-    ? { diagnostics: result.diagnostics }
+    ? { diagnostics: result.diagnostics, trace: result.trace }
     : {
         diagnostics: result.diagnostics,
         graph: {
@@ -721,6 +1133,7 @@ export async function buildModuleGraph(
           modules: result.modules,
           requests: result.requests,
         },
+        trace: result.trace,
       };
 }
 
@@ -744,7 +1157,7 @@ export async function buildScriptRequests(
     scripts,
   );
   return result.diagnostics.length > 0
-    ? { diagnostics: result.diagnostics }
+    ? { diagnostics: result.diagnostics, trace: result.trace }
     : {
         closure: {
           kind: "script-request-closure",
@@ -752,6 +1165,7 @@ export async function buildScriptRequests(
           requests: result.requests,
         },
         diagnostics: result.diagnostics,
+        trace: result.trace,
       };
 }
 
@@ -848,10 +1262,19 @@ function resolvedModuleId(
   return module.resolutions.find(
     (resolution) =>
       resolution.specifier === specifier ||
-      (resolution.specifier.value === specifier.value &&
-        resolution.specifier.byteRange.start === specifier.byteRange.start &&
-        resolution.specifier.byteRange.end === specifier.byteRange.end),
+      sameSpecifier(resolution.specifier, specifier),
   )?.canonicalId;
+}
+
+function sameSpecifier(
+  left: SyntaxModuleSpecifier,
+  right: SyntaxModuleSpecifier,
+): boolean {
+  return (
+    left.value === right.value &&
+    left.byteRange.start === right.byteRange.start &&
+    left.byteRange.end === right.byteRange.end
+  );
 }
 
 export function importedBinding(
@@ -1033,7 +1456,7 @@ function moduleComponents(graph: ModuleGraph): readonly ModuleComponent[] {
 
 /** Resolve live imports, exports, namespace keys, and cyclic graph order. */
 export function linkModuleGraph(graph: ModuleGraph): ModuleLinkResult {
-  const diagnostics: Diagnostic[] = [];
+  const findings: LinkFinding[] = [];
   const nodes = new Map(
     graph.modules.map((module) => [module.canonicalId, module]),
   );
@@ -1071,13 +1494,13 @@ export function linkModuleGraph(graph: ModuleGraph): ModuleLinkResult {
     for (const [index, entry] of moduleNodeSyntax(module).exports.entries()) {
       if (entry.kind === "star") continue;
       if (names.has(entry.exportedName)) {
-        diagnostics.push(
-          linkDiagnostic(
+        findings.push({
+          diagnostic: linkDiagnostic(
             module.canonicalId,
             entry,
             `Duplicate export '${entry.exportedName}'.`,
           ),
-        );
+        });
         continue;
       }
       names.add(entry.exportedName);
@@ -1099,13 +1522,14 @@ export function linkModuleGraph(graph: ModuleGraph): ModuleLinkResult {
         // resolution and no star export can shadow or make it ambiguous.
         const targetId = resolvedModuleId(module, entry.specifier);
         if (targetId == null || !nodes.has(targetId)) {
-          diagnostics.push(
-            linkDiagnostic(
+          findings.push({
+            diagnostic: linkDiagnostic(
               module.canonicalId,
               entry,
               `Module '${entry.specifier.value}' was not resolved.`,
             ),
-          );
+            specifier: entry.specifier,
+          });
           continue;
         }
         moduleExports.set(entry.exportedName, {
@@ -1219,34 +1643,37 @@ export function linkModuleGraph(graph: ModuleGraph): ModuleLinkResult {
           ? undefined
           : exportsByModule.get(targetId)?.get(entry.importedName);
       if (targetAmbiguous?.has(entry.importedName) === true) {
-        diagnostics.push(
-          linkDiagnostic(
+        findings.push({
+          diagnostic: linkDiagnostic(
             module.canonicalId,
             entry,
             `Export '${entry.importedName}' is ambiguous.`,
           ),
-        );
+          specifier: entry.specifier,
+        });
       } else if (candidate == null) {
-        diagnostics.push(
-          linkDiagnostic(
+        findings.push({
+          diagnostic: linkDiagnostic(
             module.canonicalId,
             entry,
             `Module has no export '${entry.importedName}'.`,
           ),
-        );
+          specifier: entry.specifier,
+        });
       }
     }
     for (const entry of moduleNodeSyntax(module).imports) {
       if (entry.localName == null || entry.importedName == null) continue;
       const targetId = resolvedModuleId(module, entry.specifier);
       if (targetId == null || !nodes.has(targetId)) {
-        diagnostics.push(
-          linkDiagnostic(
+        findings.push({
+          diagnostic: linkDiagnostic(
             module.canonicalId,
             entry,
             `Module '${entry.specifier.value}' was not resolved.`,
           ),
-        );
+          specifier: entry.specifier,
+        });
         continue;
       }
       if (entry.namespace === true) {
@@ -1261,21 +1688,23 @@ export function linkModuleGraph(graph: ModuleGraph): ModuleLinkResult {
       const targetAmbiguous = ambiguousNames.get(targetId);
       const candidate = exportsByModule.get(targetId)?.get(entry.importedName);
       if (targetAmbiguous?.has(entry.importedName) === true) {
-        diagnostics.push(
-          linkDiagnostic(
+        findings.push({
+          diagnostic: linkDiagnostic(
             module.canonicalId,
             entry,
             `Import '${entry.importedName}' is ambiguous.`,
           ),
-        );
+          specifier: entry.specifier,
+        });
       } else if (candidate == null) {
-        diagnostics.push(
-          linkDiagnostic(
+        findings.push({
+          diagnostic: linkDiagnostic(
             module.canonicalId,
             entry,
             `Module has no export '${entry.importedName}'.`,
           ),
-        );
+          specifier: entry.specifier,
+        });
       } else {
         imports.push({
           cellId: candidate.cellId,
@@ -1285,8 +1714,8 @@ export function linkModuleGraph(graph: ModuleGraph): ModuleLinkResult {
       }
     }
   }
-  if (diagnostics.length > 0) {
-    return { diagnostics: withImporterChains(graph, diagnostics) };
+  if (findings.length > 0) {
+    return { diagnostics: withDiscoveryContext(graph, findings) };
   }
 
   // Every `import()` target resolves with its one namespace object, so
@@ -1330,7 +1759,7 @@ export function linkModuleGraph(graph: ModuleGraph): ModuleLinkResult {
     };
   });
   return {
-    diagnostics,
+    diagnostics: [],
     graph: {
       cells,
       components,

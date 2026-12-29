@@ -298,7 +298,7 @@ test("generated invalid JSON requests preserve diagnostic phases", async () => {
           },
         },
         {
-          resolve(importerId, specifier) {
+          async resolve(importerId, specifier) {
             return {
               canonicalId: new URL(specifier.value, importerId).href,
               diagnostics: [],
@@ -417,7 +417,7 @@ test("generated JavaScript requests typed as JSON are rejected", async () => {
           },
         },
         {
-          resolve(importerId, specifier) {
+          async resolve(importerId, specifier) {
             return {
               canonicalId: new URL(specifier.value, importerId).href,
               diagnostics: [],

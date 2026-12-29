@@ -30,6 +30,7 @@ import type {
   ExecutionHostDescription,
   FileFingerprint,
   ModuleLoader,
+  ModuleResolutionResult,
   ModuleResolver,
   ProcessObservation,
   ProcessRequest,
@@ -42,10 +43,25 @@ import {
   renameClaimedCacheLockDirectory,
 } from "./cache-files.ts";
 
+import type { PackageIndex } from "./package-index.ts";
+import {
+  createIndexedFileModuleResolution,
+  type FileModuleResolution,
+  type FileModuleResolutionOptions,
+} from "./package-resolution.ts";
+
 import {
   isClosedInputError,
   validateProcessStreams,
 } from "./spawn-protocol.ts";
+
+export { createPackageIndex } from "./package-index.ts";
+export type { PackageIndex, PackageIndexFailure } from "./package-index.ts";
+export { fileModuleResolutionFindings } from "./package-resolution.ts";
+export type {
+  FileModuleResolution,
+  FileModuleResolutionOptions,
+} from "./package-resolution.ts";
 
 function includePropertiesWhen<const Properties extends object>(
   properties: () => Properties | undefined,
@@ -956,6 +972,14 @@ export function hashModuleSource(source: string): string {
   return `fnv1a64:${hash.toString(16).padStart(16, "0")}`;
 }
 
+/** Pair exact file resolution and loading over one build's package index. */
+export function createFileModuleResolution(
+  index: PackageIndex,
+  options?: FileModuleResolutionOptions,
+): FileModuleResolution {
+  return createIndexedFileModuleResolution(index, hashModuleSource, options);
+}
+
 /** Load canonical file URLs through one explicit compiler host. */
 export function createFileModuleLoader(
   host: CompilerHost,
@@ -1057,61 +1081,68 @@ export function createFileModuleLoader(
   };
 }
 
-/** Resolve the relative file specifiers frozen by the M4 profile. */
+/**
+ * Resolve the relative file specifiers frozen by the M4 profile. The policy
+ * reads URLs only, so a synchronous frontend can apply it as well.
+ */
+export function resolveFileModule(
+  importerId: string,
+  specifier: SyntaxModuleSpecifier,
+): ModuleResolutionResult {
+  if (
+    isBuiltinModuleSpecifier(specifier.value) ||
+    isPrivateIntrinsicModuleId(specifier.value)
+  ) {
+    return { canonicalId: specifier.value, diagnostics: [] };
+  }
+  if (specifier.value.startsWith("node:")) {
+    return {
+      diagnostics: [
+        moduleDiagnostic(
+          importerId,
+          specifier,
+          "Only node:process and node:fs builtin modules are supported.",
+        ),
+      ],
+    };
+  }
+  if (!specifier.value.startsWith("./") && !specifier.value.startsWith("../")) {
+    return {
+      diagnostics: [
+        moduleDiagnostic(
+          importerId,
+          specifier,
+          `Unsupported module specifier '${specifier.value}'.`,
+        ),
+      ],
+    };
+  }
+  try {
+    const importer = new URL(importerId);
+    if (importer.protocol !== "file:") throw new Error("not a file URL");
+    const resolved = new URL(specifier.value, importer);
+    if (resolved.protocol !== "file:") throw new Error("not a file URL");
+    return {
+      canonicalId: canonicalizeFileModuleUrl(resolved),
+      diagnostics: [],
+    };
+  } catch {
+    return {
+      diagnostics: [
+        moduleDiagnostic(
+          importerId,
+          specifier,
+          `Cannot resolve module specifier '${specifier.value}'.`,
+        ),
+      ],
+    };
+  }
+}
+
+/** {@link resolveFileModule} as the policy that graph discovery awaits. */
 export const fileModuleResolver: ModuleResolver = {
-  resolve(importerId, specifier) {
-    if (
-      isBuiltinModuleSpecifier(specifier.value) ||
-      isPrivateIntrinsicModuleId(specifier.value)
-    ) {
-      return { canonicalId: specifier.value, diagnostics: [] };
-    }
-    if (specifier.value.startsWith("node:")) {
-      return {
-        diagnostics: [
-          moduleDiagnostic(
-            importerId,
-            specifier,
-            "Only node:process and node:fs builtin modules are supported.",
-          ),
-        ],
-      };
-    }
-    if (
-      !specifier.value.startsWith("./") &&
-      !specifier.value.startsWith("../")
-    ) {
-      return {
-        diagnostics: [
-          moduleDiagnostic(
-            importerId,
-            specifier,
-            `Unsupported module specifier '${specifier.value}'.`,
-          ),
-        ],
-      };
-    }
-    try {
-      const importer = new URL(importerId);
-      if (importer.protocol !== "file:") throw new Error("not a file URL");
-      const resolved = new URL(specifier.value, importer);
-      if (resolved.protocol !== "file:") throw new Error("not a file URL");
-      return {
-        canonicalId: canonicalizeFileModuleUrl(resolved),
-        diagnostics: [],
-      };
-    } catch {
-      return {
-        diagnostics: [
-          moduleDiagnostic(
-            importerId,
-            specifier,
-            `Cannot resolve module specifier '${specifier.value}'.`,
-          ),
-        ],
-      };
-    }
-  },
+  resolve: async (importerId, specifier) =>
+    resolveFileModule(importerId, specifier),
 };
 
 /** Optional execution services for long-running Node.js compiler hosts. */

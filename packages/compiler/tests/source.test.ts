@@ -51,6 +51,18 @@ test("renders an owned source-located diagnostic", () => {
   );
 });
 
+test("package provenance leaves the first line unchanged", () => {
+  assert.equal(
+    renderDiagnostic({
+      ...diagnostic,
+      packageProvenance: {
+        classification: { category: "resolution", reason: "unresolved" },
+      },
+    }),
+    renderDiagnostic(diagnostic),
+  );
+});
+
 test("renders every owned diagnostic class without a host stack", () => {
   const codes: readonly DiagnosticCode[] = [
     "OSEO0001",
