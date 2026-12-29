@@ -2797,6 +2797,7 @@ export async function executeCliInvocation(
             (invocation.command === "build" && invocation.mode === "execute"
               ? "optimized"
               : "checked"),
+          publication?.destination.path,
         );
         sourcePaths.push(...ffi.inputs);
       }

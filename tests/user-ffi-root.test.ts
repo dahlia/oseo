@@ -60,6 +60,7 @@ const host = Object.getOwnPropertyDescriptor(globalThis, "Deno")?.value
 const nativeTarget = targetForExecutionHost(host.executionHost!);
 const skip = nativeTarget == null ? "requires a supported native host" : false;
 const preview = { experimentalUserFfi: true };
+const macSanitizer = hostCcLane && nativeTarget?.name === "macos-aarch64";
 const math = `// @oseo-ffi-version 1
 // @oseo-ffi-include "math.h"
 // @oseo-ffi ldexp
@@ -119,6 +120,10 @@ test(
       const dump = () =>
         runNativeCli(request, host, undefined, undefined, preview);
       const ok = await dump();
+      if (macSanitizer) {
+        assert.match(ok.stderr, /Pending FFI combination/u);
+        return;
+      }
       assert.equal(ok.exitStatus, 0, ok.stderr);
       for (const source of [
         "const x = scale;",
@@ -239,14 +244,14 @@ test("the preview rejects pending combinations", async () => {
 const hash = (bytes: string | Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 
-async function fixture(root: string, target: TargetDescription) {
+async function fixture(root: string, target: TargetDescription, weak = false) {
   const header = "int add_one(int);\nint user_calls(void);\n";
   const source = join(root, "provider.c");
   await writeFile(
     source,
     header +
       `static int calls;
-int add_one(int n) {
+${weak ? "__attribute__((weak)) " : ""}int add_one(int n) {
   ++calls;
   return n < 100 ? n + 1 : n;
 }
@@ -318,6 +323,82 @@ console.log(calls());`,
   return manifest;
 }
 
+test("FFI output cannot occupy a virtual module", { skip }, async () => {
+  await project(async (root) => {
+    const result = await runNativeCli(
+      {
+        version: "test",
+        args: args(root, "build", "-o", join(root, "math.ffi.js")),
+      },
+      {
+        ...host,
+        async run() {
+          throw new Error("Unexpected tool.");
+        },
+      },
+      undefined,
+      undefined,
+      preview,
+    );
+    assert.match(
+      result.stderr,
+      macSanitizer ? /Pending FFI combination/u : /virtual FFI module/u,
+    );
+  });
+});
+
+test("an importer keeps its syntax diagnostic", { skip }, async () => {
+  await project(async (root) => {
+    await writeFile(join(root, "main.ts"), call + "const x =");
+    const result = await runNativeCli(
+      {
+        version: "test",
+        args: args(root, "build", "--dump-mir"),
+      },
+      host,
+      undefined,
+      undefined,
+      preview,
+    );
+    assert.match(
+      result.stderr,
+      macSanitizer ? /Pending FFI combination/u : /main\.ts:2:.*OSEO[01]/u,
+    );
+  });
+});
+
+test(
+  "a weak archive definition cannot supply a binding",
+  { skip },
+  async () => {
+    await project(async (root) => {
+      await fixture(root, nativeTarget!, true);
+      let tools = 0;
+      const result = await runNativeCli(
+        {
+          version: "test",
+          args: args(root, "run"),
+        },
+        {
+          ...host,
+          async run(request) {
+            tools++;
+            return await host.run(request);
+          },
+        },
+        undefined,
+        undefined,
+        preview,
+      );
+      assert.match(
+        result.stderr,
+        macSanitizer ? /no row.*sdk/u : /one strong SDK definition of add_one/u,
+      );
+      assert.equal(tools, 0);
+    });
+  },
+);
+
 test(
   "typed and untyped calls share checks and verified providers",
   { skip },
@@ -331,6 +412,10 @@ test(
         undefined,
         preview,
       );
+      if (macSanitizer) {
+        assert.match(emitted.stderr, /no row.*sdk/u);
+        return;
+      }
       assert.equal(emitted.exitStatus, 0, emitted.stderr);
       assert.match(emitted.stdout, /extern OseoResult oseo_ffi_/u);
       assert.doesNotMatch(emitted.stdout, /runtime_internal.h/u);

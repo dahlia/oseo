@@ -17,7 +17,14 @@
  */
 
 import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { emitFfiAdapter } from "@oseo/backend-c";
 import {
@@ -256,6 +263,10 @@ export interface UserFfi {
   readonly target: TargetDescription;
 }
 
+function pathKey(path: string): string {
+  return path.normalize("NFC").toLowerCase();
+}
+
 /** The explicit manifest's directory is the project boundary. */
 export async function registerUserFfi(
   manifest: string,
@@ -263,6 +274,7 @@ export async function registerUserFfi(
   target: TargetDescription,
   toolchain: NativeToolchain,
   configuration: NativeBuildConfiguration,
+  destination?: string,
 ): Promise<UserFfi> {
   const path = resolve(manifest);
   const root = dirname(path);
@@ -306,6 +318,20 @@ export async function registerUserFfi(
         `${pending.toolchain}, ${pending.provider}, ` +
         `${pending.link}, ${configuration}.`,
     );
+  // A virtual module has no inode for the publisher to protect. Resolve
+  // the parent and account for case-insensitive project volumes.
+  if (destination != null) {
+    const output = join(
+      await realpath(dirname(destination)),
+      basename(destination),
+    );
+    if (
+      entries.some(
+        (m) => pathKey(fileURLToPath(m.canonicalId)) === pathKey(output),
+      )
+    )
+      throw new Error("The output would occupy a virtual FFI module.");
+  }
   return {
     root,
     modules: new Map(entries.map((m) => [m.canonicalId, m])),
@@ -339,7 +365,13 @@ export function userFfiLoader(
         loaded.source &&
         [...ffi.modules.values()].some((m) => m.trustedImporters.has(id))
       ) {
-        ffi.sites.set(id, userFfiCallSites(loaded.source));
+        try {
+          ffi.sites.set(id, userFfiCallSites(loaded.source));
+        } catch (error) {
+          // Leave malformed input to the frontend, which reports the
+          // importer's source location. Grant no call sites on failure.
+          if (!(error instanceof SyntaxError)) throw error;
+        }
       }
       return loaded;
     },
