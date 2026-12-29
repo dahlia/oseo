@@ -266,6 +266,34 @@ function headers(target: TargetLibraries): ReadonlyMap<string, FfiHeaderEntry> {
       },
     ],
     [
+      "digest_bridge.h",
+      {
+        include: "digest_bridge.h",
+        featureMacros: [],
+        provider: { kind: "bundled", source: "digest_bridge.c" },
+        typedefs: new Map(),
+        prototypes: new Map([
+          ["digest_create", "own digest_context * release digest_free()"],
+          [
+            "digest_update",
+            "int(handle digest_context * release digest_free," +
+              "in ubytes[2],size_t)",
+          ],
+          [
+            "digest_final",
+            "status(handle digest_context * release digest_free," +
+              "out ubytes[2],size_t,out int[1])",
+          ],
+          [
+            "digest_start",
+            "int(handle digest_context * release digest_free," +
+              "in ubytes[2],size_t,int)",
+          ],
+          ["digest_failed", "void()"],
+        ]),
+      },
+    ],
+    [
       "completion_bridge.h",
       {
         include: "completion_bridge.h",

@@ -1,0 +1,23 @@
+import { create, update, finish } from "./digest.ffi.js";
+import { throwError } from "oseo:private/realm";
+
+export function sync(input: ArrayBuffer, size: number, Buffer) {
+  const output = new Buffer(32);
+  const context = create();
+  if (context !== null) {
+    try {
+      if (update(context, input, size) === 0) {
+        const result = finish(context, output, 32);
+        if (result[0] === 0 && result[1] === 32) return output;
+      }
+    } finally {
+      context.close();
+    }
+  }
+  try {
+    throwError("SHA-256 failed");
+  } catch (error) {
+    error.name = "OperationError";
+    throw error;
+  }
+}

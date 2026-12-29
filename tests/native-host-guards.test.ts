@@ -62,9 +62,10 @@ test("pure model", () => { assert.equal(typeof observe, "function"); });
   assert.deepEqual(checkNativeHostGuardSource(path, unused), []);
 });
 
-test("compound Reference imports require a native host guard", () => {
+test("native helper imports require a native host guard", () => {
   for (const helper of [
     "assertNativeMemberReference",
+    "withDigestProbe",
     "assertMemberReferenceCase",
     "assertReferenceCase",
   ]) {

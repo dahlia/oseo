@@ -94,7 +94,7 @@ function everyKind(target: TargetName): RuntimeInput {
 }
 
 const key = (row: (typeof nativeCombinations)[number]) =>
-  [row.target, row.toolchain, row.provider, row.link].join("/");
+  [row.target, row.toolchain, row.provider, row.link, row.library].join("/");
 
 test("each row is a distinct combination with its derived link kind", () => {
   const keys = nativeCombinations.map(key);
@@ -131,8 +131,10 @@ test("only a row with a recorded native run is executed", () => {
   assert.deepEqual(
     nativeCombinations.filter((row) => row.status === "pending").map(key),
     [
-      "macos-aarch64/host-cc/system/dynamic",
-      "macos-aarch64/host-cc/bundled/static",
+      "macos-aarch64/host-cc/system/dynamic/default",
+      "macos-aarch64/host-cc/bundled/static/default",
+      "macos-aarch64/zig/system/dynamic/CommonCrypto",
+      "macos-aarch64/host-cc/system/dynamic/CommonCrypto",
     ],
   );
 });
@@ -427,4 +429,25 @@ test("a build without native inputs reaches an unnamed toolchain", async () => {
   assert.equal(result.exitStatus, 1);
   assert.doesNotMatch(result.stderr, /have no row/u);
   assert.deepEqual(state.touched, ["read"]);
+});
+
+test("a digest bridge requires its own library row", () => {
+  const input = adapter("digest_bridge.c");
+  assert.ok(input.kind === "ffi-adapter");
+  const rows = (name: TargetName) =>
+    requireNativeCombinations(
+      { generatedInputs: [{ ...input, logicalHeader: "digest_bridge.h" }] },
+      describeTarget(name),
+      { adapter: "zig" },
+      "checked",
+    );
+  assert.deepEqual(
+    rows("linux-x86_64-gnu").map((row) => row.library),
+    ["default", "libcrypto"],
+  );
+  assert.deepEqual(
+    rows("macos-aarch64").map((row) => row.library),
+    ["default", "CommonCrypto"],
+  );
+  assert.throws(() => rows("linux-aarch64-musl"), /library 'libcrypto'/u);
 });

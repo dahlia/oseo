@@ -41,6 +41,7 @@ const nativeHelpers = new Set([
   "buildClockProgram",
   "runClockProbe",
   "runClockScheduler",
+  "withDigestProbe",
   "nativeToolchain",
 ]);
 const processHelpers = new Set([
@@ -341,6 +342,7 @@ function nativeCall(
     name === "buildHostCcFixture" ||
     name === "buildClockProgram" ||
     name === "runClockProbe" ||
+    name === "withDigestProbe" ||
     name === "runClockScheduler"
   ) {
     return true;

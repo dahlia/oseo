@@ -734,3 +734,7 @@ families:
     owner: tests/property/ffi-regexp.property.test.ts
     start: 0x6000bc00
     end: 0x6000bcff
+  - family: ffi-digest
+    owner: tests/property/ffi-digest.property.test.ts
+    start: 0x6000bd00
+    end: 0x6000bdff
