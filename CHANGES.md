@@ -6,6 +6,12 @@ Version 0.2.0
 
 To be released.
 
+ -  The CLI identifies module files by real path. Links to one file are one
+    module, and a query on an import no longer creates another instance.
+ -  `run` and `build` report every failure in a module graph, with notes on
+    the cause and the importing files.
+ -  An invalid or unreadable *package.json* above a source file fails the
+    build.
  -  `encodeURI()` and `encodeURIComponent()` use a scan written in
     TypeScript and generated into the bundled C runtime.
  -  Importing `oseo:private/string` from user code reports the missing

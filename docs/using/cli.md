@@ -302,9 +302,11 @@ module entry has no import or export declaration, such as a module whose
 only module-specific syntax is top-level `await`; goal-symbol sniffing
 cannot distinguish every such source from a script.
 
-Relative `./` and `../` imports resolve against the entry's canonical
-`file:` URL. Bare specifiers and *package.json* resolution remain
-unsupported.
+Relative `./` and `../` imports resolve against the real path of the importing
+file, after symbolic links are followed. Every path to one file, with or without
+a query, is the same module. Bare specifiers and *package.json* resolution
+remain unsupported, but the nearest *package.json* above each file must be
+readable and valid.
 
 `import()` with one string literal argument resolves during the build, in a
 module and in a script entry alike; a script resolves it against its own
@@ -344,6 +346,10 @@ Source and host diagnostics begin with this form:
 ~~~~ text
 <sourceId>:<line>:<column>: error[<code>]: <message>
 ~~~~
+
+A build of a module graph reports every failure it found. Indented lines that
+start with `note:` can follow a diagnostic. They classify the failure and list
+the imports that led to it.
 
 The current diagnostic classes are:
 

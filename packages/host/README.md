@@ -15,30 +15,37 @@ import from `@oseo/host`.
 Load a module graph
 -------------------
 
-Pair `createFileModuleLoader()` with `fileModuleResolver` to load a file
-entry point and follow relative imports. The resolver does not use Node.js
-or Deno package resolution. The loader classifies paths ending in `.json`
-as JSON modules; the compiler checks their import attributes and contents.
+Use `createFileModuleResolution()` to load a file entry point and follow
+relative imports. It identifies each module by the real path of its file, so
+two links to one file are one module. Create a new `createPackageIndex()` for
+every build: an index keeps what it first observed. Installed packages are
+not resolved yet. Paths ending in `.json` are JSON modules; the compiler checks
+their import attributes and contents.
 
 Add `@oseo/compiler` and `@oseo/parser-babel` to your project to run this
 example. Save it as *inspect.mjs* beside the *main.js* you want to load.
-On Deno, use `createDenoHost()` and grant read access to the source files.
+On Deno, grant read access to the source files.
 
 ~~~~ js
 import { buildModuleGraph } from "@oseo/compiler";
 import {
-  createFileModuleLoader,
-  createNodeHost,
-  fileModuleResolver,
+  createFileModuleResolution,
+  createPackageIndex,
 } from "@oseo/host";
 import { babelModuleFrontend } from "@oseo/parser-babel";
 
-const host = createNodeHost();
+const files = createFileModuleResolution(createPackageIndex());
+const entry = await files.resolveEntry(
+  new URL("./main.js", import.meta.url).href,
+);
+if (entry.canonicalId === undefined) {
+  throw new Error(JSON.stringify(entry.diagnostics));
+}
 const { diagnostics, graph } = await buildModuleGraph(
   babelModuleFrontend,
-  createFileModuleLoader(host),
-  fileModuleResolver,
-  new URL("./main.js", import.meta.url).href,
+  files.loader,
+  files.resolver,
+  entry.canonicalId,
 );
 
 if (graph === undefined) {
@@ -46,6 +53,11 @@ if (graph === undefined) {
 }
 console.log(`Loaded ${graph.modules.length} modules`);
 ~~~~
+
+`createFileModuleLoader()` and `fileModuleResolver` compare URLs and read
+through a compiler host. Use them when the host supplies its own text or the
+URLs name no file. `readsLocalFiles()` tells whether a host reads the files that
+an index would.
 
 
 Native builds
