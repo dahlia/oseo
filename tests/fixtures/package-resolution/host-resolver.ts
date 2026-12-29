@@ -19,6 +19,7 @@
 import { realpath } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
+import type { Diagnostic } from "../../../packages/compiler/src/index.ts";
 import {
   createFileModuleResolution,
   createPackageIndex,
@@ -82,6 +83,18 @@ const formats: ReadonlySet<string> = new Set([
   "native-addon",
 ]);
 
+/** The class of a lookup that selected no file. */
+export function hostFailure(finding: Diagnostic | undefined): {
+  readonly failure: ResolutionFailure;
+} {
+  const reason = finding?.packageProvenance?.classification.reason ?? "";
+  const failure = failures[reason];
+  if (failure == null) {
+    throw new Error(`Unclassified finding: ${JSON.stringify(finding)}`);
+  }
+  return { failure };
+}
+
 /** Reduce a result to what both resolvers must agree on. */
 export async function hostOutcome(
   result: HostResolution,
@@ -95,11 +108,7 @@ export async function hostOutcome(
     const path = await realpath(new URL(fileIdentity(selected)));
     return { file: fileIdentity(pathToFileURL(path).href) };
   }
-  const failure = failures[reason];
-  if (failure == null) {
-    throw new Error(`Unclassified host result: ${JSON.stringify(result)}`);
-  }
-  return { failure };
+  return hostFailure(finding);
 }
 
 /**

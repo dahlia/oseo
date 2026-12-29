@@ -103,7 +103,7 @@ test("generated exports maps select what Node.js selects", async () => {
         domain: "exports maps with patterns, conditions, and target arrays",
         numRuns: 300,
         seed: 0x6000_a300,
-        sizeLimit: "6 keys, 4 entries a level, 4 levels, 14 requests",
+        sizeLimit: "6 keys, 4 entries a level, 4 levels, 13 requests",
       },
     ),
   );

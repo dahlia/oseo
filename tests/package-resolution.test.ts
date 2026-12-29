@@ -39,6 +39,7 @@ import {
 } from "./fixtures/package-resolution/build.ts";
 import { treeUrl } from "./fixtures/package-resolution/generators.ts";
 import {
+  hostFailure,
   hostOutcome,
   openResolver,
   resolveSpecifier,
@@ -130,13 +131,14 @@ async function assertNodeAgrees(
     })),
   );
   for (const [index, request] of trace.requests.entries()) {
-    const outcome = oracleOutcome(answers[index]!);
-    const where = `${request.specifier} from ${request.referrer.id}`;
-    if (request.canonicalId != null) {
-      assert.deepEqual(outcome, { file: request.canonicalId }, where);
-    } else {
-      assert.ok("failure" in outcome, where);
-    }
+    const failure = trace.failures.find((value) => value.request === index);
+    assert.deepEqual(
+      request.canonicalId == null
+        ? hostFailure(failure?.diagnostic)
+        : { file: request.canonicalId },
+      oracleOutcome(answers[index]!),
+      `${request.specifier} from ${request.referrer.id}`,
+    );
   }
 }
 

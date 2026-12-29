@@ -91,7 +91,8 @@ Defects found
 -------------
 
 The first run found four defects in *packages/host/src/package-target.ts*. The
-coordinator confirmed all four, and PKG-3A fixed them. No expectation changed.
+coordinator confirmed all four, and PKG-3A fixed them. No expectation for these
+cases changed.
 
 | Manifest                                                         | Node.js 24.22.3    | Resolver before the fix |
 | ---------------------------------------------------------------- | ------------------ | ----------------------- |
@@ -103,6 +104,11 @@ coordinator confirmed all four, and PKG-3A fixed them. No expectation changed.
 In the last three, only an invalid package target may continue to the next array
 entry. An encoded separator, a malformed package name, and an invalid wildcard
 substitution are other errors.
+
+One other expectation did change. The first version of the differences test took
+the class of `"exports": false` from the resolver, which then reported an
+invalid target. The same fix made it `not-exported`, which is what Node.js's
+published algorithm gives, and the test now expects that.
 
 
 Observations
