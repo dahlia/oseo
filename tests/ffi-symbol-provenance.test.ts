@@ -337,11 +337,13 @@ int api(void) __attribute__((ifunc("resolve")));
     sources: {
       "a.c": `static int chosen(void) { return 1; }
 static int (*resolve(void))(void) { return chosen; }
-static int inner(void) __attribute__((ifunc("resolve")));
-int api(void) { return inner(); }
+static int _sub_I_00099_77(void) __attribute__((ifunc("resolve")));
+void __asan_init(void);
+int api(void) { __asan_init(); return _sub_I_00099_77(); }
 `,
     },
-    reason: /runs inner outside any binding/u,
+    // The exemption for sanitizer constructors does not cover resolvers.
+    reason: /runs _sub_I_00099_77 outside any binding/u,
     only: "linux-x86_64-gnu",
   },
   {
@@ -351,6 +353,11 @@ int variant(void) { return 1; }
 `,
     },
     reason: /definition of open\$NOCANCEL, .*system libraries/u,
+    only: "macos-aarch64",
+  },
+  {
+    sources: { "a.c": `int stub __asm__("dyld_stub_binder") = 1;\n` },
+    reason: /definition of asm:dyld_stub_binder, .*system libraries/u,
     only: "macos-aarch64",
   },
   {
@@ -553,10 +560,10 @@ console.log([1, 2].map((v) => v + new Box().v));
 test("the Darwin list covers AArch64 C names", () => {
   const names = darwinNames(`exports:
   - targets:         [ x86_64-macos ]
-    symbols:         [ _intel_only ]
+    symbols:         [ _intel_only, intel_stub ]
   - targets:         [ x86_64-macos, arm64e-macos ]
     symbols:         [ '$ld$hide$os10.4$_gone', '_open$NOCANCEL',
-                       _shared ]
+                       _shared, stub_binder ]
     weak-symbols:    [ _weakly ]
     objc-classes:    [ NSThing ]
 `);
@@ -565,6 +572,7 @@ test("the Darwin list covers AArch64 C names", () => {
     [
       "open",
       "shared",
+      "asm:stub_binder",
       "weakly",
       "OBJC_CLASS_$_NSThing",
       "OBJC_METACLASS_$_NSThing",

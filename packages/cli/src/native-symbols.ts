@@ -312,9 +312,9 @@ function elfName(raw: string) {
  */
 function dropSanitizerInitializers(
   initializers: readonly string[],
-  symbols: readonly NativeObjectSymbol[],
+  names: readonly string[],
 ): readonly string[] {
-  if (!symbols.some((s) => s.name === "__asan_init")) return initializers;
+  if (!names.includes("__asan_init")) return initializers;
   return initializers.filter(
     (name) =>
       !/^(?:_sub_[DI]_00099_\d+|asan\.module_[cd]tor)$/u.test(name) &&
@@ -378,9 +378,9 @@ function readElfObject(
   }
   // The resolver of a GNU indirect function runs before main, even when the
   // function is static.
-  initializers.push(
-    ...all.filter((s) => s.type === 10 && s.section !== 0).map((s) => s.raw),
-  );
+  const resolvers = all
+    .filter((s) => s.type === 10 && s.section !== 0)
+    .map((s) => s.raw);
   const symbols = all
     .filter((symbol) => symbol.bind !== 0 && symbol.raw !== "")
     .map((symbol): NativeObjectSymbol => {
@@ -404,7 +404,13 @@ function readElfObject(
     });
   return {
     symbols,
-    initializers: dropSanitizerInitializers(initializers, symbols),
+    initializers: [
+      ...dropSanitizerInitializers(
+        initializers,
+        symbols.map((s) => s.name),
+      ),
+      ...resolvers,
+    ],
     linkerDirectives,
   };
 }
@@ -515,16 +521,14 @@ function readMachObject(
     initializers.push(...(names.length ? names : [section.name]));
   }
   // N_SYMBOL_RESOLVER also marks static functions.
-  initializers.push(
-    ...file.symbols
-      .filter(
-        (s) =>
-          (s.type & 0xe0) === 0 &&
-          (s.type & 0xe) !== 0 &&
-          (s.description & 0x100) !== 0,
-      )
-      .map((s) => machName(s.raw)),
-  );
+  const resolvers = file.symbols
+    .filter(
+      (s) =>
+        (s.type & 0xe0) === 0 &&
+        (s.type & 0xe) !== 0 &&
+        (s.description & 0x100) !== 0,
+    )
+    .map((s) => machName(s.raw));
   const symbols = file.symbols
     // Skip debugger records and symbols without N_EXT.
     .filter((s) => (s.type & 0xe0) === 0 && (s.type & 1) !== 0)
@@ -547,7 +551,13 @@ function readMachObject(
     });
   return {
     symbols,
-    initializers: dropSanitizerInitializers(initializers, symbols),
+    initializers: [
+      ...dropSanitizerInitializers(
+        initializers,
+        symbols.map((s) => s.name),
+      ),
+      ...resolvers,
+    ],
     linkerDirectives: file.linkerDirectives,
   };
 }

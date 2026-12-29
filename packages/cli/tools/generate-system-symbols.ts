@@ -107,6 +107,8 @@ export function darwinNames(stubs: string): ReadonlySet<string> {
       // Linker directives start with `$`. A suffix such as `$NOCANCEL`
       // selects a variant of the same C function.
       if (name.startsWith("_")) names.add(name.slice(1).split("$")[0]!);
+      // The object reader marks a name that C cannot spell in the same way.
+      else if (!name.startsWith("$") && name !== "") names.add(`asm:${name}`);
     }
   }
   return names;
@@ -166,7 +168,7 @@ async function muslNames(zig: string): Promise<ReadonlySet<string>> {
 function render(names: Iterable<string>): string {
   const lines = [""];
   for (const name of [...names].toSorted()) {
-    if (!/^[A-Za-z0-9_$]+$/u.test(name))
+    if (!/^(?:asm:)?[A-Za-z0-9_$]+$/u.test(name))
       throw new Error(`Unexpected system symbol name: ${name}.`);
     const line = lines.at(-1)!;
     if (line !== "" && line.length + 1 + name.length <= 80)
