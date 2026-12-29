@@ -34,6 +34,8 @@ import type { FileTree, Json, Manifest } from "./trees.ts";
  *  -  directories named *node_modules* directly below another one;
  *  -  requests and legacy `main` fields that end in a slash;
  *  -  an empty string as an external target;
+ *  -  a dot or *node_modules* segment that a pattern passes to a package
+ *     with `exports`;
  *  -  selected files outside their package or below its *node_modules*.
  */
 export interface ResolutionCase {
@@ -328,6 +330,9 @@ const externalTargets = [
   "%61bsent",
 ] as const;
 
+/** The target that passes its capture to a package with `exports`. */
+const forwardingTarget = JSON.stringify("dep/f/*");
+
 /** A package whose `imports` lead to its own files and to dependencies. */
 export const importsCase: fc.Arbitrary<ResolutionCase> = fc
   .record({
@@ -347,12 +352,13 @@ export const importsCase: fc.Arbitrary<ResolutionCase> = fc
   })
   .map(({ dependencyExports, extraConditions, imports, ownExports }) => {
     const owner = "node_modules/owner";
+    const isForwarding = JSON.stringify(imports).includes(forwardingTarget);
     return {
       extraConditions,
-      requests: importRequests.map((specifier) =>
+      requests: importRequests
         // Dependencies are found from the manifest, not from this directory.
-        caseRequest(`${owner}/lib/a.js`, specifier),
-      ),
+        .map((specifier) => caseRequest(`${owner}/lib/a.js`, specifier))
+        .filter(({ hasInvalidSegment }) => !hasInvalidSegment || !isForwarding),
       tree: {
         files: {
           ...inDirectory(owner, {

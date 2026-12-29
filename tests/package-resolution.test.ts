@@ -779,11 +779,20 @@ const divergences = {
     oseo: "node_modules/legacy/index.js",
     specifier: "legacy",
   },
-  // Node.js reads a map only from a string, an array, or an object.
+  // Node.js reads a map only from a string, an array, or an object. Its
+  // published algorithm has no such step, and finds no export here.
   "exports that are not a map": {
     node: "node_modules/boolean/index.js",
-    oseo: { failure: "invalid-name" },
+    oseo: { failure: "no-target" },
     specifier: "boolean",
+  },
+  // Oseo checks a subpath before it opens the package, which ends the
+  // request. Node.js finds the invalid target first and tries the next entry.
+  "a refused segment before an invalid target": {
+    importer: "node_modules/forward/index.js",
+    node: "node_modules/forward/index.js",
+    oseo: { failure: "invalid-name" },
+    specifier: "#x",
   },
   "a data URL": {
     node: "data:text/javascript,",
@@ -819,6 +828,11 @@ test("the documented differences from Node.js are still there", async () => {
         "node_modules/events/package.json": esm("events"),
         "node_modules/boolean/index.js": "",
         "node_modules/boolean/package.json": esm("boolean", { exports: false }),
+        "node_modules/forward/index.js": "",
+        "node_modules/forward/package.json": esm("forward", {
+          exports: { "./*": "/index.js" },
+          imports: { "#x": ["forward/node_modules/a.js", "./index.js"] },
+        }),
         "node_modules/legacy/index.js": "",
         "node_modules/legacy/lib.js": "",
         "node_modules/legacy/package.json": esm("legacy", { main: "lib/" }),
@@ -877,6 +891,61 @@ test("the documented differences from Node.js are still there", async () => {
       });
     },
   );
+});
+
+test("primitive exports end an external array", async () => {
+  // Node.js reads a number or boolean as if the field were absent. ADR 0033
+  // finds no export, which does not lead to the next entry. A string without
+  // "./" is an invalid package target for both, so the next entry is tried.
+  const cases: readonly (readonly [Json, string, string | undefined])[] = [
+    [false, "node_modules/primitive/index.js", undefined],
+    [true, "node_modules/primitive/index.js", undefined],
+    [0, "node_modules/primitive/index.js", undefined],
+    [7, "node_modules/primitive/index.js", undefined],
+    ["index.js", "own.js", "own.js"],
+  ];
+  await withNodeOracle(async (oracle) => {
+    for (const [exports, node, oseo] of cases) {
+      const tree: FileTree = {
+        files: {
+          "main.js": "",
+          "node_modules/primitive/index.js": "",
+          "node_modules/primitive/package.json": esm("primitive", { exports }),
+          "own.js": "",
+          "package.json": esm("app", {
+            imports: { "#x": ["primitive", "./own.js"] },
+          }),
+        },
+      };
+      await withTree(tree, async (root) => {
+        const resolution = openResolver();
+        const importer = treeUrl(root, "main.js");
+        const [answer] = await oracle.resolve([
+          {
+            conditions: resolution.resolver.activeConditions,
+            importer,
+            specifier: "#x",
+          },
+        ]);
+        const name = JSON.stringify(exports);
+        assert.deepEqual(
+          oracleOutcome(answer!),
+          { file: treeUrl(root, node) },
+          name,
+        );
+        const outcome = await hostOutcome(
+          await resolveSpecifier(resolution, importer, "#x"),
+        );
+        assert.deepEqual(
+          outcome,
+          oseo == null
+            ? { failure: "no-target" }
+            : { file: treeUrl(root, oseo) },
+          name,
+        );
+      });
+    }
+  });
 });
 
 const declaration = `// @oseo-ffi-version 1

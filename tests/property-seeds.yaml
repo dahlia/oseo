@@ -743,3 +743,8 @@ families:
     owner: tests/property/ffi-read-at.property.test.ts
     start: 0x6000be00
     end: 0x6000beff
+  # 0x6000a300: exports maps; 0x6000a301: imports maps; 0x6000a302: installs.
+  - family: host-package-resolution
+    owner: packages/host/tests/package-resolution.property.test.ts
+    start: 0x6000a300
+    end: 0x6000a3ff
