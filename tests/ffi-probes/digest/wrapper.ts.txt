@@ -1,0 +1,53 @@
+import { create, start, failed } from "./digest.ffi.js";
+import { offerOperation } from "oseo:private/operation";
+import {
+  createPromise,
+  rejectPromise,
+  throwError,
+  throwTypeError,
+} from "oseo:private/realm";
+
+export function digest(algorithm, data, snapshot, mode: number) {
+  const promise = createPromise();
+  let fallback;
+  try {
+    throwError("SHA-256 failed");
+  } catch (error) {
+    error.name = "OperationError";
+    fallback = error;
+  }
+  let pair;
+  try {
+    // Convert the union before the BufferSource. Read a dictionary later.
+    const dictionary = algorithm !== null &&
+      (typeof algorithm === "object" || typeof algorithm === "function");
+    const id = dictionary ? algorithm : `${algorithm}`;
+    pair = snapshot(data);
+    if (pair === null) throwTypeError("Expected an unshared BufferSource");
+    const name = dictionary ? `${id.name}` : id;
+    if (name.length !== 7 ||
+        (name[0] !== "S" && name[0] !== "s") ||
+        (name[1] !== "H" && name[1] !== "h") ||
+        (name[2] !== "A" && name[2] !== "a") ||
+        name[3] !== "-" || name[4] !== "2" ||
+        name[5] !== "5" || name[6] !== "6") throw fallback;
+  } catch (error) {
+    rejectPromise(promise, error);
+    return promise;
+  }
+
+  // Reserve the delivery task before any provider or job preparation.
+  offerOperation(promise, fallback, null);
+  const context = create();
+  let status = 1;
+  if (context !== null) {
+    try {
+      status = start(context, pair[0], pair[1], mode);
+    } finally {
+      context.close();
+    }
+  }
+  // No job claimed the offer. Use it to deliver only the failure.
+  if (status !== 0) failed();
+  return promise;
+}

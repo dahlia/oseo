@@ -54,6 +54,8 @@ export interface NativeCombination {
   readonly toolchain: string;
   readonly provider: NativeProviderKind;
   readonly link: NativeLinkKind;
+  /** Additional system library required by a private bridge, if any. */
+  readonly library: "default" | "libcrypto" | "CommonCrypto";
   readonly configurations: readonly NativeBuildConfiguration[];
   readonly status: NativeCombinationStatus;
 }
@@ -69,12 +71,14 @@ function row(
   link: NativeLinkKind,
   configurations: readonly NativeBuildConfiguration[],
   status: NativeCombinationStatus,
+  library: NativeCombination["library"] = "default",
 ): NativeCombination {
   return Object.freeze({
     target,
     toolchain,
     provider,
     link,
+    library,
     configurations: Object.freeze([...configurations]),
     status,
   });
@@ -100,6 +104,42 @@ export const nativeCombinations: readonly NativeCombination[] = Object.freeze([
   row("macos-aarch64", "zig", "sdk", "static", both, "link-only"),
   row("macos-aarch64", "host-cc", "system", "dynamic", checked, "pending"),
   row("macos-aarch64", "host-cc", "bundled", "static", checked, "pending"),
+  row(
+    "linux-x86_64-gnu",
+    "zig",
+    "system",
+    "dynamic",
+    both,
+    "executed",
+    "libcrypto",
+  ),
+  row(
+    "linux-x86_64-gnu",
+    "host-cc",
+    "system",
+    "dynamic",
+    checked,
+    "executed",
+    "libcrypto",
+  ),
+  row(
+    "macos-aarch64",
+    "zig",
+    "system",
+    "dynamic",
+    both,
+    "pending",
+    "CommonCrypto",
+  ),
+  row(
+    "macos-aarch64",
+    "host-cc",
+    "system",
+    "dynamic",
+    checked,
+    "pending",
+    "CommonCrypto",
+  ),
 ]);
 
 /** A build whose native inputs need a row that the matrix does not list. */
@@ -161,7 +201,27 @@ export function requireNativeCombinations(
   const admitted: NativeCombination[] = [];
   const missing: string[] = [];
   const adapter = toolchain.adapter;
-  for (const provider of nativeProviderKinds(runtime)) {
+  const required = nativeProviderKinds(runtime).map(
+    (provider): Pick<NativeCombination, "provider" | "library"> => ({
+      provider,
+      library: "default",
+    }),
+  );
+  // A bundled bridge also needs its platform provider. A libc row alone
+  // must never admit that dependency, particularly on static musl.
+  if (
+    runtime.generatedInputs?.some(
+      (input) =>
+        input.kind === "ffi-adapter" &&
+        input.logicalHeader === "digest_bridge.h",
+    )
+  ) {
+    required.push({
+      provider: "system",
+      library: target.name === "macos-aarch64" ? "CommonCrypto" : "libcrypto",
+    });
+  }
+  for (const { provider, library } of required) {
     const link = nativeLinkKind(target, provider);
     const found = nativeCombinations.find(
       (candidate) =>
@@ -169,6 +229,7 @@ export function requireNativeCombinations(
         candidate.toolchain === adapter &&
         candidate.provider === provider &&
         candidate.link === link &&
+        candidate.library === library &&
         candidate.configurations.includes(configuration),
     );
     if (found != null) {
@@ -178,6 +239,7 @@ export function requireNativeCombinations(
     missing.push(
       `target '${target.name}', toolchain '${adapter ?? "(unnamed)"}', ` +
         `provider kind '${provider}', link kind '${link}', ` +
+        (library === "default" ? "" : `library '${library}', `) +
         `build configuration '${configuration}'`,
     );
   }

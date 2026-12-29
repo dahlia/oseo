@@ -76,6 +76,7 @@ const inventory = (name: string) =>
 function laneRows(target: TargetDescription): readonly NativeCombination[] {
   return nativeCombinations.filter(
     (row) =>
+      row.library === "default" &&
       row.target === target.name &&
       row.toolchain === nativeToolchain.adapter &&
       row.configurations.includes(nativeBuildConfiguration),
@@ -299,7 +300,7 @@ function assertRows(
   if (!hostCcLane) assert.deepEqual(image.libraries, zigLibraries[target.name]);
 }
 
-test("the lane runs every row of its host target", { skip }, async () => {
+test("the lane runs its host’s default rows", { skip }, async () => {
   await scratch(async (directory) => {
     const target = nativeTarget!;
     const rows = laneRows(target);
@@ -339,7 +340,7 @@ test("the lane runs every row of its host target", { skip }, async () => {
 });
 
 test(
-  "the lane cross-links every row of the other targets",
+  "the lane cross-links every default row of the other targets",
   { skip: crossSkip },
   async () => {
     await scratch(async (directory) => {
