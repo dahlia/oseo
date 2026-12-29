@@ -79,12 +79,13 @@ export async function withTree<T>(
   tree: FileTree,
   use: (root: string) => Promise<T>,
 ): Promise<T> {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "oseo-package-")));
+  const directory = await mkdtemp(join(tmpdir(), "oseo-package-"));
   try {
+    const root = await realpath(directory);
     await writeTree(root, tree);
     return await use(root);
   } finally {
-    await rm(root, { force: true, recursive: true });
+    await rm(directory, { force: true, recursive: true });
   }
 }
 

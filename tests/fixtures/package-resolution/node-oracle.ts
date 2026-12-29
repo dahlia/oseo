@@ -164,3 +164,13 @@ export function oracleOutcome(answer: OracleAnswer): ResolutionOutcome {
   }
   return { failure };
 }
+
+/**
+ * The conditions that ADR 0033 activates, besides `default`. This list is
+ * written out so that the resolver's own list is checked, not repeated.
+ */
+export function adrConditions(
+  extraConditions: readonly string[] = [],
+): readonly string[] {
+  return [...new Set(["import", "oseo", ...extraConditions])].toSorted();
+}

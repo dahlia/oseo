@@ -36,6 +36,7 @@ import {
   resolveSpecifier,
 } from "../../../tests/fixtures/package-resolution/host-resolver.ts";
 import {
+  adrConditions,
   oracleOutcome,
   withNodeOracle,
   type NodeOracle,
@@ -59,9 +60,11 @@ async function agreesWithNode(
 ): Promise<void> {
   await withTree(tree, async (root) => {
     const resolution = openResolver(extraConditions);
+    const conditions = adrConditions(extraConditions);
+    assert.deepEqual(resolution.resolver.activeConditions, conditions);
     const answers = await oracle.resolve(
       requests.map(({ importer, specifier }) => ({
-        conditions: resolution.resolver.activeConditions,
+        conditions,
         importer: treeUrl(root, importer),
         specifier,
       })),

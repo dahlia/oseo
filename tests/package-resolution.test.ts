@@ -46,6 +46,7 @@ import {
 } from "./fixtures/package-resolution/host-resolver.ts";
 import { diamond } from "./fixtures/package-resolution/installation.ts";
 import {
+  adrConditions,
   oracleOutcome,
   withNodeOracle,
   type NodeOracle,
@@ -123,9 +124,11 @@ async function assertNodeAgrees(
   oracle: NodeOracle,
   trace: ModuleResolutionTrace,
 ): Promise<void> {
+  const conditions = adrConditions();
+  assert.deepEqual(trace.conditions.active, conditions);
   const answers = await oracle.resolve(
     trace.requests.map(({ referrer, specifier }) => ({
-      conditions: trace.conditions.active,
+      conditions,
       importer: referrer.id,
       specifier,
     })),
@@ -336,7 +339,9 @@ test("a workspace package is one instance in either order", async () => {
         }
       });
       const [direct, bare] = builds.map(({ trace }) =>
-        moduleFacts(trace).filter(({ id }) => id.includes("/packages/")),
+        moduleFacts(trace).filter(({ id }) =>
+          local(root, id).startsWith("packages/"),
+        ),
       );
       assert.equal(direct?.length, 3);
       assert.deepEqual(direct, bare);
@@ -484,7 +489,7 @@ test("a package cannot select files outside itself", async () => {
     {
       files: {
         [`${dep}/index.js`]: "export {};\n",
-        [`${dep}/node_modules/inner/index.js`]: "export {};\n",
+        [`${dep}/node_modules/inner/index.mjs`]: "export {};\n",
         [`${dep}/package.json`]: esm("dep", { exports: { "./*": "./*" } }),
         "main.js": "",
         "outside.js": "export {};\n",
@@ -492,7 +497,7 @@ test("a package cannot select files outside itself", async () => {
       },
       links: {
         [`${dep}/escape.js`]: "../../outside.js",
-        [`${dep}/inner.js`]: "node_modules/inner/index.js",
+        [`${dep}/inner.mjs`]: "node_modules/inner/index.mjs",
         [`${dep}/same.js`]: "index.js",
       },
     },
@@ -501,7 +506,7 @@ test("a package cannot select files outside itself", async () => {
       await withNodeOracle(async (oracle) => {
         for (const [file, target] of [
           ["escape.js", "outside.js"],
-          ["inner.js", `${dep}/node_modules/inner/index.js`],
+          ["inner.mjs", `${dep}/node_modules/inner/index.mjs`],
         ] as const) {
           await writeFile(main, `import "dep/${file}";\n`);
           const { exitStatus, trace } = await observe(main);
@@ -513,9 +518,10 @@ test("a package cannot select files outside itself", async () => {
           );
           const provenance = trace.failures[0]?.diagnostic.packageProvenance;
           assert.equal(provenance?.package?.name, "dep");
+          assert.equal(provenance.classification.reason, "outside-package");
           const [answer] = await oracle.resolve([
             {
-              conditions: trace.conditions.active,
+              conditions: adrConditions(),
               importer: treeUrl(root, "main.js"),
               specifier: `dep/${file}`,
             },
@@ -856,7 +862,7 @@ test("the documented differences from Node.js are still there", async () => {
             {
               ...(nodeConditions === true
                 ? null
-                : { conditions: resolution.resolver.activeConditions }),
+                : { conditions: adrConditions() }),
               importer,
               specifier,
             },
@@ -924,7 +930,7 @@ test("primitive exports end an external array", async () => {
         const importer = treeUrl(root, "main.js");
         const [answer] = await oracle.resolve([
           {
-            conditions: resolution.resolver.activeConditions,
+            conditions: adrConditions(),
             importer,
             specifier: "#x",
           },
