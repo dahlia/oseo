@@ -1029,7 +1029,7 @@ function isModuleSource(
   sourcePath: string,
 ): boolean {
   if (
-    identity?.root.observation?.package?.rootUrl != null ||
+    identity?.installed ||
     hasModulePathIntent(sourcePath) ||
     (identity != null && hasModulePathIntent(identity.canonicalId))
   ) {
@@ -2734,6 +2734,8 @@ export async function runNativeCli(
  * mismatch raises `PreparedNativeRuntimeMismatchError` before linking.
  */
 export interface NativeRuntimeComposition {
+  /** A local directory containing project inputs installed by a host. */
+  readonly projectRootUrl?: string;
   /** Any embedder can opt in. Released commands leave the preview closed. */
   readonly experimentalUserFfi?: boolean;
   /**
@@ -2834,6 +2836,7 @@ export async function executeCliInvocation(
     host,
     runtimeInput.abiVersion,
     invocation.extraConditions,
+    composition.projectRootUrl,
   );
   let entry: EntryFile;
   try {

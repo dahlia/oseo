@@ -134,6 +134,10 @@ test("installed entries use module goal and reject CommonJS", async () => {
     const rejected = await runNativeCli(request, host);
     assert.equal(rejected.exitStatus, 1);
     assert.match(rejected.stderr, /commonjs-entry/u);
+    const project = await runNativeCli(request, host, undefined, undefined, {
+      projectRootUrl: pathToFileURL(pkg).href,
+    });
+    assert.equal(project.exitStatus, 0, project.stderr);
     await writeFile(join(pkg, "package.json"), '{"type":"module"}');
     const traces: ModuleResolutionTrace[] = [];
     const built = await runNativeCli(request, host, undefined, undefined, {
@@ -143,6 +147,39 @@ test("installed entries use module goal and reject CommonJS", async () => {
     });
     assert.equal(built.exitStatus, 0, built.stderr);
     assert.equal(traces[0]?.visits[0]?.format, "esm");
+  });
+});
+
+test("project format follows links in both directions", async () => {
+  await withInstall(async (root, pkg) => {
+    const sibling = pkg + "-other";
+    await mkdir(sibling);
+    const project = join(root, "project");
+    await symlink(pkg, project, "dir");
+    for (const location of [pkg, sibling]) {
+      // eslint-disable-next-line no-await-in-loop -- Make both files ambiguous.
+      await writeFile(join(location, "real.js"), "console.log(this);");
+    }
+    const linkedIn = join(sibling, "in.js");
+    const linkedOut = join(pkg, "out.js");
+    await symlink(join(pkg, "real.js"), linkedIn);
+    await symlink(join(sibling, "real.js"), linkedOut);
+    const build = (entry: string) =>
+      runNativeCli(
+        {
+          args: ["build", "--dump-mir", entry],
+          version: "test",
+        },
+        host,
+        undefined,
+        undefined,
+        { projectRootUrl: pathToFileURL(project).href },
+      );
+    const accepted = await build(linkedIn);
+    assert.equal(accepted.exitStatus, 0, accepted.stderr);
+    const rejected = await build(linkedOut);
+    assert.equal(rejected.exitStatus, 1);
+    assert.match(rejected.stderr, /commonjs-entry/u);
   });
 });
 
@@ -209,7 +246,7 @@ test(
         : false,
   },
   async () => {
-    await withInstall(async (root) => {
+    await withInstall(async (root, pkg) => {
       const entry = join(root, "entry.ts");
       const manifest = join(root, "ffi.json");
       const wrapper = join(root, "lib", "wrapper.ts");
@@ -240,7 +277,7 @@ test(
         wrapper,
         'import {scale} from "../bytes.ffi.js"; scale(1,2);',
       );
-      const build = () =>
+      const build = (projectRootUrl?: string) =>
         runNativeCli(
           {
             args: ["build", "--module", "--dump-mir", "--ffi", manifest, entry],
@@ -249,7 +286,10 @@ test(
           host,
           undefined,
           undefined,
-          { experimentalUserFfi: true },
+          {
+            experimentalUserFfi: true,
+            ...(projectRootUrl == null ? null : { projectRootUrl }),
+          },
         );
       await writeFile(entry, 'import "./lib/wrapper.ts";');
       const direct = await build();
@@ -261,6 +301,11 @@ test(
       const linked = await build();
       assert.equal(linked.exitStatus, 1);
       assert.match(linked.stderr, /Only root project modules/u);
+      await writeFile(join(pkg, "caller.js"), 'import "../../lib/wrapper.ts";');
+      await writeFile(entry, 'import "./node_modules/pkg/caller.js";');
+      const exempt = await build(pathToFileURL(pkg).href);
+      assert.equal(exempt.exitStatus, 1);
+      assert.match(exempt.stderr, /Only root project modules/u);
     });
   },
 );

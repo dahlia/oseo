@@ -97,6 +97,8 @@ interface FileDiagnostic extends Diagnostic {
 }
 
 interface FileResolutionResult extends ModuleResolutionResult {
+  /** Whether the installed format policy selected the entry goal. */
+  readonly installed?: true;
   readonly diagnostics: readonly FileDiagnostic[];
   readonly observation?: FileObservation;
 }
@@ -109,6 +111,12 @@ interface FileLoadResult extends ModuleLoadResult {
 /** Compose the index with the existing builtin identity policy. */
 export interface FileModuleResolutionOptions {
   readonly runtimeAbiVersion?: string;
+  /**
+   * Treat direct files in this existing tree as project sources even
+   * inside an install. Nested dependencies retain installed formats.
+   * Ownership, manifest scope and private entry checks are unchanged.
+   */
+  readonly projectRootUrl?: string;
   /** Additional executable conditions. The types condition is forbidden. */
   readonly extraConditions?: readonly string[];
 }
@@ -178,7 +186,7 @@ function isManifestObject(
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 
-function isString(value: string | undefined): value is string {
+function isString(value: string | Failure | undefined): value is string {
   return typeof value === "string";
 }
 
@@ -221,6 +229,27 @@ function contains(root: string, file: string): boolean {
   if (!file.startsWith(root)) return false;
   const path = new URL(file).pathname.slice(new URL(root).pathname.length);
   return !decodeURIComponent(path).split("/").includes("node_modules");
+}
+
+function directoryUrl(url: string): string {
+  return url.endsWith("/") ? url : url + "/";
+}
+
+/** Canonicalize the caller's explicit project before applying its policy. */
+async function projectDirectory(
+  index: PackageIndex,
+  value: string,
+): Promise<string | Failure> {
+  const failure = missing(
+    "invalid-project-root",
+    "The project root must be a local file URL of an existing directory.",
+  );
+  const url = parseLocalFileUrl(value);
+  if (url == null || !/^file:\//iu.test(value) || /[?#]/u.test(value))
+    return failure;
+  const probe = await index.probe(url.href);
+  if (probe.kind !== "directory") return failure;
+  return directoryUrl(probe.canonicalUrl);
 }
 
 function* ancestors(file: URL): Generator<URL> {
@@ -294,6 +323,7 @@ async function legacy(
 }
 
 interface AcceptedFile {
+  readonly format?: FileObservation["format"];
   readonly root?: string;
   readonly scope?: Scope;
 }
@@ -381,6 +411,10 @@ export function createIndexedFileModuleResolution(
     return next;
   }
 
+  const { projectRootUrl } = options;
+  let project: Promise<string | Failure> | undefined;
+  // Only explicit package walks establish new boundaries. Inferring a
+  // node_modules owner must not turn the whole project into a bare lookup.
   const roots = new Set<string>();
   const accepted = new Map<string, AcceptedFile>();
   function owner(url: URL): string | undefined {
@@ -501,9 +535,7 @@ export function createIndexedFileModuleResolution(
             note: probe.message,
           };
         if (probe.kind !== "directory") continue;
-        const root = probe.canonicalUrl.endsWith("/")
-          ? probe.canonicalUrl
-          : probe.canonicalUrl + "/";
+        const root = directoryUrl(probe.canonicalUrl);
         // eslint-disable-next-line no-await-in-loop -- Never try a higher copy.
         const pkg = await manifestAt(root);
         const facts = {
@@ -601,11 +633,16 @@ export function createIndexedFileModuleResolution(
         },
       };
     }
+    const directory =
+      projectRootUrl == null
+        ? undefined
+        : await (project ??= projectDirectory(index, projectRootUrl));
+    if (directory != null && !isString(directory)) return refuse(directory);
     let boundary: string | undefined;
     let selectedUrl = value;
     if (specifier != null && !/^file:\//iu.test(value)) {
       const relative = value.startsWith("./") || value.startsWith("../");
-      if (!relative && (value.startsWith("/") || URL.canParse(value)))
+      if (!relative && (!value || value.startsWith("/") || URL.canParse(value)))
         return refuse({
           classification: fileModuleResolutionFindings.unsupportedSpecifier,
           message: "Unsupported module specifier '" + value + "'.",
@@ -671,12 +708,19 @@ export function createIndexedFileModuleResolution(
     if (boundary != null && !contains(boundary, canonical.href))
       return refuse(outside(selectedUrl));
 
-    const root = facts.package?.rootUrl ?? owner(canonical);
+    const selectedRoot = facts.package?.rootUrl;
+    const root = selectedRoot ?? owner(canonical);
+    const installed =
+      root != null &&
+      (directory == null ||
+        !contains(directory, canonical.href) ||
+        facts.package?.requestedName != null ||
+        roots.has(root));
     const scope = await findScope(canonical, root);
     if (scope != null && "kind" in scope) return refuse(scope);
     const format = fileFormat(
       canonical,
-      root != null,
+      installed,
       scope?.fields.type === "module",
     );
     facts = {
@@ -692,19 +736,25 @@ export function createIndexedFileModuleResolution(
         package: { ...facts.package, ...packageFacts(root, observed) },
       };
       if (manifest != null && "kind" in manifest) return refuse(manifest);
-      const refusal = formatRefusal(
-        format,
-        importer != null && contains(root, importer.href),
-      );
-      if (refusal != null) return refuse(refusal);
-      const conflict = admitRoot(root);
-      if (conflict != null) return refuse(conflict);
+      if (installed) {
+        const refusal = formatRefusal(
+          format,
+          importer != null && contains(root, importer.href),
+        );
+        if (refusal != null) return refuse(refusal);
+      }
+      if (selectedRoot != null) {
+        const conflict = admitRoot(selectedRoot);
+        if (conflict != null) return refuse(conflict);
+      }
     }
     accepted.set(canonical.href, {
+      format,
       ...(root == null ? null : { root }),
       ...(scope == null ? null : { scope }),
     });
     return {
+      ...(specifier == null && installed ? { installed: true as const } : null),
       canonicalId: canonical.href,
       diagnostics: [],
       observation: { ...facts, manifests: [...consulted.values()] },
@@ -804,13 +854,14 @@ export function createIndexedFileModuleResolution(
             ],
           };
         }
-        const known = accepted.get(canonicalId);
-        const format = fileFormat(
-          url,
-          owner(url) != null,
-          known?.scope?.fields.type === "module",
-        );
-        const observation = format == null ? {} : { format };
+        // Direct loads must pass the same checks as a resolved entry.
+        const direct = accepted.has(canonicalId)
+          ? undefined
+          : await resolveFile(canonicalId, sourceId);
+        if (direct != null && direct.diagnostics.length > 0) return direct;
+        const format = accepted.get(canonicalId)?.format;
+        const observation =
+          direct?.observation ?? (format == null ? {} : { format });
         const file = await index.read(canonicalId);
         if (file.kind !== "file") {
           return {

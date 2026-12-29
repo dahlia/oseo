@@ -251,7 +251,7 @@ test("keeps exact files and synthetic module identities", async () => {
   ] as const;
   const absolute = await resolution.resolver.resolve(importer, specifier(file));
   assert.equal(absolute.canonicalId, file);
-  const unsupported = ["/x", "data:text/plain,x", "https://example.org/a"];
+  const unsupported = ["", "/x", "data:text/plain,x", "https://example.org/a"];
   const failures = [
     [
       "./data",
@@ -457,6 +457,9 @@ test("external imports start at the manifest", async () => {
 test("only an invalid external target resumes an imports array", async () => {
   for (const [name, manifest, reason] of [
     ["pkg", '{"exports":"../invalid"}', undefined],
+    ["pkg", '{"exports":{".":false}}', undefined],
+    ["pkg", '{"exports":false}', "not-exported"],
+    ["pkg", '{"exports":"./lib%2Fa.js"}', "invalid-specifier"],
     ["absent", "{}", "missing-package"],
     ["pkg/x", '{"exports":"./ok.mjs"}', "not-exported"],
     ["pkg", '{"exports":"./missing.mjs"}', "missing-file"],
@@ -628,6 +631,68 @@ test("late assignment checks siblings and scope", async () => {
     assert.equal(
       result.diagnostics[0]?.packageProvenance?.classification.reason,
       "conflicting-package",
+    );
+  }
+});
+
+test("explicit projects use real directory boundaries", async () => {
+  const base = "file:///tree/node_modules/";
+  const root = base + "a/";
+  const mainFile = root + "file.js";
+  const other = base + "ab/file.js";
+  const nested = root + "node_modules/b/file.js";
+  const alias = "file:///tree/link";
+  const probes = new Map<string, FileProbe>([
+    [alias, { kind: "directory", canonicalUrl: root.slice(0, -1) }],
+    [root + "out.js", { kind: "file", canonicalUrl: other }],
+    [base + "ab/in.js", { kind: "file", canonicalUrl: mainFile }],
+    [
+      root + "node_modules/self",
+      { kind: "directory", canonicalUrl: root.slice(0, -1) },
+    ],
+  ]);
+  const index = fixture(
+    new Map([mainFile, other, nested].map((path) => [path, bytes(path, "")])),
+    probes,
+  );
+  const implicit = createFileModuleResolution(index);
+  const files = createFileModuleResolution(index, { projectRootUrl: alias });
+  assert.equal((await implicit.resolveEntry(mainFile)).canonicalId, undefined);
+  assert.equal((await implicit.loader.load(mainFile)).source, undefined);
+  const entry = await files.resolveEntry(mainFile);
+  assert.equal(entry.canonicalId, mainFile);
+  assert.equal(entry.observation?.package?.rootUrl, root);
+  assert.equal(entry.observation?.format, undefined);
+  assert.equal(
+    (await files.resolveEntry(base + "ab/in.js")).canonicalId,
+    mainFile,
+  );
+  for (const id of [root + "out.js", other, nested]) {
+    // eslint-disable-next-line no-await-in-loop -- Reuse the same project.
+    const result = await files.resolveEntry(id);
+    assert.equal(result.canonicalId, undefined);
+    assert.equal(result.observation?.format, "commonjs");
+  }
+  const bare = await files.resolver.resolve(
+    mainFile,
+    specifier("self/file.js"),
+  );
+  assert.equal(bare.canonicalId, undefined);
+  assert.equal(bare.observation?.format, "commonjs");
+  for (const projectRootUrl of [
+    "a",
+    "file:a",
+    "file://host/a",
+    "https://example.org",
+    mainFile,
+    base + "missing",
+  ]) {
+    const invalid = createFileModuleResolution(index, { projectRootUrl });
+    // eslint-disable-next-line no-await-in-loop -- Validate each input.
+    const rejected = await invalid.resolveEntry(mainFile);
+    assert.equal(
+      rejected.diagnostics[0]?.packageProvenance?.classification.reason,
+      "invalid-project-root",
     );
   }
 });
