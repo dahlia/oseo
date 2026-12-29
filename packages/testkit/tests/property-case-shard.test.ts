@@ -318,6 +318,43 @@ test("a case shard still fails when interrupted", async () => {
   assert.equal(result.interrupted, true);
 });
 
+test("an interrupted property cleans up before the next test", async () => {
+  const previous = process.env.OSEO_GC_EVERY_SAFEPOINT;
+  const release = Promise.withResolvers<void>();
+  const restored = Promise.withResolvers<void>();
+  let runs = 0;
+  try {
+    await assert.rejects(
+      assertAsyncProperty(
+        "interrupted runtime fixture",
+        fc.asyncProperty(fc.constant(null), async () => {
+          if (++runs === 1) return;
+          process.env.OSEO_GC_EVERY_SAFEPOINT = "1";
+          // fast-check has already armed its earlier interrupt timer.
+          setTimeout(release.resolve, 200);
+          try {
+            await release.promise;
+          } finally {
+            delete process.env.OSEO_GC_EVERY_SAFEPOINT;
+            restored.resolve();
+          }
+        }),
+        { ...suite, numRuns: 2, timeLimitMilliseconds: 100 },
+      ),
+      /Property interrupted after 1 tests/u,
+    );
+    assert.equal(runs, 2);
+    process.env.OSEO_GC_EVERY_SAFEPOINT = "1";
+    await restored.promise;
+    assert.equal(process.env.OSEO_GC_EVERY_SAFEPOINT, "1");
+  } finally {
+    release.resolve();
+    if (runs === 2) await restored.promise;
+    if (previous == null) delete process.env.OSEO_GC_EVERY_SAFEPOINT;
+    else process.env.OSEO_GC_EVERY_SAFEPOINT = previous;
+  }
+});
+
 test("passing case shards write their measured interval", async () => {
   const root = mkdtempSync(join(tmpdir(), "oseo-case-duration-"));
   const file = join(root, "duration.json");

@@ -335,10 +335,25 @@ export async function assertAsyncProperty<T>(
   const { shard, replay, parameters } = propertyRunSettings<T>(options);
   const selected =
     shard == null || replay ? property : shardAsyncProperty(property, shard);
+  let pendingRun: ReturnType<IAsyncProperty<T>["run"]> | undefined;
+  const tracked: IAsyncProperty<T> = {
+    isAsync: () => true,
+    generate: (mrng, runId) => selected.generate(mrng, runId),
+    shrink: (value) => selected.shrink(value),
+    runBeforeEach: () => selected.runBeforeEach(),
+    runAfterEach: () => selected.runAfterEach(),
+    run: (value) => {
+      pendingRun = selected.run(value);
+      return pendingRun;
+    },
+  };
   const started = performance.now();
   try {
-    await fc.assert(selected, parameters);
+    await fc.assert(tracked, parameters);
   } catch (error) {
+    // The deadline can win fast-check's race while a predicate still owns
+    // process-wide settings. Let it finish cleanup before the next test.
+    await Promise.allSettled([pendingRun]);
     const cause =
       error instanceof Error ? error : new Error(`${error}`, { cause: error });
     throw propertyFailure(name, options, shard, replay, cause);
