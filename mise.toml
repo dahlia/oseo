@@ -382,6 +382,8 @@ deno test -A tests/runtime-ffi-completion.test.ts \
 deno test -A tests/runtime-ffi-decimal-probe.test.ts \
   tests/property/ffi-decimal-probe.property.test.ts
 """,
+  "deno test -A tests/runtime-ffi-record.test.ts",
+  "deno test -A tests/runtime-ffi-reentrant-probe.test.ts",
   "deno test -A tests/ffi-symbol-provenance.test.ts",
   "deno test -A tests/ffi-combinations.test.ts",
 ]

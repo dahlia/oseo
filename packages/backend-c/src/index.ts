@@ -5983,3 +5983,4 @@ export { emitFfiAdapter, type FfiAdapterSource } from "./internal-ffi.ts";
 export { emitFfiArena } from "./ffi/arena.ts";
 export { emitFfiTables } from "./ffi/static-table.ts";
 export { emitFfiHooks, ffiHookName, type FfiHookedEntry } from "./ffi/hook.ts";
+export { emitFfiRecords } from "./ffi/record.ts";

@@ -49,6 +49,17 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-170`
+--------------------
+
+A registered native site can lend a bounded record of rooted values to the
+entry that its hook calls. *runtime\_ffi\_record.c* keeps the slots in a root
+frame of its own and names them by a token. Each read checks the scope, the
+index, and the declared kind of the slot. *runtime\_private\_record.h*
+declares the view that a generated entry releases on exit. `OseoContext` gains
+the innermost lent record.
+
+
 Runtime ABI `m5-169`
 --------------------
 

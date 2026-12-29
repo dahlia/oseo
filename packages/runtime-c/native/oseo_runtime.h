@@ -653,6 +653,8 @@ struct OseoContext {
      * and whether this context's collector is running. */
     uint64_t ffi_thread;
     bool ffi_collecting;
+    /* F5-08: the innermost value record that a native site has lent. */
+    struct OseoPrivateRecord *ffi_record;
     const OseoHostScript *host_scripts;
     size_t host_script_count;
     OseoRootFrame *roots;

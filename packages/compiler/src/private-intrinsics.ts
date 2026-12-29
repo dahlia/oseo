@@ -26,6 +26,7 @@ import type {
 import { privateArenaModule } from "./private-modules/arena.ts";
 import { privateLeaseModule } from "./private-modules/lease.ts";
 import { privateRealmModule } from "./private-modules/realm.ts";
+import { privateRecordModule } from "./private-modules/record.ts";
 import {
   privateStringModule,
   privateStringModuleId,
@@ -97,6 +98,7 @@ export const privateIntrinsicModules: PrivateIntrinsicModules = [
   privateArenaModule,
   privateTableModule,
   privateBigIntModule,
+  privateRecordModule,
 ];
 
 const table = indexPrivateIntrinsics(privateIntrinsicModules);

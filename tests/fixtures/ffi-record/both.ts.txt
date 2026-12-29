@@ -1,0 +1,9 @@
+import { openLease, readLease } from "oseo:private/lease";
+import { openRecord, recordValue } from "oseo:private/record";
+
+export function both(order, token, leaseToken) {
+  const early = order === 1 ? openRecord(token) : null;
+  const bytes = openLease(leaseToken);
+  const record = early === null ? openRecord(token) : early;
+  return [recordValue(record, 0), readLease(bytes, 0)];
+}

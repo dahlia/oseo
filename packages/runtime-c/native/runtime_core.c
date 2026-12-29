@@ -127,6 +127,7 @@ void oseo_context_init(
     context->ffi_lease = NULL;
     context->ffi_thread = oseo_internal_ffi_hook_thread();
     context->ffi_collecting = false;
+    context->ffi_record = NULL;
     context->roots = NULL;
     context->objects = NULL;
     context->host_scripts = NULL;
@@ -240,6 +241,9 @@ void oseo_context_destroy(OseoContext *context) {
          * storage. No adapter is left to take it back. */
         context->ffi_lease->hook = NULL;
         oseo_private_lease_release(context->ffi_lease);
+    }
+    while (context->ffi_record != NULL) {
+        oseo_internal_ffi_record_reclaim(context->ffi_record);
     }
     context->roots = NULL;
     context->async_call_capability = oseo_undefined();
