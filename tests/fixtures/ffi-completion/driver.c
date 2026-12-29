@@ -6,28 +6,44 @@
 #endif
 
 #include "runtime_internal.h"
+#include "runtime_private_operation.h"
 #include "runtime_private_realm.h"
 #include "deterministic-completion.h"
 
 /* Keep the same checks in optimized native builds. */
 #undef NDEBUG
 #include <assert.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
+#if defined(__linux__)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 /*
- * Every scenario runs through one of two paths. The native path calls the
- * bridge and a C mapping directly, so the same scenarios can be compiled
- * with ThreadSanitizer and no generated code. The entry path starts and
- * cancels through a compiled TypeScript entry and its generated adapters,
- * and settles through a second compiled entry.
+ * Every scenario runs through one of three paths. The native path calls
+ * the bridge and a C mapping directly, so the same scenarios can be
+ * compiled with ThreadSanitizer and no generated code. The entry path
+ * starts and cancels through a compiled TypeScript entry and its generated
+ * adapters, and settles through a second compiled entry. In both, C glue
+ * creates the promise and prepares the operation around it. The wrapper
+ * path has no such glue: a compiled wrapper creates the promise, offers
+ * the operation, and starts it in one binding call that claims the offer.
  */
 typedef struct {
     const char *name;
-    /* Leaves the start's status and token in `started`. */
+    /*
+     * Leaves the start's status and token in `started`. The glue calls it
+     * between preparing the operation and abandoning an unpublished one.
+     * A path that begins on its own has none.
+     */
     OseoResult (*start)(OseoContext *context, int tag);
+    /* Replaces the glue: leaves the promise in `live[PROMISE]` as well. */
+    OseoResult (*begin)(OseoContext *context, int tag);
     bool (*cancel)(OseoContext *context, uint64_t token);
     OseoCompletionSettle settle;
 } Path;
@@ -36,6 +52,8 @@ typedef struct {
 OseoResult oseo_private_entry_ffi_completion_bridge(
     OseoContext *, OseoValue, size_t, const OseoValue *);
 OseoResult oseo_private_entry_ffi_completion_settle(
+    OseoContext *, OseoValue, size_t, const OseoValue *);
+OseoResult oseo_private_entry_ffi_completion_wrapper(
     OseoContext *, OseoValue, size_t, const OseoValue *);
 #endif
 
@@ -63,6 +81,7 @@ enum {
     ARGUMENT_2,
     ARGUMENT_3,
     ARGUMENT_4,
+    ARGUMENT_5,
     SCRATCH,
     SCRATCH_KEY,
     THEN_FUNCTION,
@@ -98,6 +117,9 @@ static OseoValue require_normal(OseoResult result) {
     return result.value;
 }
 
+/* The scheduler clock when the last reaction of a completion ran. */
+static uint64_t settled_at;
+
 static void record(int code, OseoValue value) {
     assert(event_count < (size_t)(EVENT_LIMIT - EVENT_BASE));
     event_codes[event_count] = code;
@@ -129,6 +151,7 @@ static OseoResult dispatch(
     case REJECTED_A:
     case FULFILLED_B:
     case REJECTED_B:
+        settled_at = context->clock_milliseconds;
         record((int)code, argument_count == 0u ? oseo_undefined() :
             arguments[0]);
         return result;
@@ -223,7 +246,7 @@ static bool native_cancel(OseoContext *context, uint64_t token) {
 }
 
 static const Path native_path = {
-    "native", native_start, native_cancel, native_settle,
+    "native", native_start, NULL, native_cancel, native_settle,
 };
 
 #ifndef COMPLETION_NATIVE_ONLY
@@ -269,20 +292,65 @@ static bool entry_cancel(OseoContext *context, uint64_t token) {
 }
 
 static const Path entry_path = {
-    "entry", entry_start, entry_cancel,
+    "entry", entry_start, NULL, entry_cancel,
+    oseo_private_entry_ffi_completion_settle,
+};
+
+/* The wrapper returns the promise; the source reports what it started. */
+static OseoResult wrapper_begin(OseoContext *context, int tag) {
+    live[ARGUMENT_0] = oseo_number(0.0);
+    live[ARGUMENT_1] = oseo_number((double)tag);
+    live[ARGUMENT_2] = live[SNAPSHOT];
+    live[ARGUMENT_3] = oseo_number(
+        (double)array_buffer_object(live[SNAPSHOT])->byte_length);
+    live[ARGUMENT_4] = live[FALLBACK];
+    live[ARGUMENT_5] = live[REASON];
+    started.status = -1;
+    started.token = 0u;
+    OseoResult result = oseo_private_entry_ffi_completion_wrapper(context,
+        oseo_undefined(), 6u, &live[ARGUMENT_0]);
+    if (result.status != OSEO_STATUS_NORMAL) return result;
+    assert(is_promise(result.value));
+    live[PROMISE] = result.value;
+    /* Only the operation may keep the wrapper's arguments alive. */
+    for (size_t i = ARGUMENT_2; i <= ARGUMENT_5; ++i) {
+        live[i] = oseo_undefined();
+    }
+    started.status = deterministic_completion_started(&started.token);
+    assert(completion_last_tag() == tag);
+    return (OseoResult){OSEO_STATUS_NORMAL, oseo_undefined()};
+}
+
+static bool wrapper_cancel(OseoContext *context, uint64_t token) {
+    live[ARGUMENT_0] = oseo_number(1.0);
+    live[ARGUMENT_1] = oseo_number((double)token);
+    for (size_t i = ARGUMENT_2; i <= ARGUMENT_5; ++i) {
+        live[i] = oseo_undefined();
+    }
+    const OseoValue accepted = require_normal(
+        oseo_private_entry_ffi_completion_wrapper(context, oseo_undefined(),
+            6u, &live[ARGUMENT_0]));
+    assert(accepted == oseo_boolean(true) || accepted == oseo_boolean(false));
+    return accepted == oseo_boolean(true);
+}
+
+static const Path wrapper_path = {
+    "wrapper", NULL, wrapper_begin, wrapper_cancel,
     oseo_private_entry_ffi_completion_settle,
 };
 #endif
 
-static void world_open(World *world, bool deterministic, bool collect) {
+/* A NULL adapter leaves the context its platform clock. */
+static void world_open_with(
+    World *world, const OseoClockAdapter *adapter, bool collect
+) {
     OseoContext *context = &world->context;
     oseo_context_init(context, "completion.c", 12u);
     oseo_context_set_function_dispatcher(context, dispatch);
     context->collect_every_safepoint = collect;
-    if (deterministic) {
+    if (adapter != NULL) {
         deterministic_clock_init(&world->clock, 0u, 0.0, NULL, 0u, NULL);
-        oseo_context_set_clock(context, &deterministic_completion_adapter,
-            &world->clock);
+        oseo_context_set_clock(context, adapter, &world->clock);
     }
     for (size_t i = 0; i < LIVE_COUNT; ++i) live[i] = oseo_undefined();
     world->frame = (OseoRootFrame){NULL, live, LIVE_COUNT};
@@ -300,6 +368,11 @@ static void world_open(World *world, bool deterministic, bool collect) {
     }
     deterministic_completion_set_settle(path->settle);
     assert(deterministic_completion_open(context));
+}
+
+static void world_open(World *world, bool deterministic, bool collect) {
+    world_open_with(world,
+        deterministic ? &deterministic_completion_adapter : NULL, collect);
 }
 
 /* Ends the context first, then the producers, then the queue. */
@@ -323,7 +396,7 @@ static DeterministicCompletionPlan plan_of(
     DeterministicCompletionMode mode, OseoCompletionStatus status
 ) {
     return (DeterministicCompletionPlan){mode, status, 0, 8u, 8u, 0, false,
-        false};
+        false, 0};
 }
 
 /*
@@ -335,6 +408,13 @@ static DeterministicCompletionPlan plan_of(
 static OseoResult start_operation(
     OseoContext *context, const DeterministicCompletionPlan *plan, int tag
 ) {
+    if (path->begin != NULL) {
+        /* The wrapper is that glue, and the offer it makes is the claim's. */
+        deterministic_completion_bind(NULL, plan);
+        const OseoResult begun = path->begin(context, tag);
+        (void)deterministic_completion_unbind();
+        return begun;
+    }
     OseoResult result = oseo_private_realm_create_promise(context);
     if (result.status != OSEO_STATUS_NORMAL) return result;
     live[PROMISE] = result.value;
@@ -1169,7 +1249,7 @@ static void check_operation_roots(void) {
     live[PROMISE] = oseo_undefined();
     live[FALLBACK] = oseo_undefined();
     live[REASON] = oseo_undefined();
-    for (size_t i = ARGUMENT_0; i <= ARGUMENT_4; ++i) {
+    for (size_t i = ARGUMENT_0; i <= ARGUMENT_5; ++i) {
         live[i] = oseo_undefined();
     }
     oseo_collect(context);
@@ -1576,6 +1656,364 @@ static void check_wakeup_required(void) {
     assert(oseo_ffi_completion_live_queues() == 0u);
 }
 
+/*
+ * A clock whose wakeup facility fails after the start accepted it, which
+ * is all a producer's post can meet: the wait posts the held completion
+ * as another thread would while the owner blocks, and `wake` refuses.
+ */
+static struct {
+    uint64_t token;
+    size_t wakes;
+    bool refuse;
+} deaf;
+
+static OseoClockWaitResult deaf_wait(
+    void *state, bool has_deadline, uint64_t deadline
+) {
+    if (deaf.token != 0u) {
+        assert(deterministic_completion_post_held(deaf.token));
+        deaf.token = 0u;
+    }
+    return deterministic_clock_adapter.wait(state, has_deadline, deadline);
+}
+
+static bool deaf_wake(void *state) {
+    deaf.wakes += 1u;
+    return !deaf.refuse && deterministic_clock_adapter.wake(state);
+}
+
+/*
+ * The post is accepted and counted, and the completion is delivered when
+ * the wait returns for another reason. With a timer pending that is its
+ * deadline, so the delivery is late by the time left to it. With none the
+ * deterministic clock reports a wait that nothing can end, where a
+ * platform adapter would block; the completion is still there for the
+ * next run of the loop. A wakeup that works delivers at once.
+ */
+static void check_failed_wakeup(bool refuse, bool timer) {
+    World world;
+    OseoClockAdapter adapter = deterministic_clock_adapter;
+    adapter.wait = deaf_wait;
+    adapter.wake = deaf_wake;
+    world_open_with(&world, &adapter, collecting);
+    OseoContext *context = &world.context;
+    DeterministicCompletionPlan plan = plan_of(
+        DETERMINISTIC_COMPLETION_HELD, OSEO_COMPLETION_OK);
+    start(&world, &plan);
+    react(context, true);
+    react(context, false);
+    if (timer) {
+        live[ARGUMENT_0] = function(context, TIMER_A);
+        live[ARGUMENT_1] = oseo_number(40.0);
+        require_normal(oseo_set_timeout(context, 2u, &live[ARGUMENT_0]));
+    }
+    deaf.token = started.token;
+    deaf.wakes = 0u;
+    deaf.refuse = refuse;
+    OseoResult result = oseo_event_loop_run(context, oseo_undefined());
+    OseoOperationCounts counts;
+    oseo_internal_ffi_operation_counts(context, &counts);
+    assert(deaf.token == 0u && deaf.wakes == 1u);
+    assert(counts.failed_wakeups == (refuse ? 1u : 0u));
+    /* The refused wakeup leaves one wait, which runs to the deadline. */
+    assert(!timer || world.clock.waits == (refuse ? 1u : 2u));
+    assert(!timer || settled_at == (refuse ? 40u : 0u));
+    if (refuse && !timer) {
+        expect_diagnostic(context, result);
+        oseo_context_clear_language_error(context);
+        assert(event_count == 0u && counts.in_flight == 1u);
+        assert(oseo_internal_ffi_completions_ready(context));
+        run_loop(&world);
+        expect_events(FULFILLED_A, FULFILLED_B);
+    } else {
+        require_normal(result);
+        assert(event_count == (timer ? 3u : 2u));
+        /* A completion and a timer due together run in that order. */
+        assert(event_codes[0] == FULFILLED_A && event_codes[1] == FULFILLED_B);
+        assert(!timer || event_codes[2] == TIMER_A);
+        assert(live[EVENT_BASE] == live[EVENT_BASE + 1]);
+    }
+    expect_bytes(live[EVENT_BASE], 8u);
+    oseo_internal_ffi_operation_counts(context, &counts);
+    assert(counts.in_flight == 0u && counts.delivered == 1u);
+    assert(counts.failed_wakeups == (refuse ? 1u : 0u));
+    world_close(&world);
+}
+
+#if defined(__linux__)
+/*
+ * The same failure with the platform clock, which on Linux can refuse a
+ * wakeup only after its descriptor stopped being its own. Another thread
+ * puts a read-only descriptor in the eventfd's place while the owner
+ * blocks, so the write of the wakeup fails, and then posts. The owner
+ * still blocks on the eventfd itself and returns at the timer's deadline.
+ *
+ * The outcome depends on whether the owner blocked before the swap, which
+ * no test can arrange, so this reports what it saw and asserts only what
+ * holds either way: one delivery, and the timer.
+ */
+enum { SWAP_ROUNDS = 6, SWAP_DEADLINE = 150, DESCRIPTOR_LIMIT = 1024 };
+
+typedef struct {
+    int descriptor;
+    uint64_t token;
+    bool posted;
+} Swap;
+
+static bool is_eventfd(int descriptor) {
+    char path[64];
+    char target[64];
+    (void)snprintf(path, sizeof(path), "/proc/self/fd/%d", descriptor);
+    const ssize_t length = readlink(path, target, sizeof(target) - 1u);
+    if (length < 0) return false;
+    target[length] = '\0';
+    return strstr(target, "[eventfd") != NULL;
+}
+
+static void *swap_then_post(void *argument) {
+    Swap *swap = argument;
+    const struct timespec pause = {0, 50000000};
+    (void)nanosleep(&pause, NULL);
+    const int null = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    assert(null >= 0);
+    assert(dup3(null, swap->descriptor, O_CLOEXEC) == swap->descriptor);
+    (void)close(null);
+    swap->posted = deterministic_completion_post_held(swap->token);
+    return NULL;
+}
+
+static void check_swapped_wakeup(void) {
+    size_t failed = 0u;
+    size_t late = 0u;
+    for (size_t round = 0u; round < SWAP_ROUNDS; ++round) {
+        bool before[DESCRIPTOR_LIMIT];
+        for (int i = 0; i < DESCRIPTOR_LIMIT; ++i) before[i] = is_eventfd(i);
+        World world;
+        world_open(&world, false, false);
+        OseoContext *context = &world.context;
+        DeterministicCompletionPlan plan = plan_of(
+            DETERMINISTIC_COMPLETION_HELD, OSEO_COMPLETION_OK);
+        start(&world, &plan);
+        react(context, true);
+        react(context, false);
+        Swap swap = {-1, started.token, false};
+        for (int i = 0; i < DESCRIPTOR_LIMIT; ++i) {
+            if (before[i] || !is_eventfd(i)) continue;
+            /* Two new eventfds would not say which is the clock's. */
+            swap.descriptor = swap.descriptor < 0 ? i : DESCRIPTOR_LIMIT;
+        }
+        if (swap.descriptor < 0 || swap.descriptor == DESCRIPTOR_LIMIT) {
+            assert(deterministic_completion_post_held(started.token));
+            run_loop(&world);
+            world_close(&world);
+            puts("swapped wakeup descriptor: no eventfd of the clock found");
+            return;
+        }
+        live[ARGUMENT_0] = function(context, TIMER_A);
+        live[ARGUMENT_1] = oseo_number((double)SWAP_DEADLINE);
+        require_normal(oseo_set_timeout(context, 2u, &live[ARGUMENT_0]));
+        pthread_t thread;
+        assert(pthread_create(&thread, NULL, swap_then_post, &swap) == 0);
+        run_loop(&world);
+        assert(pthread_join(thread, NULL) == 0);
+        OseoOperationCounts counts;
+        oseo_internal_ffi_operation_counts(context, &counts);
+        assert(swap.posted && counts.delivered == 1u && event_count == 3u);
+        assert(counts.failed_wakeups <= 1u);
+        failed += (size_t)counts.failed_wakeups;
+        if (settled_at >= (uint64_t)SWAP_DEADLINE) late += 1u;
+        world_close(&world);
+    }
+    printf("swapped wakeup descriptor: %zu of %d posts failed to wake, "
+        "%zu of %d deliveries waited for the %d ms timer\n", failed,
+        SWAP_ROUNDS, late, SWAP_ROUNDS, SWAP_DEADLINE);
+}
+#endif
+
+/*
+ * The offer that runtime_private_operation.h gives a trusted entry, driven
+ * from C as the entry's generated code drives it. An offer nobody claims
+ * and a claimed one nobody publishes are both abandoned when the offer is
+ * withdrawn or released, and only the claimed one runs `finish`. Offers
+ * nest: a claim takes the innermost one, and publishing it uncovers the
+ * one outside. The operation tells its bridge the context and the queue.
+ */
+static void check_offers(void) {
+    static const OseoOperationClass hooked = {
+        0u, 0u, NULL, count_cancel, count_finish, NULL,
+    };
+    World world;
+    world_open(&world, true, collecting);
+    OseoContext *context = &world.context;
+    OseoCompletionQueue *queue = NULL;
+    require_normal(
+        oseo_internal_ffi_completion_queue_acquire(context, &queue));
+    hook_cancels = 0u;
+    hook_finishes = 0u;
+
+    /* Nothing is offered yet, and an offer needs a pending promise. */
+    assert(oseo_internal_ffi_operation_claim(&hooked, NULL) == NULL);
+    OseoPrivateOperation outer = {0};
+    expect_diagnostic(context, oseo_private_operation_offer(context, &outer,
+        live[REASON], live[FALLBACK], oseo_undefined()));
+    assert(outer.operation == NULL);
+    assert(oseo_internal_ffi_operation_claim(&hooked, NULL) == NULL);
+    oseo_private_operation_release(&outer);
+
+    /* Unclaimed, then withdrawn: no hook, and the promise is free. */
+    live[PROMISE] = require_normal(oseo_private_realm_create_promise(context));
+    const OseoValue first = require_normal(oseo_private_operation_offer(
+        context, &outer, live[PROMISE], live[FALLBACK], live[REASON]));
+    assert(is_number(first) && number_value(first) >= 1.0);
+    expect_counts(&world, 1u, 0u);
+    expect_diagnostic(context, oseo_private_realm_reject_promise(context,
+        live[PROMISE], live[REASON]));
+    /* An activation offers one operation at a time. */
+    live[FIRST_PROMISE] =
+        require_normal(oseo_private_realm_create_promise(context));
+    expect_diagnostic(context, oseo_private_operation_offer(context, &outer,
+        live[FIRST_PROMISE], live[FALLBACK], live[REASON]));
+    expect_counts(&world, 1u, 0u);
+    /* An offer is not published, so its token names nothing to cancel. */
+    assert(require_normal(oseo_private_operation_cancel(context, first)) ==
+        oseo_boolean(false));
+    assert(require_normal(oseo_private_operation_withdraw(context, &outer)) ==
+        oseo_undefined());
+    assert(outer.operation == NULL && outer.owner == NULL);
+    expect_counts(&world, 0u, 0u);
+    assert(hook_finishes == 0u);
+    assert(oseo_internal_ffi_operation_claim(&hooked, NULL) == NULL);
+    require_normal(oseo_private_realm_reject_promise(context, live[PROMISE],
+        live[REASON]));
+    assert(oseo_promise_state(live[PROMISE]) == OSEO_PROMISE_REJECTED);
+    react(context, true);
+    require_normal(oseo_jobs_drain(context));
+    assert(event_count == 1u && event_codes[0] == REJECTED_A);
+    event_count = 0u;
+    /* A second withdrawal and the common exit have nothing left to do. */
+    require_normal(oseo_private_operation_withdraw(context, &outer));
+    oseo_private_operation_release(&outer);
+
+    /* Claimed, then released without publication: `finish` runs once. */
+    live[PROMISE] = require_normal(oseo_private_realm_create_promise(context));
+    require_normal(oseo_private_operation_offer(context, &outer,
+        live[PROMISE], live[FALLBACK], live[REASON]));
+    OseoOperation *claimed = oseo_internal_ffi_operation_claim(&hooked, NULL);
+    assert(claimed != NULL && claimed == outer.operation);
+    assert(oseo_internal_ffi_operation_context(claimed) == context);
+    OseoCompletionQueue *same = oseo_internal_ffi_operation_queue(claimed);
+    assert(same == queue);
+    oseo_ffi_completion_queue_release(same);
+    assert(oseo_internal_ffi_operation_claim(&hooked, NULL) == NULL);
+    oseo_private_operation_release(&outer);
+    assert(hook_finishes == 1u && hook_cancels == 0u);
+    expect_counts(&world, 0u, 0u);
+
+    /* Nested offers: the claim is the inner one's until it is published. */
+    live[FIRST_PROMISE] =
+        require_normal(oseo_private_realm_create_promise(context));
+    live[PROMISE] = require_normal(oseo_private_realm_create_promise(context));
+    OseoPrivateOperation inner = {0};
+    const OseoValue outer_token = require_normal(oseo_private_operation_offer(
+        context, &outer, live[FIRST_PROMISE], live[FALLBACK], live[REASON]));
+    const OseoValue inner_token = require_normal(oseo_private_operation_offer(
+        context, &inner, live[PROMISE], live[FALLBACK], live[REASON]));
+    assert(number_value(inner_token) == number_value(outer_token) + 1.0);
+    expect_counts(&world, 2u, 0u);
+    claimed = oseo_internal_ffi_operation_claim(&hooked, NULL);
+    assert(claimed == inner.operation);
+    assert(oseo_internal_ffi_operation_claim(&hooked, NULL) == NULL);
+    const uint64_t token =
+        oseo_internal_ffi_operation_publish(context, claimed);
+    assert((double)token == number_value(inner_token));
+    assert(inner.operation == NULL && inner.owner == NULL);
+    /* The exit of the inner entry leaves a published operation alone. */
+    oseo_private_operation_release(&inner);
+    expect_counts(&world, 1u, 1u);
+    claimed = oseo_internal_ffi_operation_claim(&hooked, NULL);
+    assert(claimed == outer.operation);
+    oseo_private_operation_release(&outer);
+    assert(hook_finishes == 2u);
+    expect_counts(&world, 0u, 1u);
+
+    /* Only a published token cancels, once, and only as a whole number. */
+    static const double refused[] = {
+        0.0, -1.0, 1.5, 9007199254740992.0, 1e300,
+    };
+    for (size_t i = 0; i < sizeof(refused) / sizeof(*refused); ++i) {
+        assert(require_normal(oseo_private_operation_cancel(context,
+            oseo_number(refused[i]))) == oseo_boolean(false));
+    }
+    assert(require_normal(oseo_private_operation_cancel(context,
+        oseo_number(NAN))) == oseo_boolean(false));
+    assert(require_normal(oseo_private_operation_cancel(context,
+        live[REASON])) == oseo_boolean(false));
+    assert(require_normal(oseo_private_operation_cancel(context,
+        outer_token)) == oseo_boolean(false));
+    assert(hook_cancels == 0u);
+    assert(require_normal(oseo_private_operation_cancel(context,
+        inner_token)) == oseo_boolean(true));
+    assert(require_normal(oseo_private_operation_cancel(context,
+        inner_token)) == oseo_boolean(false));
+    assert(hook_cancels == 1u);
+    assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_CANCELLED,
+        0, NULL, 0u, 0u));
+    react(context, true);
+    react(context, false);
+    run_loop(&world);
+    expect_events(REJECTED_A, REJECTED_B);
+    assert(live[EVENT_BASE] == live[FALLBACK]);
+    assert(hook_finishes == 3u);
+
+    /* An offer still open at teardown is discarded with its context. */
+    live[PROMISE] = require_normal(oseo_private_realm_create_promise(context));
+    require_normal(oseo_private_operation_offer(context, &outer,
+        live[PROMISE], live[FALLBACK], live[REASON]));
+    assert(oseo_internal_ffi_operation_claim(&hooked, NULL) != NULL);
+    oseo_ffi_completion_queue_release(queue);
+    world_close(&world);
+    assert(hook_finishes == 4u);
+    assert(outer.operation == NULL);
+    assert(oseo_internal_ffi_operation_claim(&hooked, NULL) == NULL);
+}
+
+/*
+ * Fails each allocation of one offer in turn. A failed offer is a host
+ * diagnostic that leaves nothing offered, and the same activation offers
+ * again afterwards.
+ */
+static size_t sweep_offer(void) {
+    for (size_t attempt = 1u;; ++attempt) {
+        World world;
+        world_open(&world, true, collecting);
+        OseoContext *context = &world.context;
+        live[PROMISE] =
+            require_normal(oseo_private_realm_create_promise(context));
+        OseoPrivateOperation offer = {0};
+        oseo_context_fail_allocation_at(context, attempt);
+        OseoResult result = oseo_private_operation_offer(context, &offer,
+            live[PROMISE], live[FALLBACK], live[REASON]);
+        const bool failed = context->allocation_attempts >= attempt;
+        oseo_context_fail_allocation_at(context, 0u);
+        if (failed) {
+            expect_diagnostic(context, result);
+            assert(offer.operation == NULL);
+            assert(oseo_internal_ffi_operation_claim(
+                &deterministic_completion_class, NULL) == NULL);
+            expect_counts(&world, 0u, 0u);
+            require_normal(oseo_private_operation_offer(context, &offer,
+                live[PROMISE], live[FALLBACK], live[REASON]));
+        } else {
+            require_normal(result);
+        }
+        expect_counts(&world, 1u, 0u);
+        oseo_private_operation_release(&offer);
+        expect_counts(&world, 0u, 0u);
+        world_close(&world);
+        if (!failed) return attempt - 1u;
+    }
+}
+
 /* Every scenario runs without and then with forced collection. */
 static void check_path(const Path *selected) {
     path = selected;
@@ -1603,11 +2041,17 @@ static void check_path(const Path *selected) {
         check_operation_roots();
         check_table_allocation();
         check_wakeup_required();
+        check_failed_wakeup(false, false);
+        check_failed_wakeup(false, true);
+        check_failed_wakeup(true, true);
+        check_failed_wakeup(true, false);
         check_null_request();
         check_promise_realm();
         check_job_order();
         check_replaced_root();
         check_cluster_agent();
+        check_offers();
+        const size_t offered = sweep_offer();
         for (size_t i = 0; i < 20u; ++i) check_blocking(i % 2u == 0u);
         const size_t cancelled = check_cancellation_race(40u);
         printf("%s: %zu of 40 raced cancellations won%s\n", path->name,
@@ -1617,9 +2061,9 @@ static void check_path(const Path *selected) {
         const size_t cold = sweep_start(collecting, true, &quiet);
         const size_t warm = sweep_start(collecting, false, &warm_quiet);
         assert(quiet == cold && warm_quiet == warm);
-        printf("%s: allocations%s: %zu cold start, %zu warm start, "
+        printf("%s: allocations%s: %zu offer, %zu cold start, %zu warm start, "
             "%zu ok delivery, %zu failed delivery, %zu invalid delivery\n",
-            path->name, suffix, cold, warm,
+            path->name, suffix, offered, cold, warm,
             sweep_delivery(collecting, OSEO_COMPLETION_OK, 8u),
             sweep_delivery(collecting, OSEO_COMPLETION_FAILED, 8u),
             sweep_delivery(collecting, OSEO_COMPLETION_OK, 17u));
@@ -1628,8 +2072,12 @@ static void check_path(const Path *selected) {
 
 int main(void) {
     check_path(&native_path);
+#if defined(__linux__)
+    check_swapped_wakeup();
+#endif
 #ifndef COMPLETION_NATIVE_ONLY
     check_path(&entry_path);
+    check_path(&wrapper_path);
 #endif
     puts("ffi completion ok");
     return 0;

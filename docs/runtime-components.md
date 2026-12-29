@@ -48,20 +48,20 @@ The unit IDs refer to the
 These reservations leave the ABI at `m5-161`. A unit that changes runtime
 assets takes the next ABI version when it merges.
 
-| Identifier                | Reserved for this stage                                                                                                              | First user            |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------- |
-| Heap kinds                | 46 for the native resource handle; 47 to 49 held for the rooted record and operation objects if they need a kind                     | F4-07                 |
-| Builtin code range        | Index 32 (256 IDs) for handle close and completion delivery functions                                                                | F4-07, F4-09          |
-| Intrinsic slots           | 313 to 328, used only if a probe needs a realm-owned prototype                                                                       | F4-10                 |
-| Well-known symbols        | None                                                                                                                                 |                       |
-| Property blocks           | None; the units use ordinary objects with their own property vectors                                                                 |                       |
-| Private intrinsic modules | `oseo:private/realm`, `oseo:private/lease`, `oseo:private/arena`, `oseo:private/bigint`, `oseo:private/table`, `oseo:private/record` | F4-08, F5-01 to F5-08 |
-| Runtime symbol prefixes   | `oseo_internal_ffi_` for runtime helpers and `oseo_ffi_completion_` for the one function another thread may call                     | F4-07, F4-09          |
-| Generated adapter names   | `oseo_ffi_<abi>_m<module>_b<binding>` stays; reverse adapters take `oseo_ffi_<abi>_h<hook>`                                          | F5-07                 |
-| Private entry symbols     | `oseo_private_entry_ffi_<unit>_*`, one prefix per unit                                                                               | every probe           |
-| Diagnostic codes          | A block after `OSEO3001` for user-facing FFI refusals                                                                                | F6-03                 |
-| Property seed blocks      | One 256-seed block per new property file, from `0x6000b200`                                                                          | F4-03                 |
-| Architecture decisions    | The next free ADR numbers for the completion model and the format freeze                                                             | F4-09, F8-01          |
+| Identifier                | Reserved for this stage                                                                                                                                        | First user                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Heap kinds                | 46 for the native resource handle; 47 to 49 held for the rooted record and operation objects if they need a kind                                               | F4-07                        |
+| Builtin code range        | Index 32 (256 IDs) for handle close and completion delivery functions                                                                                          | F4-07, F4-09                 |
+| Intrinsic slots           | 313 to 328, used only if a probe needs a realm-owned prototype                                                                                                 | F4-10                        |
+| Well-known symbols        | None                                                                                                                                                           |                              |
+| Property blocks           | None; the units use ordinary objects with their own property vectors                                                                                           |                              |
+| Private intrinsic modules | `oseo:private/realm`, `oseo:private/lease`, `oseo:private/arena`, `oseo:private/bigint`, `oseo:private/table`, `oseo:private/record`, `oseo:private/operation` | F4-08, F5-01 to F5-08, F4-09 |
+| Runtime symbol prefixes   | `oseo_internal_ffi_` for runtime helpers and `oseo_ffi_completion_` for the functions another thread may call                                                  | F4-07, F4-09                 |
+| Generated adapter names   | `oseo_ffi_<abi>_m<module>_b<binding>` stays; reverse adapters take `oseo_ffi_<abi>_h<hook>`                                                                    | F5-07                        |
+| Private entry symbols     | `oseo_private_entry_ffi_<unit>_*`, one prefix per unit                                                                                                         | every probe                  |
+| Diagnostic codes          | A block after `OSEO3001` for user-facing FFI refusals                                                                                                          | F6-03                        |
+| Property seed blocks      | One 256-seed block per new property file, from `0x6000b200`                                                                                                    | F4-03                        |
+| Architecture decisions    | The next free ADR numbers for the completion model and the format freeze                                                                                       | F4-09, F8-01                 |
 
 The private runtime units own these parts:
 
@@ -128,6 +128,16 @@ The private runtime units own these parts:
     *packages/backend-c/src/ffi/record.ts* emits the layout that binds a record
     to its one trusted entry, and *runtime\_private\_record.h* declares the
     view that the entry releases on exit.
+ -  *runtime\_ffi\_completion.c* owns native operations: the table of a
+    context, the tokens, the completion queue that any thread posts to, the
+    delivery task, the cancel request, and teardown. The event loop, the
+    collector, and context teardown reach it only through the hooks in
+    *runtime\_internal.h*. The mark of an owned promise and its reserved
+    reaction jobs stay with *runtime\_promise.c*.
+    *runtime\_ffi\_completion.h* is what a bridge includes, and
+    *runtime\_private\_operation.h* declares the offer behind the private
+    module `oseo:private/operation`, which this unit added to the
+    reservation. An operation uses no heap kind, code ID, or intrinsic slot.
  -  *packages/cli/src/native-symbols.ts* checks the names that a provider
     archive defines against the runtime archive, generated names, and the
     target's system libraries. It then reports which providers the linker chose

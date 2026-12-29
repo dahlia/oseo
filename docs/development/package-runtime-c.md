@@ -49,6 +49,21 @@ traces each reachable object once regardless of allocation-list order.
 [activity audit]: https://github.com/dahlia/oseo/blob/main/docs/sanitizer-activity.md
 
 
+Runtime ABI `m5-171`
+--------------------
+
+A native operation can finish after the call that started it.
+*runtime\_ffi\_completion.c* keeps each operation's promise and roots in a
+table of its context, takes the outcome from any thread through a queue, and
+delivers it as one task of the event loop, as
+[ADR 0039](../adr/0039-native-operation-completion.md) decides.
+*runtime\_ffi\_completion.h* is the interface for a native bridge, and
+*runtime\_private\_operation.h* declares the offer that a generated entry
+withdraws on exit. `OseoContext` gains the operation table, and `OseoPromise`
+gains the mark of a promise that an operation owns. A program that starts no
+operation links none of the unit.
+
+
 Runtime ABI `m5-170`
 --------------------
 

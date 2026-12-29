@@ -465,6 +465,7 @@ static OseoResult promise_allocate(
     promise->handled = false;
     promise->pending_report = false;
     promise->reported = false;
+    promise->native_settlement = OSEO_PROMISE_NATIVE_NONE;
     OseoResult published = oseo_internal_publish_heap(
         context,
         &promise->ordinary.header,
@@ -965,12 +966,108 @@ static OseoResult enqueue_job(
     return normal(oseo_undefined());
 }
 
+/*
+ * Reserves the job of one reaction of a pending promise that a native
+ * operation settles (FFI rollout unit F4-09). The promise's reaction list
+ * then holds the jobs themselves, in registration order, and each job
+ * names its reaction. Settlement fills in the argument and moves the
+ * whole chain to the job queue without allocating.
+ */
+static OseoResult promise_reserve_reaction_job(
+    OseoContext *context,
+    OseoValue promise_value,
+    OseoValue reaction_value
+) {
+    OseoValue slots[2] = {promise_value, reaction_value};
+    OseoRootFrame frame = {NULL, slots, 2u};
+    oseo_roots_push(context, &frame);
+    OseoJob *job = oseo_internal_allocate_heap_bytes(context, sizeof(*job));
+    if (job == NULL) {
+        oseo_roots_pop(context, &frame);
+        return failure(context, "OSEO2001", "Promise job allocation failed.");
+    }
+    job->next = oseo_undefined();
+    job->primary = slots[1];
+    job->secondary = slots[0];
+    job->argument = oseo_undefined();
+    job->realm = oseo_undefined();
+    job->kind = OSEO_JOB_REACTION;
+    job->fulfilled = false;
+    OseoResult published =
+        oseo_internal_publish_heap(context, &job->header, OSEO_HEAP_JOB);
+    oseo_roots_pop(context, &frame);
+    if (published.status != OSEO_STATUS_NORMAL) return published;
+    OseoPromise *promise = promise_object(slots[0]);
+    if (tag_of(promise->reaction_tail) == OSEO_TAG_UNDEFINED) {
+        promise->reaction_head = published.value;
+    } else {
+        job_object(promise->reaction_tail)->next = published.value;
+    }
+    promise->reaction_tail = published.value;
+    return normal(oseo_undefined());
+}
+
+/* Queues the reserved jobs of a settled promise. Allocates nothing. */
+static void promise_enqueue_reserved_jobs(
+    OseoContext *context,
+    OseoValue promise_value
+) {
+    OseoPromise *promise = promise_object(promise_value);
+    if (tag_of(promise->reaction_head) == OSEO_TAG_UNDEFINED) return;
+    bool fulfilled = promise->state == OSEO_PROMISE_FULFILLED;
+    OseoValue current = promise->reaction_head;
+    while (tag_of(current) != OSEO_TAG_UNDEFINED) {
+        OseoJob *job = job_object(current);
+        const OseoPromiseReaction *reaction = reaction_object(job->primary);
+        job->argument = promise->result;
+        job->fulfilled = fulfilled;
+        job->realm = oseo_internal_callee_realm(
+            context,
+            fulfilled ? reaction->on_fulfilled : reaction->on_rejected
+        );
+        current = job->next;
+    }
+    if (tag_of(context->microtask_tail) == OSEO_TAG_UNDEFINED) {
+        context->microtask_head = promise->reaction_head;
+    } else {
+        job_object(context->microtask_tail)->next = promise->reaction_head;
+    }
+    context->microtask_tail = promise->reaction_tail;
+    promise->reaction_head = oseo_undefined();
+    promise->reaction_tail = oseo_undefined();
+}
+
+/* Only the delivery of the owning operation settles such a promise. */
+static OseoResult promise_owned_failure(OseoContext *context) {
+    return failure(
+        context,
+        "OSEO2001",
+        "A native operation still owns the settled promise."
+    );
+}
+
 static OseoResult promise_attach_reaction(
     OseoContext *context,
     OseoValue promise_value,
     OseoValue reaction_value
 ) {
     OseoPromise *promise = promise_object(promise_value);
+    if (promise->state == OSEO_PROMISE_PENDING &&
+        promise->native_settlement != OSEO_PROMISE_NATIVE_NONE) {
+        /*
+         * The reservation can fail. A reaction that was not attached
+         * handles nothing, so the promise is marked only afterwards. A
+         * pending promise has no report to withdraw.
+         */
+        OseoResult reserved = promise_reserve_reaction_job(
+            context,
+            promise_value,
+            reaction_value
+        );
+        if (reserved.status != OSEO_STATUS_NORMAL) return reserved;
+        promise_object(promise_value)->handled = true;
+        return reserved;
+    }
     if (promise->reported && !promise->handled) {
         context->rejection_handled_count += 1u;
     }
@@ -1000,6 +1097,10 @@ static OseoResult enqueue_reactions(
     OseoValue promise_value
 ) {
     OseoPromise *promise = promise_object(promise_value);
+    if (promise->native_settlement != OSEO_PROMISE_NATIVE_NONE) {
+        promise_enqueue_reserved_jobs(context, promise_value);
+        return normal(oseo_undefined());
+    }
     OseoValue current = promise->reaction_head;
     while (tag_of(current) != OSEO_TAG_UNDEFINED) {
         OseoPromiseReaction *reaction = reaction_object(current);
@@ -1053,6 +1154,9 @@ OseoResult oseo_promise_reject_into(
         "The settled value is not a promise."
     );
     OseoPromise *promise = promise_object(promise_value);
+    if (promise->native_settlement == OSEO_PROMISE_NATIVE_OWNED) {
+        return promise_owned_failure(context);
+    }
     if (promise->state != OSEO_PROMISE_PENDING) {
         return normal(oseo_undefined());
     }
@@ -1150,6 +1254,10 @@ OseoResult oseo_promise_resolve_into(
         OSEO_ERROR_TYPE,
         "The settled value is not a promise."
     );
+    if (promise_object(promise_value)->native_settlement ==
+            OSEO_PROMISE_NATIVE_OWNED) {
+        return promise_owned_failure(context);
+    }
     if (promise_object(promise_value)->state != OSEO_PROMISE_PENDING) {
         return normal(oseo_undefined());
     }

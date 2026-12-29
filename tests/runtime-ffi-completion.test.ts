@@ -18,6 +18,7 @@
 
 import assert from "node:assert/strict";
 import {
+  access,
   copyFile,
   mkdir,
   mkdtemp,
@@ -36,6 +37,8 @@ import {
   admitsFfiBinding,
   describeTarget,
   ffiAdapterName,
+  findPrivateIntrinsic,
+  findPrivateIntrinsicModule,
   resolveFfiHeader,
   targetForExecutionHost,
   type CompilerHost,
@@ -47,14 +50,9 @@ import { cRuntimeProvider } from "../packages/runtime-c/src/index.ts";
 import { elfSymbols } from "./helpers/elf-symbols.ts";
 import { runNativeCli } from "./native-cli.ts";
 import {
-  applyCandidateHunks,
-  completionCandidateAssets,
   completionFixtureRuntime,
-  composeCompletionCandidate,
   composeCompletionFixture,
-  parseCandidatePatch,
-  patchedAssetNames,
-} from "./native-io/completion-candidate.ts";
+} from "./native-io/completion-fixture.ts";
 import {
   hostCcLane,
   nativeBuildConfiguration,
@@ -62,11 +60,11 @@ import {
 } from "./native-toolchain.ts";
 
 /*
- * FFI rollout unit F4-09, the completion contract. Gate G-NIO is closed,
- * so nothing here is part of the default runtime. Every native test
- * composes the candidate under tests/native-io/completion-candidate/
- * with the deterministic completion source, and the first tests show
- * that the default runtime neither contains nor needs any of it.
+ * FFI rollout unit F4-09, the completion contract of ADR 0039. The
+ * contract is part of the default runtime. Every native test adds only the
+ * deterministic completion source and the compiled entries of the fixture,
+ * and the tests of ordinary promises pin what a program that starts no
+ * native operation observed before the contract landed.
  */
 const concrete = Object.getOwnPropertyDescriptor(globalThis, "Deno")?.value
   ? createDenoHost()
@@ -85,8 +83,10 @@ const threadSkip =
 const fixture = (name: string) =>
   new URL("fixtures/ffi-completion/" + name, import.meta.url);
 const original = cRuntimeProvider.getRuntimeInput();
-const candidateMarks =
-  /ffi_operations|native_settlement|oseo_ffi_completion|ffi_completion/u;
+/* Names that only the completion contract defines. */
+const completionMarks =
+  /ffi_operation|native_settlement|ffi_completion|private_operation/u;
+const operationModuleId = "oseo:private/operation";
 
 interface Workspace {
   readonly directory: string;
@@ -98,7 +98,7 @@ interface Workspace {
   readonly runtime: RuntimeInputProvider;
 }
 
-async function withCandidate(
+async function withFixture(
   body: (workspace: Workspace) => Promise<void>,
 ): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), "oseo-completion-"));
@@ -133,86 +133,40 @@ async function withCandidate(
   }
 }
 
-const sixAssets = [
-  "oseo_runtime.h",
-  "runtime_core.c",
-  "runtime_event_loop.c",
-  "runtime_internal.h",
-  "runtime_memory.c",
-  "runtime_promise.c",
+const landedAssets = [
+  ["header", "runtime_ffi_completion.h"],
+  ["header", "runtime_private_operation.h"],
+  ["source", "runtime_ffi_completion.c"],
 ];
 
-test("the default runtime holds no part of the candidate", async () => {
+test("the default runtime carries the completion contract", async () => {
+  /* It registers no entry and no module: a bridge is a later unit's. */
   assert.equal(original.generatedInputs, undefined);
   assert.equal(original.privateIntrinsicModule, undefined);
+  assert.deepEqual(
+    original.assets.slice(-3).map(({ kind, name }) => [kind, name]),
+    landedAssets,
+  );
   for (const asset of original.assets) {
-    assert.doesNotMatch(asset.name, /completion/u);
     assert.ok(asset.url.pathname.includes("/packages/runtime-c/native/"));
-    // eslint-disable-next-line no-await-in-loop -- Report the first asset.
-    const source = await readFile(asset.url, "utf8");
-    assert.doesNotMatch(source, candidateMarks, asset.name);
   }
-  assert.deepEqual(await patchedAssetNames(), sixAssets);
-  for (const { url } of completionCandidateAssets) {
-    assert.ok(url.pathname.includes("/tests/native-io/completion-candidate/"));
-  }
-});
-
-test("the candidate patch applies only to the exact default text", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "oseo-completion-patch-"));
-  try {
-    const assets = await composeCompletionCandidate(directory);
-    assert.equal(assets.length, original.assets.length + 2);
-    for (const [index, asset] of original.assets.entries()) {
-      const composed = assets[index]!;
-      assert.equal(composed.name, asset.name);
-      assert.equal(composed.kind, asset.kind);
-      const changed = sixAssets.includes(asset.name);
-      assert.equal(composed.url.href === asset.url.href, !changed);
-      if (!changed) continue;
-      // eslint-disable-next-line no-await-in-loop -- Six small files.
-      const [before, after] = await Promise.all([
-        readFile(asset.url, "utf8"),
-        readFile(composed.url, "utf8"),
-      ]);
-      assert.match(after, candidateMarks);
-      assert.ok(after.length > before.length);
-    }
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-  const patch = [
-    "--- a/packages/runtime-c/native/x.c",
-    "+++ b/packages/runtime-c/native/x.c",
-    "@@ -1,3 +1,4 @@",
-    " a",
-    "-b",
-    "+c",
-    "+d",
-    " e",
-    "",
-  ].join("\n");
-  const hunks = parseCandidatePatch(patch).get("x.c")!;
+  /* The patch that composed the candidate has nothing left to apply. */
+  await assert.rejects(
+    access(new URL("native-io/completion-candidate/", import.meta.url)),
+  );
+  const module = findPrivateIntrinsicModule(operationModuleId);
+  assert.equal(module?.header, "runtime_private_operation.h");
+  assert.deepEqual(Object.keys(module?.exports ?? {}), [
+    "offerOperation",
+    "withdrawOperation",
+    "cancelOperation",
+  ]);
+  /* The exit of an entry withdraws what it still offers. */
   assert.equal(
-    applyCandidateHunks("x.c", "0\na\nb\ne\n", hunks),
-    "0\na\nc\nd\ne\n",
+    findPrivateIntrinsic("offerOperation")?.activation?.release,
+    "oseo_private_operation_release",
   );
-  assert.throws(
-    () => applyCandidateHunks("x.c", "a\nB\ne\n", hunks),
-    /0 places/u,
-  );
-  assert.throws(
-    () => applyCandidateHunks("x.c", "a\nb\ne\na\nb\ne\n", hunks),
-    /2 places/u,
-  );
-  assert.throws(
-    () => parseCandidatePatch(patch.replaceAll("packages/runtime-c", "tools")),
-    /foreign file/u,
-  );
-  assert.throws(
-    () => parseCandidatePatch(patch.replace("b/packages", "b/other")),
-    /renames a file/u,
-  );
+  assert.equal(findPrivateIntrinsic("cancelOperation")?.activation, undefined);
 });
 
 const parse = (text: string) =>
@@ -222,7 +176,7 @@ test("the inventory admits the two-step start binding", async () => {
   const source = await readFile(fixture("bridge.ffi.d.ts"), "utf8");
   const parsed = parse(source);
   assert.deepEqual(parsed.diagnostics, []);
-  const runtime = completionFixtureRuntime(original.assets).getRuntimeInput();
+  const runtime = completionFixtureRuntime().getRuntimeInput();
   const input = runtime.generatedInputs![0]!;
   assert.ok(input.kind === "ffi-adapter");
   const header = resolveFfiHeader("linux-x86_64-gnu", input, runtime.assets);
@@ -230,7 +184,7 @@ test("the inventory admits the two-step start binding", async () => {
   const bindings = parsed.declaration!.bindings;
   assert.deepEqual(
     bindings.map((binding) => admitsFfiBinding(header, binding)),
-    [true, true, true, true],
+    [true, true, true, true, true],
   );
   /* The start reports its token through F4-05's status-and-outputs shape. */
   assert.deepEqual(bindings[0]!.parameters[3], {
@@ -246,8 +200,10 @@ test("the inventory admits the two-step start binding", async () => {
   for (const [before, after] of [
     ["out uint64_t as safe) -> status", "out uint64_t as safe) -> int"],
     ["(uint64_t as safe) -> void", "(uint64_t as safe) -> int"],
-    ["in ubytes[size]", "out ubytes[size]"],
+    ["in ubytes[size], size_t, out", "out ubytes[size], size_t, out"],
+    ["in ubytes[size], size_t) -> int", "in ubytes[size], size_t) -> void"],
   ] as const) {
+    assert.ok(source.includes(before), before);
     const changed = parse(source.replace(before, after));
     assert.ok(
       changed.declaration == null ||
@@ -258,6 +214,26 @@ test("the inventory admits the two-step start binding", async () => {
     );
   }
 });
+
+/** What ordinary.c printed with the runtime of ABI m5-170. */
+const ordinaryBaseline = `first promise 524
+promise 1
+first reaction 2
+second reaction 2
+fulfill 2
+drain 0
+pending with two reactions 5
+reject 2
+drain 0
+thenable setup 11
+resolve with a thenable 1
+drain 13
+reaction on a settled promise 4
+timer 8
+event loop 0
+order ffrrtffT
+ordinary ok
+`;
 
 const ordinaryProgram = `
 const order = [];
@@ -281,7 +257,7 @@ test(
   "completions are delivered once under every schedule",
   { skip },
   async (t) => {
-    await withCandidate(async ({ directory, host, published, runtime }) => {
+    await withFixture(async ({ directory, host, published, runtime }) => {
       const prepared = await prepareNativeRuntime(
         host,
         nativeToolchain,
@@ -297,15 +273,12 @@ test(
         nativeBuildConfiguration,
       );
       assert.notEqual(prepared.archiveKey, defaults.archiveKey);
-      for (const asset of defaults.assets) {
-        assert.doesNotMatch(asset.contents, candidateMarks, asset.name);
-      }
       const adapter = prepared.assets.find(
         (asset) => asset.name === "internal_ffi_0.c",
       )!.contents;
       assert.ok(adapter.includes(ffiAdapterName(original.abiVersion, 0, 0)));
-      const run = (source: string, candidate = true) =>
-        candidate
+      const run = (source: string, composed = true) =>
+        composed
           ? runNativeUnits(
               {
                 sources: [{ source, sourceName: "driver.c" }],
@@ -337,23 +310,34 @@ test(
       assert.equal(cold.exitStatus, 0, cold.stderr + cold.stdout);
       assert.match(cold.stdout, /^native: allocations: /mu);
       assert.match(cold.stdout, /^entry: allocations while collecting: /mu);
+      assert.match(cold.stdout, /^wrapper: allocations while collecting: /mu);
       assert.match(cold.stdout, /^ffi completion ok$/mu);
+      if (nativeTarget!.operatingSystem === "linux") {
+        /* How many of them failed depends on the schedule of the host. */
+        assert.match(
+          cold.stdout,
+          /^swapped wakeup descriptor: \d of 6 posts failed to wake, /mu,
+        );
+      }
       t.diagnostic(cold.stdout.trim());
       assert.equal(published.length, 1);
       assert.ok(published[0]!.includes(prepared.archiveKey));
 
-      /* An ordinary promise allocates the same with and without it. */
+      /*
+       * An ordinary promise allocates as it did before the contract
+       * landed. The expected lines are what the runtime of ABI m5-170
+       * printed, as docs/evidence/ffi-rollout/F4-09.md records. A change
+       * that means to alter the allocation of promises updates them.
+       */
       const ordinary = await readFile(fixture("ordinary.c"), "utf8");
-      const [withCandidateRuntime, withDefaultRuntime] = [
+      const [withFixtureRuntime, withDefaultRuntime] = [
         await run(ordinary),
         await run(ordinary, false),
       ];
       assert.equal(withDefaultRuntime.exitStatus, 0, withDefaultRuntime.stderr);
-      assert.match(withDefaultRuntime.stdout, /^ordinary ok$/mu);
-      assert.match(withDefaultRuntime.stdout, /^order ffrrtffT$/mu);
-      assert.equal(withCandidateRuntime.stdout, withDefaultRuntime.stdout);
-      assert.equal(withCandidateRuntime.exitStatus, 0);
-      t.diagnostic(withDefaultRuntime.stdout.trim().replaceAll("\n", "; "));
+      assert.equal(withDefaultRuntime.stdout, ordinaryBaseline);
+      assert.equal(withFixtureRuntime.stdout, withDefaultRuntime.stdout);
+      assert.equal(withFixtureRuntime.exitStatus, 0);
       assert.equal(published.length, 1);
 
       /* A program with no operation runs the same and names none of it. */
@@ -367,30 +351,30 @@ test(
         { runtime },
       );
       assert.equal(emitted.exitStatus, 0, emitted.stderr);
-      assert.doesNotMatch(emitted.stdout, candidateMarks);
+      assert.doesNotMatch(emitted.stdout, completionMarks);
       assert.doesNotMatch(emitted.stdout, /oseo_private_entry_/u);
-      const [candidateRun, defaultRun] = [
+      const [fixtureRun, defaultRun] = [
         await run(emitted.stdout),
         await run(emitted.stdout, false),
       ];
       assert.equal(defaultRun.exitStatus, 0, defaultRun.stderr);
-      assert.equal(candidateRun.exitStatus, 0, candidateRun.stderr);
+      assert.equal(fixtureRun.exitStatus, 0, fixtureRun.stderr);
       assert.equal(
         defaultRun.stdout,
         "caught, await, timer 0, job in timer, timer 1, timer 2\n",
         defaultRun.stderr,
       );
-      assert.equal(candidateRun.stdout, defaultRun.stdout, candidateRun.stderr);
+      assert.equal(fixtureRun.stdout, defaultRun.stdout, fixtureRun.stderr);
       assert.equal(published.length, 1);
     });
   },
 );
 
 test(
-  "a stale bridge header refuses the prepared candidate",
+  "a stale bridge header refuses the prepared fixture runtime",
   { skip },
   async () => {
-    await withCandidate(async ({ bridgeHeader, host, runtime }) => {
+    await withFixture(async ({ bridgeHeader, host, runtime }) => {
       const prepare = () =>
         prepareNativeRuntime(
           host,
@@ -432,7 +416,7 @@ test(
   },
 );
 
-/** Stage the prepared candidate and plan one build of the driver. */
+/** Stage the prepared fixture runtime and plan one build of the driver. */
 async function planDriver(
   workspace: Workspace,
   target: ReturnType<typeof describeTarget>,
@@ -471,7 +455,7 @@ test(
   "ThreadSanitizer finds no race in the completion paths",
   { skip: threadSkip },
   async (t) => {
-    await withCandidate(async (workspace) => {
+    await withFixture(async (workspace) => {
       const plan = await planDriver(workspace, nativeTarget!);
       for (const request of plan.requests) {
         // eslint-disable-next-line no-await-in-loop -- Build in plan order.
@@ -504,10 +488,10 @@ test(
 );
 
 test(
-  "the candidate links for static AArch64 Linux",
+  "the completion contract links for static AArch64 Linux",
   { skip: zigSkip },
   async () => {
-    await withCandidate(async (workspace) => {
+    await withFixture(async (workspace) => {
       const plan = await planDriver(
         workspace,
         describeTarget("linux-aarch64-musl"),
@@ -523,14 +507,114 @@ test(
       const symbols = elfSymbols(image);
       for (const name of [
         "oseo_ffi_completion_post",
-        "oseo_internal_ffi_completions_deliver",
+        "oseo_internal_ffi_operation_publish",
+        "oseo_internal_ffi_operation_claim",
+        "oseo_private_operation_offer",
         "oseo_private_entry_ffi_completion_bridge",
         "oseo_private_entry_ffi_completion_settle",
+        "oseo_private_entry_ffi_completion_wrapper",
         "completion_reserve",
+        "completion_start",
         ffiAdapterName(original.abiVersion, 0, 0),
       ]) {
         assert.ok(symbols.has(name), name);
       }
+
+      /*
+       * A program without a bridge links none of the unit: the scheduler
+       * reaches it only through the hooks of a context's first operation.
+       */
+      const ordinary = join(workspace.directory, "staged", "ordinary.c");
+      await copyFile(fixture("ordinary.c"), ordinary);
+      const link = plan.requests.at(-1)!;
+      const driver = join(workspace.directory, "staged", "driver.c");
+      assert.ok(link.args.includes(driver));
+      const linked = await concrete.run({
+        ...link,
+        args: link.args.map((argument) =>
+          argument === driver
+            ? ordinary
+            : argument === plan.executablePath
+              ? plan.executablePath + "-ordinary"
+              : argument,
+        ),
+      });
+      assert.equal(linked.exitStatus, 0, linked.stderr);
+      const plain = elfSymbols(
+        await readFile(plan.executablePath + "-ordinary"),
+      );
+      assert.ok(plain.has("oseo_event_loop_run"));
+      for (const name of symbols.keys()) {
+        if (completionMarks.test(name)) assert.ok(!plain.has(name), name);
+      }
+      assert.ok(
+        [...symbols.keys()].filter((name) => completionMarks.test(name))
+          .length > 20,
+      );
     });
   },
 );
+
+test("an operation import needs an authorized runtime entry", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "oseo-completion-"));
+  try {
+    const { runtime } = await composeCompletionFixture(directory);
+    const input = runtime.getRuntimeInput();
+    const modules = [input.privateIntrinsicModule ?? []].flat();
+    assert.deepEqual(
+      modules.map(({ canonicalId }) => canonicalId),
+      ["oseo:private/realm", operationModuleId],
+    );
+    /* Only the wrapper may import it; the two other entries may not. */
+    assert.equal(modules[1]!.trustedImporters.length, 1);
+    assert.match(modules[1]!.trustedImporters[0]!, /wrapper\.js$/u);
+    await assert.rejects(
+      prepareNativeRuntime(
+        concrete,
+        nativeToolchain,
+        nativeTarget ?? describeTarget("linux-x86_64-gnu"),
+        {
+          getRuntimeInput: () => ({
+            ...input,
+            privateIntrinsicModule: modules.slice(0, 1),
+          }),
+        },
+        nativeBuildConfiguration,
+      ),
+      /absent from the closed source snapshot/u,
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("user modules cannot reach the operation services", { skip }, async () => {
+  await withFixture(async ({ directory, host, published, runtime }) => {
+    for (const [index, source] of [
+      `import { offerOperation } from "${operationModuleId}";`,
+      `import * as operation from "${operationModuleId}";`,
+      `export * from "${operationModuleId}";`,
+      `await import("${operationModuleId}");`,
+    ].entries()) {
+      const program = join(directory, `user-${index}.mjs`);
+      // eslint-disable-next-line no-await-in-loop -- Ordered refusals.
+      await writeFile(program, `${source}\nconsole.log("ran");\n`);
+      // eslint-disable-next-line no-await-in-loop -- Ordered refusals.
+      const refused = await runNativeCli(
+        { args: ["run", program], version: "0.0.0" },
+        host,
+        undefined,
+        undefined,
+        { runtime },
+      );
+      assert.equal(refused.exitStatus, 1, source);
+      assert.equal(refused.stdout, "", source);
+      assert.match(
+        refused.stderr,
+        /error\[OSEO1001\]: Module absent from the closed source snapshot/u,
+        source,
+      );
+    }
+    assert.deepEqual(published, []);
+  });
+});

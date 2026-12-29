@@ -31,13 +31,9 @@
 #include "oseo_runtime.h"
 
 /*
- * The completion contract of FFI rollout unit F4-09: operations that a
- * trusted bridge starts on the owning agent and finishes from any thread.
- *
- * This is a candidate. No default runtime asset includes it, and the
- * completion model it implements is the proposed ADR 0039, not an accepted
- * decision. Only the fixture runtime of tests/runtime-ffi-completion.test.ts
- * composes it.
+ * The completion contract of ADR 0039 (FFI rollout unit F4-09): operations
+ * that a trusted bridge starts on the owning agent and finishes from any
+ * thread. A bridge includes this header and nothing else of the runtime.
  *
  * An operation is prepared, then either abandoned or published. Preparing
  * reserves everything the rest of its life needs: its token, its roots, its
@@ -45,6 +41,33 @@
  * publication one post from the bridge makes it terminal. The scheduler then
  * delivers it as a task of its own on the owning agent, never inside the call
  * that published it, and the delivery settles the promise once.
+ *
+ * A bridge is one start function, which a generated adapter calls on the
+ * owning thread, and one class:
+ *
+ *     int probe_start(...) {
+ *         Job *job = job_create(...);
+ *         OseoOperation *operation =
+ *             oseo_internal_ffi_operation_claim(&probe_class, job);
+ *         if (operation == NULL) { job_free(job); return PROBE_REFUSED; }
+ *         job->queue = oseo_internal_ffi_operation_queue(operation);
+ *         job->token = oseo_internal_ffi_operation_publish(
+ *             oseo_internal_ffi_operation_context(operation), operation);
+ *         submit(job);
+ *         return 0;
+ *     }
+ *
+ * The wrapper offered the operation through runtime_private_operation.h
+ * before it called the start, so the claim is all the bridge needs. Until
+ * it publishes, returning a nonzero status is enough to fail: the wrapper
+ * withdraws its offer and the class's `finish` frees the job. After it
+ * publishes, a failed submission is a post of OSEO_COMPLETION_FAILED. The
+ * producer, on any thread, calls oseo_ffi_completion_post() once and then
+ * oseo_ffi_completion_queue_release().
+ *
+ * A program that never prepares an operation links none of this unit: the
+ * event loop, the collector, and teardown reach it only through the hooks
+ * that the first operation installs in its context.
  */
 
 typedef struct OseoOperation OseoOperation;
@@ -153,6 +176,38 @@ void oseo_internal_ffi_operation_set_root(
 /* The token, which no other operation of this context ever receives. */
 uint64_t oseo_internal_ffi_operation_token(const OseoOperation *operation);
 
+/* Owning thread. The context that prepared the operation. */
+OseoContext *oseo_internal_ffi_operation_context(
+    const OseoOperation *operation
+);
+
+/*
+ * Owning thread. The queue of the operation's context with one reference
+ * for the caller, as `queue_acquire` returns it. It cannot fail, because
+ * an operation exists only while its queue does.
+ */
+OseoCompletionQueue *oseo_internal_ffi_operation_queue(
+    const OseoOperation *operation
+);
+
+/*
+ * Owning thread, inside a start call. Takes the operation that a trusted
+ * entry offered through runtime_private_operation.h just before it called
+ * the start binding, and makes `operation_class` and `request` its class
+ * and bound request. This is how a bridge that a generated adapter calls
+ * with C scalars learns its operation, and through the two accessors above
+ * its context and its queue.
+ *
+ * It returns NULL and changes nothing when the calling thread has no
+ * offer or its innermost offer is already claimed. A claimed operation
+ * that the bridge does not publish is abandoned when the entry withdraws
+ * the offer or returns, and `finish` then runs for `request`.
+ */
+OseoOperation *oseo_internal_ffi_operation_claim(
+    const OseoOperationClass *operation_class,
+    void *request
+);
+
 /* Owning thread, before publication only. Releases every reservation. */
 void oseo_internal_ffi_operation_abandon(
     OseoContext *context,
@@ -192,6 +247,13 @@ OseoResult oseo_internal_ffi_completion_queue_acquire(
  * and leaves `storage` with the caller: the token is unknown or already
  * delivered, it already has a post, the context is gone, or the post
  * carries storage for a class that has no `release`.
+ *
+ * An accepted post wakes the owner if it waits. The result does not say
+ * whether that wakeup reached it, and a producer has nothing to do when
+ * it did not: the completion is the queue's, and the owner delivers it
+ * when its wait returns, which is at the next timer deadline or wakeup.
+ * A wakeup fails only when the clock adapter's own facility does, and
+ * `OseoOperationCounts.failed_wakeups` counts those posts.
  */
 bool oseo_ffi_completion_post(
     OseoCompletionQueue *queue,
@@ -223,55 +285,17 @@ typedef struct {
      * result allocation through settlement and reaction enqueueing.
      */
     size_t fallback_allocation_attempts;
+    /*
+     * Accepted posts whose wakeup the clock adapter refused while the
+     * owner waited. Each one is delivered when that wait returns for
+     * another reason; see `oseo_ffi_completion_post`.
+     */
+    uint64_t failed_wakeups;
 } OseoOperationCounts;
 
 void oseo_internal_ffi_operation_counts(
     const OseoContext *context,
     OseoOperationCounts *counts
 );
-
-/*
- * The scheduler's side. The event loop, the collector, and context
- * teardown call these; a bridge does not.
- */
-
-/* True while a published operation still awaits its delivery. */
-bool oseo_internal_ffi_operations_referenced(const OseoContext *context);
-
-/* True when a posted completion awaits its delivery task. */
-bool oseo_internal_ffi_completions_ready(OseoContext *context);
-
-/*
- * Delivers the oldest posted completion and settles its promise. The
- * caller runs it as a task of its own and drains promise jobs afterwards.
- */
-OseoResult oseo_internal_ffi_completions_deliver(
-    OseoContext *context,
-    bool *delivered
-);
-
-/*
- * Blocks until a completion is posted or the deadline in scheduler
- * milliseconds passes. It returns at once when one is already posted.
- */
-OseoResult oseo_internal_ffi_completions_wait(
-    OseoContext *context,
-    bool has_deadline,
-    uint64_t deadline
-);
-
-/* Visits every root of every operation the context still holds. */
-void oseo_internal_ffi_operations_trace(
-    const OseoContext *context,
-    void (*visit)(OseoValue value, void *state),
-    void *state
-);
-
-/*
- * Ends every operation without settling a promise: it asks each one in
- * flight to cancel, releases posted storage, closes the queue so later
- * posts are refused, and drops the context's reference.
- */
-void oseo_internal_ffi_operations_destroy(OseoContext *context);
 
 #endif

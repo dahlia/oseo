@@ -18,9 +18,9 @@
 
 /**
  * Generated evidence for the completion contract of FFI rollout unit
- * F4-09, which proposed ADR 0039 describes. The contract is a candidate:
- * the property composes it from *tests/native-io/completion-candidate/*
- * and the default runtime has none of it.
+ * F4-09, which ADR 0039 accepts. The contract is part of the default
+ * runtime, and the property adds only the deterministic completion source
+ * and the compiled entries of its fixture.
  *
  * Each case is a structured schedule: up to six operations, each with a
  * plan for the deterministic completion source, interleaved with cancel
@@ -30,10 +30,12 @@
  * the schedule says, or as a failed submission), which terminal state it
  * reports, whether it honors a cancellation request, whether it posts
  * twice, and which result count and capacity it claims. A start may also
- * be refused before anything is published.
+ * be refused before anything is published. Each operation takes one of
+ * the two start forms: two binding calls behind C glue, or the wrapper
+ * entry that offers the operation and makes one call.
  *
  * *tests/fixtures/ffi-completion/schedule.c* runs the schedule through
- * the compiled start entry, its generated adapters, and the compiled
+ * the compiled entries, their generated adapters, and the compiled
  * mapping entry, once normally and once with a collection forced at every
  * safepoint. Both traces must equal the independent model below.
  *
@@ -73,7 +75,7 @@ import {
   createDenoHost,
   createNodeHost,
 } from "../../packages/host/src/index.ts";
-import { composeCompletionFixture } from "../native-io/completion-candidate.ts";
+import { composeCompletionFixture } from "../native-io/completion-fixture.ts";
 import {
   nativeBuildConfiguration,
   nativeToolchain,
@@ -111,6 +113,12 @@ interface Start {
   readonly duplicate: boolean;
   /** A nonzero status the bridge reports instead of starting. */
   readonly refuse: number;
+  /**
+   * Whether the wrapper entry starts and cancels the operation through an
+   * offer, in one binding call, where the other form reserves and publishes
+   * in two calls behind C glue. The contract and so the model are the same.
+   */
+  readonly offered: boolean;
 }
 
 type Step =
@@ -137,6 +145,7 @@ const start: fc.Arbitrary<Start> = fc.record({
     { arbitrary: fc.constant(0), weight: 7 },
     { arbitrary: fc.integer({ min: 1, max: 9 }), weight: 1 },
   ),
+  offered: fc.boolean(),
 });
 
 const schedule: fc.Arbitrary<readonly Step[]> = fc.array(
@@ -199,6 +208,7 @@ function argumentsOf(steps: readonly Step[]): readonly string[] {
           Number(step.honor),
           Number(step.duplicate),
           step.refuse,
+          Number(step.offered),
         ].join(",");
       case "cancel":
         return `c,${step.target}`;
@@ -462,7 +472,7 @@ test(
             "requests, duplicate posts, invalid counts, refused starts, " +
             "timers, and collections",
           numRuns: 120,
-          profile: "F4-09 completion contract candidate",
+          profile: "F4-09 completion contract",
           seed: 0x6000_b400,
           sizeLimit: `${maxOperations} operations and ${maxSteps} steps`,
           timeLimitMilliseconds: 300_000,

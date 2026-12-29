@@ -738,6 +738,13 @@ struct OseoContext {
     bool agent_can_block;
     /* The callback `$262.agent.receiveBroadcast` registered, rooted. */
     OseoValue agent_broadcast_callback;
+    /*
+     * The table of native operations this agent started, and NULL until
+     * the first one is prepared (FFI rollout unit F4-09, ADR 0039). The
+     * private layout stays behind this public generated-code boundary;
+     * the collector traces the roots its records hold.
+     */
+    void *ffi_operations;
     /* Collector-owned FIFO of finalization cells ready for a later runtime
      * checkpoint. Collection queues records but never invokes user code. */
     OseoValue finalization_head;
