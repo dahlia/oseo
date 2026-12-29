@@ -68,7 +68,9 @@ Behavior changes
     `import` for `require` without opening files or walking dependencies.
  -  A later bare lookup can identify the owner of a workspace file already
     reached by path. The host checks prior files under that root, including
-    siblings without requests. A conflict with a prior scope or admission
+    siblings without requests. The trace records `esm` for a *.js* file
+    in a module scope in either discovery order. This format observation
+    leaves the project entry goal alone. A scope or admission conflict
     fails the graph. This includes a Script whose own `import()` calls
     establish a workspace boundary that requires the Module goal. Selecting
     `--module` up front admits that case. The compiler repeats successful

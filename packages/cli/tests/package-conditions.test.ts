@@ -418,3 +418,55 @@ test("a Script prelude cannot bypass installed formats", async () => {
     assert.match(result.stderr, /conflicting-package/u);
   });
 });
+
+test("linked ESM leaf format survives both discovery orders", async () => {
+  await withInstall(async (root) => {
+    const workspace = join(root, "workspace");
+    await mkdir(workspace);
+    await symlink(workspace, join(root, "node_modules", "linked"), "dir");
+    const entry = join(root, "main.mjs");
+    const leaf = join(workspace, "leaf.js");
+    await writeFile(join(workspace, "package.json"), '{"type":"module"}');
+    await writeFile(leaf, "export const value=1;");
+    await writeFile(join(workspace, "other.mjs"), "export {};");
+    await writeFile(join(root, "path.mjs"), 'import "./workspace/leaf.js";');
+    await writeFile(join(root, "bare.mjs"), 'import "linked/other.mjs";');
+    for (const [first, second] of [
+      ["path", "bare"],
+      ["bare", "path"],
+    ]) {
+      const source =
+        'import "./' + first + '.mjs"; import "./' + second + '.mjs";';
+      const traces: ModuleResolutionTrace[] = [];
+      // eslint-disable-next-line no-await-in-loop -- Independent builds.
+      const built = await runNativeCli(
+        {
+          args: ["build", "--dump-mir", entry],
+          source,
+          version: "test",
+        },
+        host,
+        undefined,
+        undefined,
+        {
+          observeModuleResolution(trace) {
+            traces.push(trace);
+          },
+        },
+      );
+      assert.equal(built.exitStatus, 0, built.stderr);
+      const trace = traces[0]!;
+      const id = pathToFileURL(leaf).href;
+      const visit = trace.visits.find((v) => v.canonicalId === id);
+      assert.equal(visit?.format, "esm");
+      assert.equal(
+        trace.requests.find((r) => r.canonicalId === id)?.format,
+        "esm",
+      );
+      assert.equal(
+        trace.packages[visit.package!]?.rootUrl,
+        pathToFileURL(workspace).href + "/",
+      );
+    }
+  });
+});
