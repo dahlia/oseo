@@ -127,10 +127,13 @@ async function observe(
       .map((line) => line.split(" "))
       .map(([address, , name]) => [name ?? "", address ?? ""]),
   );
-  // GCC renames a static function that it specializes.
+  // GCC renames a static function that it specializes. A mark that is never
+  // reached reads as zero, so the rows below check the ones they rely on.
   const at = (name: string) =>
     symbols.get(name) ??
-    [...symbols].find(([each]) => each.startsWith(`${name}.`))?.[1] ??
+    [...symbols].find(
+      ([each]) => each.startsWith(`${name}.`) && !each.endsWith(".cold"),
+    )?.[1] ??
     "0";
   const marks = [
     "probe_callback",
@@ -207,9 +210,13 @@ await withReentrantWorkspace(async ({ directory, control, reentrant }) => {
     both("peak", mark(0));
     both("callback", mark(1));
     // Each selection reaches native insertion from its own frames.
-    const [adapter, entry, answer, insert] = [2, 3, 5, 6] as const;
+    const [callback, adapter, entry, answer, insert] = [1, 2, 3, 5, 6] as const;
     for (const row of completed) {
       const used = hook.stack[row]!;
+      if (kind === "set") {
+        assert.ok(c.stack[row]![callback]! > 0 && used[callback]! > 0);
+      }
+      assert.ok(used[adapter]! > 0 && used[entry]! > used[adapter]!);
       const site = used[adapter]! - c.stack[row]![insert]!;
       const frame = used[entry]! - used[adapter]!;
       const insertion = used[insert]! - used[answer]!;

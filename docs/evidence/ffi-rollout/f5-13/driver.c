@@ -49,6 +49,25 @@ static OseoValue get(OseoContext *context, OseoValue object, const char *key) {
     return value;
 }
 
+/* An omitted field and a field of `undefined` read the same. */
+static void check_fields(
+    OseoContext *context, OseoValue type, OseoValue object, bool set
+) {
+    if (function_object(type)->element_count != 3u) abort();
+    for (size_t i = 0u; i < 3u; ++i) {
+        const OseoValue key = function_object(type)->elements[i].key;
+        const bool secret = is_private_name(key);
+        if (secret != (i == 1u)) abort();
+        if (!secret && normal_value(oseo_object_has_own(
+                context, object, key)) != oseo_boolean(true)) abort();
+        const OseoValue value = normal_value(secret
+            ? oseo_private_get(context, object, key)
+            : oseo_object_get(context, object, key));
+        if (value != (set ? oseo_number((double)i + 1.0)
+                : oseo_undefined())) abort();
+    }
+}
+
 static void rows(OseoContext *context, const char *name, Site *site,
     bool set) {
     OseoValue slots[2] = {oseo_undefined(), oseo_undefined()};
@@ -82,11 +101,8 @@ static void rows(OseoContext *context, const char *name, Site *site,
             context->active_frame_slots = saved_slots;
             printf("%s %zu %zu ", name, depths[d], active[s]);
             if (r.status == OSEO_STATUS_NORMAL) {
-                const OseoValue one = set ? oseo_number(1) : oseo_undefined();
-                const OseoValue three = set
-                    ? oseo_number(3) : oseo_undefined();
-                if (r.value != slots[1] || get(context, r.value, "a") != one ||
-                    get(context, slots[1], "c") != three) abort();
+                if (r.value != slots[1]) abort();
+                check_fields(context, slots[0], slots[1], set);
                 printf("done");
             } else {
                 if (!context->has_diagnostic) abort();

@@ -138,7 +138,8 @@ void oseo_internal_ffi_lease_reclaim(
  *
  * Push no root frame between the first call and the hook, and lend one
  * record to each hook call. A record that lends fewer slots than its layout
- * declares has only those. Root a managed result after the hook returns.
+ * declares has only those. A managed result is unrooted after the hook
+ * returns, and may be rooted before or after the record is reclaimed.
  */
 #include "runtime_private_record.h"
 

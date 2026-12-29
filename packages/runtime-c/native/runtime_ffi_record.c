@@ -55,9 +55,12 @@ static bool admits(OseoRecordSlot slot, OseoValue value) {
             return is_string(value) || is_symbol(value) ||
                 is_private_name(value);
         case OSEO_RECORD_VALUE:
-            /* Neither is a language value. */
-            return tag_of(value) != OSEO_TAG_UNINITIALIZED &&
-                !is_private_name(value);
+            /* The heap also holds environments, private names, and other
+             * kinds that are not language values. */
+            return tag_of(value) == OSEO_TAG_HEAP
+                ? is_object(value) || is_string(value) || is_symbol(value) ||
+                    is_bigint(value)
+                : tag_of(value) != OSEO_TAG_UNINITIALIZED;
         case OSEO_RECORD_CALLABLE:
             return is_callable(value) || tag_of(value) == OSEO_TAG_UNDEFINED;
         default:
@@ -145,7 +148,10 @@ void oseo_internal_ffi_record_reclaim(OseoPrivateRecord *record) {
     if (context == NULL) return;
     if (record->view != NULL) record->view->record = NULL;
     context->ffi_record = record->outer;
-    oseo_roots_pop(context, &record->frame);
+    /* The site may have rooted its result above the record by now. */
+    OseoRootFrame **link = &context->roots;
+    while (*link != NULL && *link != &record->frame) link = &(*link)->previous;
+    if (*link != NULL) *link = record->frame.previous;
     free(record->frame.slots);
     oseo_frame_leave(context, record_cost(record));
     *record = (OseoPrivateRecord){0};

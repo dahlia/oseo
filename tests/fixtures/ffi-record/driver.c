@@ -20,9 +20,9 @@ enum { NAME, SECRET, THROWN, REALM, CALLEE, SCRATCH, KEPT, ITEM, ROOTS };
 typedef struct {
     OseoContext context;
     OseoRootFrame frame;
-    OseoValue v[ROOTS];
-    /* A record with a key, a value, and a callable. */
-    OseoValue slots[3];
+    /* The last three are a record with a key, a value, and a callable. */
+    OseoValue v[ROOTS + 3];
+    OseoValue *slots;
     Lent lent;
 } Site;
 
@@ -207,12 +207,9 @@ static void open_site(Site *site) {
     current = site;
     oseo_context_init(context, "record", 6u);
     oseo_context_set_function_dispatcher(context, dispatch);
-    for (size_t i = 0; i < ROOTS; ++i) site->v[i] = oseo_undefined();
-    for (size_t i = 0; i < 3u; ++i) site->slots[i] = oseo_undefined();
-    /* `v` and `slots` are adjacent, so one frame roots both. */
+    for (size_t i = 0; i < ROOTS + 3u; ++i) site->v[i] = oseo_undefined();
+    site->slots = &site->v[ROOTS];
     site->frame = (OseoRootFrame){NULL, site->v, ROOTS + 3u};
-    _Static_assert(offsetof(Site, slots) ==
-        offsetof(Site, v) + ROOTS * sizeof(OseoValue), "adjacent roots");
     oseo_roots_push(context, &site->frame);
     site->slots[0] = checked(oseo_internal_ascii_string(context, "field"));
     site->slots[1] = checked(oseo_object_create(context, oseo_null()));
@@ -477,6 +474,13 @@ static void agents(void) {
     oseo_internal_ffi_record_reclaim(&record);
     assert(view.record == NULL && record.owner == NULL);
     REFUSED(ctx, &view, token);
+    /* It may already have rooted a result above the record. */
+    assert(oseo_internal_ffi_record_lend(ctx, &record,
+        &oseo_ffi_record_fields, site.slots, 3u, NULL, &token, &refused));
+    oseo_roots_push(ctx, &frames[0]);
+    oseo_internal_ffi_record_reclaim(&record);
+    assert(ctx->roots == &frames[0] && frames[0].previous == &site.frame);
+    oseo_roots_pop(ctx, &frames[0]);
     oseo_private_record_release(&view);
     oseo_internal_ffi_record_reclaim(&record);
     oseo_context_destroy(&other);
@@ -510,6 +514,7 @@ static void contract(void) {
     const struct { size_t slot; OseoValue value; } wrong[] = {
         {0u, oseo_number(0)}, {0u, site.slots[1]}, {0u, oseo_undefined()},
         {1u, site.v[SECRET]}, {1u, oseo_uninitialized()},
+        {1u, site.v[SCRATCH]},
         {2u, oseo_number(0)}, {2u, site.slots[1]}, {2u, oseo_null()},
     };
     for (size_t i = 0; i < sizeof(wrong) / sizeof(*wrong); ++i) {
