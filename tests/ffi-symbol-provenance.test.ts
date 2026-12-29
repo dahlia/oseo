@@ -383,6 +383,23 @@ test("refuses archives that it cannot inspect", { skip }, async () => {
         () => checked(target, bitcode),
         /is not a native object for/u,
       );
+      const sections =
+        target.executableFormat === "elf"
+          ? [".llvm.lto", ".gnu.lto_.decls"]
+          : ["__LLVM,__bitcode", "__GNU_LTO,__wrapper_sects"];
+      for (const section of sections) {
+        // eslint-disable-next-line no-await-in-loop -- One target at a time.
+        const mixed = await archive(directory, target, {
+          "a.c": `__attribute__((used, section("${section}")))
+static const char code[] = "code";
+int api(void) { return 1; }
+`,
+        });
+        assert.throws(
+          () => checked(target, mixed),
+          /is not a native object for/u,
+        );
+      }
       // Damage may go unnoticed, but it never escapes as another error.
       for (let i = 8; i < bytes.length; i += 37) {
         const damaged = Uint8Array.from(bytes);

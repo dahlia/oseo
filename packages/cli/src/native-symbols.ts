@@ -393,6 +393,7 @@ function readElfObject(
 }
 
 interface MachSection {
+  readonly segment: string;
   readonly name: string;
   readonly type: number;
   readonly size: bigint;
@@ -432,6 +433,7 @@ function machFile(reader: Reader, target: TargetDescription, kind: number) {
       for (let i = 0; i < reader.u32(offset + 64); i++) {
         const section = offset + 72 + 80 * i;
         sections.push({
+          segment: reader.text(section + 16, 16),
           name: reader.text(section, 16),
           type: reader.u32(section + 64) & 0xff,
           size: reader.u64(section + 40),
@@ -474,6 +476,12 @@ function readMachObject(
   if (file == null) return undefined;
   const initializers: string[] = [];
   for (const section of file.sections) {
+    // As in ELF, intermediate code could replace the visible symbols.
+    if (
+      section.segment === "__GNU_LTO" ||
+      (section.segment === "__LLVM" && /^__(?:bitcode|lto)/u.test(section.name))
+    )
+      return undefined;
     // Module initializers, terminators, and compact initializer offsets.
     if (![0x9, 0xa, 0x16].includes(section.type) || section.size === 0n)
       continue;
