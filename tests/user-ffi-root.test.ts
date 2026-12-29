@@ -23,6 +23,7 @@ import {
   link,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
@@ -322,6 +323,35 @@ console.log(calls());`,
   );
   return manifest;
 }
+
+test("publication preserves the closed SDK directory", { skip }, async () => {
+  await project(async (root) => {
+    await fixture(root, nativeTarget!);
+    const sdk = join(root, "sdk");
+    const alias = join(root, "alias");
+    await symlink(sdk, alias);
+    const result = await runNativeCli(
+      {
+        version: "test",
+        args: args(root, "build", "-o", join(alias, "program")),
+      },
+      {
+        ...host,
+        async run() {
+          throw new Error("Unexpected tool.");
+        },
+      },
+      undefined,
+      undefined,
+      preview,
+    );
+    assert.match(
+      result.stderr,
+      macSanitizer ? /no row.*sdk/u : /output.*SDK directory/u,
+    );
+    assert.deepEqual((await readdir(sdk)).toSorted(), ["add.a", "add.h"]);
+  });
+});
 
 test("the opened entry must match the root importer", { skip }, async () => {
   await project(async (root) => {

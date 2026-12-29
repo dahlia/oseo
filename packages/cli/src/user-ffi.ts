@@ -321,10 +321,10 @@ export async function registerUserFfi(
   // A virtual module has no inode for the publisher to protect. Resolve
   // the parent and account for case-insensitive project volumes.
   if (destination != null) {
-    const output = join(
-      await realpath(dirname(destination)),
-      basename(destination),
-    );
+    const parent = await realpath(dirname(destination));
+    if (sdk && pathKey(parent) === pathKey(sdk.directory))
+      throw new Error("The output would change the closed SDK directory.");
+    const output = join(parent, basename(destination));
     if (
       entries.some(
         (m) => pathKey(fileURLToPath(m.canonicalId)) === pathKey(output),

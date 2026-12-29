@@ -95,7 +95,8 @@ the lowercase SHA-256 digest of that file's bytes.
 ~~~~
 
 The directory must contain exactly the listed headers and self-contained
-archives. Each bound symbol needs one strong, unversioned definition.
+archives. Choose an output path outside this directory. Each bound symbol
+needs one strong, unversioned definition.
 For example, *add.h* can declare `int add_one(int);` and *add.a* can
 define it. In *add.ffi.d.ts* the function then looks like this.
 
