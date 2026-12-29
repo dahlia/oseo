@@ -466,7 +466,7 @@ function declarationPathProblem(path: string): PackageFfiRefusal | undefined {
     return fail("declaration-empty-segment", "has an empty segment");
   if (segments.some((part) => part === "." || part === ".."))
     return fail("declaration-dot-segment", "has a dot segment");
-  if (segments.some((part) => part.toLowerCase() === "node_modules"))
+  if (segments.some((part) => fold(part) === "node_modules"))
     return fail("declaration-node-modules", "has a node_modules segment");
   const file = segments.at(-1)!;
   if (!file.endsWith(declarationSuffix) || file === declarationSuffix)
@@ -732,7 +732,7 @@ async function listTree(
       const container = status.isDirectory() || status.isSymbolicLink();
       // Dependencies selected from here have their own identities.
       if (container && name === "node_modules") continue;
-      if (container && name.toLowerCase() === "node_modules") {
+      if (container && fold(name) === "node_modules") {
         return refuse(
           "ambiguous-node-modules",
           `The package entry ${quote(path)} is a dependency directory ` +
@@ -796,6 +796,20 @@ async function readListedFile(
       return refuse(
         "special-file",
         `The package entry ${shown} is no longer a regular file.`,
+      );
+    }
+    // The descriptor must be the file that the listing saw, unchanged.
+    const listed = entry.status;
+    if (
+      before.dev !== listed.dev ||
+      before.ino !== listed.ino ||
+      before.size !== listed.size ||
+      before.mtimeNs !== listed.mtimeNs ||
+      before.ctimeNs !== listed.ctimeNs
+    ) {
+      return refuse(
+        "file-changed",
+        `The package file ${shown} changed after it was listed.`,
       );
     }
     const bytes = await file.readFile();

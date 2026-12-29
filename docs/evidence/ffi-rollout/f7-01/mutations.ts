@@ -111,8 +111,15 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "Entry with a *node\\_modules* segment",
-    find: 'if (segments.some((part) => part.toLowerCase() === "node_modules"))',
+    find: 'if (segments.some((part) => fold(part) === "node_modules"))',
     replace: never,
+    test: "a node_modules segment",
+  },
+  {
+    check: "Unicode case variant of a *node\\_modules* segment",
+    find: 'if (segments.some((part) => fold(part) === "node_modules"))',
+    replace:
+      'if (segments.some((part) => part.toLowerCase() === "node_modules"))',
     test: "a node_modules segment",
   },
   {
@@ -275,8 +282,14 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "Case variant of *node\\_modules*",
-    find: 'if (container && name.toLowerCase() === "node_modules")',
+    find: 'if (container && fold(name) === "node_modules")',
     replace: never,
+    test: "a case variant of node_modules",
+  },
+  {
+    check: "Unicode case variant of *node\\_modules*",
+    find: 'if (container && fold(name) === "node_modules")',
+    replace: 'if (container && name.toLowerCase() === "node_modules")',
     test: "a case variant of node_modules",
   },
   {
@@ -302,6 +315,17 @@ const mutations: readonly Mutation[] = [
     find: "if (!before.isFile())",
     replace: never,
     test: "a file that becomes a pipe after listing",
+  },
+  {
+    check: "File replaced or edited after listing",
+    find:
+      "before.dev !== listed.dev ||\n" +
+      "      before.ino !== listed.ino ||\n" +
+      "      before.size !== listed.size ||\n" +
+      "      before.mtimeNs !== listed.mtimeNs ||\n" +
+      "      before.ctimeNs !== listed.ctimeNs",
+    replace: "false",
+    test: "a file replaced or edited after listing",
   },
   {
     check: "File that changes while it is read",

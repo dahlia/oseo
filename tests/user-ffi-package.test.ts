@@ -668,6 +668,9 @@ const manifestCases: readonly (readonly [
     [
       listed("./node_modules/dep/a.ffi.d.ts"),
       listed("./native/Node_Modules/a.ffi.d.ts"),
+      // A long s and a fullwidth letter fold to the same name.
+      listed("./node_module\u017f/a.ffi.d.ts"),
+      listed("./\uff4eode_modules/a.ffi.d.ts"),
     ],
   ],
   [
@@ -955,6 +958,9 @@ test(
     await faulty("ambiguous-node-modules", (root, scratch) =>
       symlink(scratch, join(root, "NODE_MODULES"), "dir"),
     );
+    await faulty("ambiguous-node-modules", (root) =>
+      mkdir(join(root, "node_module\u017f")),
+    );
   },
 );
 
@@ -1110,6 +1116,7 @@ function after(
 async function raced(
   reason: PackageFfiRefusalReason,
   access: (root: string, scratch: string) => PackageTreeAccess,
+  message?: RegExp,
 ): Promise<void> {
   await workspace(async (scratch, app) => {
     const root = join(app, "node_modules", "counter");
@@ -1117,7 +1124,7 @@ async function raced(
     await write(join(scratch, "outside"), {
       "counter.ffi.d.ts": declaration.replace("ldexp", "system"),
     });
-    refused(await observe(app, root, access(root, scratch)), reason);
+    refused(await observe(app, root, access(root, scratch)), reason, message);
     // What is left on disk is refused or is the content now hashed.
     const settled = await observe(app, root);
     if (settled.kind === "instance") {
@@ -1146,11 +1153,23 @@ test(
   "a directory that becomes a link after listing is refused",
   { skip: !posixHost },
   async () => {
+    // The link leads back to the same files, so only the directory's own
+    // status shows that the path now leaves the package.
     await raced("directory-changed", (root, scratch) =>
       after("lstat", file(root), async () => {
         await rename(join(root, "native"), join(scratch, "native"));
-        await symlink(join(scratch, "outside"), join(root, "native"), "dir");
+        await symlink(join(scratch, "native"), join(root, "native"), "dir");
       }),
+    );
+    // A link to other files is caught when the first of them is opened.
+    await raced(
+      "file-changed",
+      (root, scratch) =>
+        after("lstat", file(root), async () => {
+          await rename(join(root, "native"), join(scratch, "native"));
+          await symlink(join(scratch, "outside"), join(root, "native"), "dir");
+        }),
+      /changed after it was listed/u,
     );
   },
 );
@@ -1161,6 +1180,23 @@ test("an entry added after listing is refused", async () => {
       writeFile(join(root, "native", "late.js"), ""),
     ),
   );
+});
+
+test("a file replaced or edited after listing is refused", async () => {
+  const changes: readonly ((path: string) => Promise<void>)[] = [
+    async (path) => {
+      await writeFile(path + ".next", declaration.replace("ldexp", "system"));
+      await rename(path + ".next", path);
+    },
+    (path) => appendFile(path, "\n"),
+  ];
+  for (const change of changes) {
+    await raced(
+      "file-changed",
+      (root) => after("lstat", file(root), () => change(file(root))),
+      /changed after it was listed/u,
+    );
+  }
 });
 
 test("a file replaced after it was read is refused", async () => {
