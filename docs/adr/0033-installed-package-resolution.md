@@ -127,7 +127,9 @@ an executable condition there and in the resolver's option validation.
  -  A local map target must start with `./`. Reject `.`, `..`,
     *node\_modules*, and encoded variants as path segments after that
     prefix, including in wildcard substitution. Reject encoded path
-    separators. Accept the empty segments that the pinned implementation
+    separators. An encoded separator in the selected path ends the
+    request without array fallback.
+    Accept the empty segments that the pinned implementation
     admits in local targets and wildcard substitutions. A supported
     double slash preserves the selected target and array position.
     Follow the installed-directory symlink first. Check
