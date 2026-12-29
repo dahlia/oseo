@@ -55,8 +55,8 @@ const skip = target == null ? "requires a supported native host" : false;
 // In this fixture each input can appear only in its parameter declaration
 // and its view constructor. Generic C operators can otherwise dispatch to
 // BigInt arithmetic without naming the BigInt helper in the emitted unit.
-function assertViewOperands(source: string): void {
-  const { tokens } = parse(source, {
+function assertScalarArithmetic(source: string): void {
+  const { program, tokens } = parse(source, {
     sourceType: "module",
     plugins: ["typescript"],
     tokens: true,
@@ -88,18 +88,62 @@ function assertViewOperands(source: string): void {
       ")",
     ]);
   }
+
+  const exported = program.body.find(
+    (statement) => statement.type === "ExportNamedDeclaration",
+  );
+  assert.ok(exported?.declaration?.type === "FunctionDeclaration");
+  const statements = exported.declaration.body.body.flatMap((statement) =>
+    statement.type === "IfStatement" &&
+    statement.consequent.type === "BlockStatement"
+      ? statement.consequent.body
+      : [statement],
+  );
+  const returnedPublications = statements.filter(
+    (statement) =>
+      statement.type === "ReturnStatement" &&
+      statement.argument?.type === "CallExpression" &&
+      statement.argument.callee.type === "Identifier" &&
+      statement.argument.callee.name === "publishBigInt",
+  );
+  const publishUses = lexemes.filter((lexeme) => lexeme === "publishBigInt");
+  assert.equal(
+    publishUses.length,
+    returnedPublications.length + 1,
+    "Each publication must be returned directly.",
+  );
+  assert.ok(returnedPublications.length >= 2);
 }
 
 test("the oracle refuses direct BigInt operand operations", async () => {
   const entry = await readFile(fixture("arithmetic.ts"), "utf8");
-  assertViewOperands(entry);
+  assertScalarArithmetic(entry);
   for (const operator of ["+", "*"]) {
     const delegated = entry.replace(
       "if (multiply) {",
       `if (multiply) { return left ${operator} right;`,
     );
     assert.notEqual(delegated, entry);
-    assert.throws(() => assertViewOperands(delegated), /only to open a view/u);
+    assert.throws(
+      () => assertScalarArithmetic(delegated),
+      /only to open a view/u,
+    );
+  }
+});
+
+test("the oracle refuses arithmetic on a published BigInt", async () => {
+  const entry = await readFile(fixture("arithmetic.ts"), "utf8");
+  const publish = "publishBigInt(output, length, aNegative !== bNegative)";
+  for (const operator of ["+", "*"]) {
+    const delegated = entry.replace(
+      `return ${publish};`,
+      `const value = ${publish}; return value ${operator} value;`,
+    );
+    assert.notEqual(delegated, entry);
+    assert.throws(
+      () => assertScalarArithmetic(delegated),
+      /returned directly/u,
+    );
   }
 });
 
