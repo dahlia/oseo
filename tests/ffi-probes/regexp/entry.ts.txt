@@ -1,0 +1,339 @@
+import {
+  defineArray, reserveNext, readField as get, writeField as put, publishArena,
+} from "oseo:private/arena";
+import { codeUnitAt as unit, length } from "oseo:private/string";
+
+// A primitive source, no flags. Return false for a grammar refusal and
+// null for a compiler limit. Only a complete program returns a handle.
+export function compile(source: string, control: boolean) {
+  if (control) return 0;
+  const size = length(source);
+  const capture = size >= 2 && unit(source, 0) === 40 &&
+    unit(source, 1) !== 63 && unit(source, size - 1) === 41;
+  const start = capture ? 1 : 0;
+  const end = size - start;
+  let at = start;
+  let bar = -1;
+  let depth = 0;
+  while (at < end) {
+    var c = unit(source, at);
+    if (c === 40) depth++;
+    if (c === 41) depth--;
+    if (c === 124 && depth === 0) {
+      if (bar >= 0) return false;
+      bar = at;
+    }
+    at++;
+  }
+  // Program arrays, followed by the compiler's labels, term starts,
+  // set keys and range normalization workspaces.
+  const code = 0, sets = 1, offsets = 2, repeats = 3, groups = 4;
+  const labels = 5, blocks = 6, keys = 7, literal = 8, ranges = 9;
+  const sorted = 10, union = 11, closed = 12;
+  defineArray(code, 1048576, 16);
+  defineArray(sets, 8, 8);
+  defineArray(offsets, 5, 5);
+  defineArray(repeats, 1, 1);
+  defineArray(groups, 1, 1);
+  // One failure label and the current group and fork labels can precede
+  // the failing emit. A nested term can start just beyond the last slot.
+  defineArray(labels, 1048580, 16);
+  defineArray(blocks, 1048577, 8);
+  defineArray(keys, 4, 4);
+  defineArray(literal, 2, 2);
+  defineArray(ranges, 2, 2);
+  defineArray(sorted, 2, 2);
+  defineArray(union, 2, 2);
+  defineArray(closed, 2, 2);
+  if (capture) {
+    put(groups, 0, 0, 0);
+    put(groups, 0, 1, 0);
+    put(groups, 0, 2, 0);
+  }
+  // The native compiler asks for the disjunction end label even when
+  // reserving the failure label failed. Preserve that last growth attempt.
+  if (!reserveNext(labels)) {
+    reserveNext(labels);
+    return -1;
+  }
+  put(labels, 0, 0, 0);
+  put(labels, 1, 0, 0);
+  let pc = 0, terms = start, distinct = 0, fork = -1, jump = -1;
+  let registers = capture ? 4 : 2;
+  let repeated = false;
+  let look = false;
+  let nextLabel = 2;
+  at = start;
+  while (true) {
+    var op = 5, arg = 0, branch = 0;
+    var count = 1, body = 0, choices = 0, counter = 0;
+    var repeat = false;
+    if (pc === 0) {
+      arg = 0;
+    } else if (capture && pc === 1) {
+      put(blocks, 0, 0, pc);
+      arg = 2;
+    } else if (bar >= 0 && fork < 0) {
+      fork = pc;
+      op = 6;
+      arg = pc + 1;
+    } else if (at === bar) {
+      jump = pc;
+      op = 7;
+      put(code, fork, 3, pc + 1);
+      terms = start;
+      at++;
+    } else if (at === end) {
+      if (jump >= 0) put(code, jump, 2, pc);
+      put(labels, 0, 0, pc + start + 2);
+      put(labels, 1, 0, pc + start);
+      count = 3 + start;
+    } else {
+      put(blocks, terms, 0, pc);
+      terms++;
+      var low = unit(source, at);
+      var high = low;
+      at++;
+      if (low === 40 && at + 2 < end && unit(source, at) === 63 &&
+          unit(source, at + 1) === 61 && unit(source, at + 2) === 41) {
+        // Empty lookaheads consume one register each.
+        if (capture || bar >= 0 || repeated || distinct !== 0 ||
+            size % 4 !== 0) return false;
+        look = true;
+        if (registers >= 262144) return null;
+        arg = registers++;
+        at += 3;
+        op = 12;
+        count = 2;
+        var label = 2 + (arg - 2) * 3;
+        // The compiler requests both lookaround labels before checking.
+        if (!reserveNext(labels)) {
+          reserveNext(labels);
+          return -1;
+        }
+        put(labels, label, 0, pc + 1);
+        put(labels, label + 1, 0, pc + 2);
+        put(labels, label + 2, 0, pc + 2);
+        branch = get(labels, label, 0);
+      } else {
+        if (look) return false;
+        var grouped = false;
+        if (low === 40) {
+          // A stress atom contains ordered empty-or-a choices and one
+          // final literal. An isolated choice is also a valid suffix.
+          if (bar >= 0 || capture || at + 2 >= end ||
+              unit(source, at) !== 63 || unit(source, at + 1) !== 58) {
+            return false;
+          }
+          at += 2;
+          grouped = unit(source, at) === 40;
+          if (!grouped) at -= 3;
+          while (at + 5 < end && unit(source, at) === 40 &&
+              unit(source, at + 1) === 63 && unit(source, at + 2) === 58 &&
+              unit(source, at + 3) === 124 && unit(source, at + 4) === 97 &&
+              unit(source, at + 5) === 41) {
+            choices++;
+            at += 6;
+            if (!grouped) break;
+          }
+          if (!choices || choices > 8) return false;
+          if (grouped) {
+            if (at + 1 >= end || unit(source, at) !== 97 ||
+                unit(source, at + 1) !== 41) return false;
+            at += 2;
+          }
+          low = 97;
+          high = low;
+        }
+        if (low === 91) {
+          if (at + 3 >= end || unit(source, at + 1) !== 45 ||
+              unit(source, at + 3) !== 93) return false;
+          low = unit(source, at);
+          high = unit(source, at + 2);
+          at += 4;
+          if (low !== 97 || high !== 99) return false;
+          put(ranges, 0, 0, low);
+          put(ranges, 1, 0, high + 1);
+          put(sorted, 0, 0, get(ranges, 0, 0));
+          put(sorted, 1, 0, get(ranges, 1, 0));
+          put(union, 0, 0, get(sorted, 0, 0));
+          put(union, 1, 0, get(sorted, 1, 0));
+          put(closed, 0, 0, get(union, 0, 0));
+          put(closed, 1, 0, get(union, 1, 0));
+        } else if (!choices || pc + 2 <= 1048576) {
+          // C reaches the literal only after the fork and jump fit.
+          if (low < 97 || low > 99) return false;
+          put(literal, 0, 0, low);
+          put(literal, 1, 0, low + 1);
+          put(sorted, 0, 0, get(literal, 0, 0));
+          put(sorted, 1, 0, get(literal, 1, 0));
+        }
+        var key = low * 128 + high;
+        while (arg < distinct && get(keys, arg, 0) !== key) arg++;
+        if (arg === distinct && (!choices || pc + 2 <= 1048576)) {
+          var work = low === high ? sorted : closed;
+          if (arg === 0) put(offsets, 0, 0, 0);
+          put(keys, arg, 0, key);
+          put(sets, 2 * arg, 0, get(work, 0, 0));
+          put(sets, 2 * arg + 1, 0, get(work, 1, 0));
+          distinct++;
+          put(offsets, distinct, 0, distinct * 2);
+        }
+        body = 3 * choices + (choices && !grouped ? 0 : 1);
+        op = 2;
+        // Reserve each fork where C inserts it. A repeat prologue
+        // shifts the targets by three instructions after the atom.
+        if (choices) {
+          var shift = at < end && unit(source, at) === 123 ? 3 : 0;
+          if (grouped) put(labels, nextLabel++, 0, pc + shift + body);
+          var j = 0;
+          while (j < choices) {
+            var address = pc + j * 3 + shift;
+            var slot = terms + (grouped ? j + 1 : 0);
+            if (grouped) put(blocks, slot - 1, 0, address);
+            put(labels, nextLabel++, 0, address + 3);
+            var row = pc + j * 3;
+            if (row >= 1048576) return null;
+            if (!reserveNext(code)) return -1;
+            // The two fork destinations share a deferred error check.
+            if (!reserveNext(labels)) {
+              reserveNext(labels);
+              return -1;
+            }
+            put(labels, nextLabel++, 0, address + 1);
+            put(labels, nextLabel++, 0, address + 2);
+            // Make room for the fork, jump and literal before the
+            // next choice. The emission loop fills their final targets.
+            while (row < pc + j * 3 + 3) {
+              if (row === pc + j * 3 + 2) put(blocks, slot, 0, address + 2);
+              if (row >= 1048576) return null;
+              var column = 0;
+              while (column < 6) put(code, row, column++, 0);
+              row++;
+            }
+            j++;
+          }
+        }
+        if (at < end && unit(source, at) === 123) {
+          if (repeated || (choices && !grouped)) return false;
+          var minimum = 0, maximum = 0;
+          at++;
+          var first = at;
+          while (at < end && unit(source, at) >= 48 &&
+              unit(source, at) <= 57) {
+            minimum = minimum * 10 + unit(source, at++) - 48;
+            if (minimum > 1048576) return false;
+          }
+          if (at === first || at >= end || unit(source, at++) !== 44) {
+            return false;
+          }
+          var last = at;
+          while (at < end && unit(source, at) >= 48 &&
+              unit(source, at) <= 57) {
+            maximum = maximum * 10 + unit(source, at++) - 48;
+            if (maximum > 1048576) return false;
+          }
+          if (at === last || minimum > maximum ||
+              at >= end || unit(source, at++) !== 125) return false;
+          // The native builder emits the atom before allocating the
+          // repeat. It inserts a top-level fork only after the first arm.
+          if (pc + body > 1048576 + (fork >= 0 && jump < 0 ? 1 : 0)) {
+            return null;
+          }
+          put(repeats, 0, 0, minimum);
+          put(repeats, 0, 1, maximum);
+          put(repeats, 0, 2, 0);
+          put(repeats, 0, 3, 0);
+          counter = registers;
+          registers += 2;
+          repeated = true;
+          repeat = true;
+        }
+        count = body + (repeat ? 4 : 0);
+        if (repeat) {
+          // C inserts the prologue before requesting the four labels.
+          if (pc + count - 1 > 1048576) return null;
+          var row = pc + body - 1;
+          while (row < pc + count - 1) {
+            var column = 0;
+            while (column < 6) put(code, row, column++, 0);
+            row++;
+          }
+          var target = 1;
+          while (target <= 3) {
+            if (!reserveNext(labels)) {
+              reserveNext(labels);
+              return -1;
+            }
+            put(labels, nextLabel++, 0, pc + target++);
+          }
+          put(labels, nextLabel++, 0, pc + count);
+        }
+      }
+    }
+    var base = pc;
+    var k = 0;
+    while (k < count) {
+      if (pc >= 1048576) {
+        // The first arm has one more slot before C inserts its fork.
+        // That slot can hold an atom or the last repeat instruction
+        // before the next atom fails. Such a program cannot publish.
+        if (pc === 1048576 && fork >= 0 && jump < 0 &&
+            op === 2 && k + 1 === count) {
+          pc++;
+          break;
+        }
+        return null;
+      }
+      var kind = op, flags = 0, a = arg, b = branch, c = 0;
+      var offset = k - (repeat ? 3 : 0);
+      if (op === 5 && count > 1) {
+        var tail = k - start;
+        if (tail < 0) a = 3;
+        else if (tail === 0) a = 1;
+        else kind = tail - 1;
+      } else if (op === 12) {
+        if (k === 0) c = size / 2 + 3;
+        else {
+          kind = 13;
+          b = pc + 1;
+        }
+      } else if (repeat && k === 0) {
+        kind = 9;
+        a = counter;
+      } else if (repeat && k === 1) {
+        kind = 8;
+        flags = 4;
+        a = counter;
+        b = pc + 1;
+        c = base + count;
+      } else if (repeat && k === 2) {
+        kind = 10;
+        a = counter;
+        b = counter + 1;
+        c = pc + 1;
+      } else if (repeat && offset === body) {
+        kind = 11;
+        a = counter;
+        b = base + 1;
+        c = counter + 1;
+      } else if (offset < choices * 3 && offset % 3 === 0) {
+        kind = 6;
+        a = pc + 1;
+        b = pc + 2;
+      } else if (offset < choices * 3 && offset % 3 === 1) {
+        kind = 7;
+        a = pc + 2;
+      }
+      put(code, pc, 0, kind);
+      put(code, pc, 1, flags);
+      put(code, pc, 2, a);
+      put(code, pc, 3, b);
+      put(code, pc, 4, c);
+      put(code, pc, 5, 0);
+      pc++;
+      k++;
+    }
+    if (count > 1 && op === 5) return publishArena();
+  }
+}

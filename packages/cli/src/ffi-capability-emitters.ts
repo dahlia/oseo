@@ -17,6 +17,7 @@
  */
 
 import {
+  emitFfiArena,
   emitFfiHooks,
   emitFfiRecords,
   emitFfiTables,
@@ -41,10 +42,16 @@ interface FfiCapabilityEmitter {
     grants: readonly RegisteredFfiCapability[],
     assets: RuntimeInput["assets"],
     entry: FfiHookedEntry,
+    calls: ReadonlySet<string>,
   ) => string;
 }
 
 const emitters = {
+  arena: {
+    module: "oseo:private/arena",
+    emit: (grants, assets, _entry, calls) =>
+      emitFfiArena(grants, assets, calls),
+  },
   table: { module: "oseo:private/table", emit: emitFfiTables },
   // The native header supplies all declarations. Require the per-entry grant.
   "bigint-limb": { module: "oseo:private/bigint", emit: () => "" },
@@ -60,10 +67,12 @@ export function emitFfiCapabilityDeclarations(
   entry: FfiHookedEntry,
 ): string {
   const modules = new Set<PrivateIntrinsicModuleId>();
+  const calls = new Set<string>();
   for (const fn of mir.functions) {
     for (const block of fn.blocks) {
       for (const { target } of block.operations) {
         if (target?.kind !== "private-intrinsic") continue;
+        calls.add(target.name);
         const intrinsic = findPrivateIntrinsic(target.name);
         if (intrinsic != null) modules.add(intrinsic.module.id);
       }
@@ -75,7 +84,9 @@ export function emitFfiCapabilityDeclarations(
       const matching = grants.filter(
         ({ capability }) => capability.kind === kind,
       );
-      if (matching.length > 0) return emitter.emit(matching, assets, entry);
+      if (matching.length > 0) {
+        return emitter.emit(matching, assets, entry, calls);
+      }
       if (emitter.module != null) {
         throw new Error(
           `Private module ${emitter.module} requires a ${kind} grant.`,

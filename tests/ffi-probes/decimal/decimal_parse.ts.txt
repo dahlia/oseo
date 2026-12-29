@@ -1,0 +1,41 @@
+import { openLease, readLease } from "oseo:private/lease";
+import { parse } from "../../fixtures/ffi-cstring/stdlib.ffi.js";
+
+export function decimal_parse(length, token) {
+  const bytes = openLease(token);
+  if (length === 0) return 0;
+
+  // The native fixture supplies a bounded ASCII decimal, including the NUL
+  // after its last byte. Recognize the runtime's exact Infinity spellings.
+  const first = readLease(bytes, 0);
+  const signed = first === 43 || first === 45;
+  const start = signed ? 1 : 0;
+  if (length === start + 8 && readLease(bytes, start) === 73 &&
+      readLease(bytes, start + 1) === 110 &&
+      readLease(bytes, start + 2) === 102 &&
+      readLease(bytes, start + 3) === 105 &&
+      readLease(bytes, start + 4) === 110 &&
+      readLease(bytes, start + 5) === 105 &&
+      readLease(bytes, start + 6) === 116 &&
+      readLease(bytes, start + 7) === 121) {
+    return first === 45 ? -1 / 0 : 1 / 0;
+  }
+
+  let hasOtherByte = false;
+  for (var i = 0; i < length; i++) {
+    var byte = readLease(bytes, i);
+    if (byte === 0 || byte > 127) {
+      // Let the generated span adapter reject the bad encoding.
+      return parse(bytes, length + 1)[0];
+    }
+    if (!(byte >= 48 && byte <= 57) &&
+        byte !== 43 && byte !== 45 && byte !== 46 &&
+        byte !== 69 && byte !== 101) {
+      hasOtherByte = true;
+    }
+  }
+
+  if (hasOtherByte) return 0 / 0;
+  const result = parse(bytes, length + 1);
+  return result[1] === length ? result[0] : 0 / 0;
+}

@@ -57,9 +57,17 @@ entry that its hook calls. *runtime\_ffi\_record.c* keeps the slots in a root
 frame of its own and names them by a token. Each read checks the scope, the
 index, and the declared kind of the slot. *runtime\_private\_record.h*
 declares the view that a generated entry releases on exit. `OseoContext` gains
-the innermost lent record. `m5-169` is left for the
-[work arena](../evidence/ffi-rollout/WORK-GRAPH.md#f5-02-work-arena-ffi-work-arena),
-which was in progress at the same time.
+the innermost lent record.
+
+
+Runtime ABI `m5-169`
+--------------------
+
+Trusted entries can grow checked work arrays and publish their contents
+through an owned handle. These private entries also include
+*runtime\_private\_arena.h* and the grant's layout header.
+*runtime\_ffi\_arena.c* releases any storage the native owner leaves
+behind, including on a failed publication.
 
 
 Runtime ABI `m5-168`

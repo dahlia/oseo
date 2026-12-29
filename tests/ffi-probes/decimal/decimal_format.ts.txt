@@ -1,0 +1,175 @@
+import { openLease, readLease, writeLease } from "oseo:private/lease";
+import { parsePrefix } from "../../fixtures/ffi-cstring/stdlib.ffi.js";
+import {
+  exponent, fallback, general, scientific,
+} from "../../fixtures/ffi-format/stdio.ffi.js";
+
+export function decimal_format(input, capacity, precision, token) {
+  var bytes = openLease(token);
+  var value = +input;
+  if (precision > 0) {
+    // Positive precisions expose the raw provider's ties-to-even result.
+    var count = general(bytes, capacity, precision, value);
+    if (count < 0) return -1;
+    return count >= capacity ? -2 : count;
+  }
+
+  var negative = value < 0;
+  var magnitude = negative ? -value : value;
+  if (magnitude === 0 || !(magnitude < 1 / 0)) {
+    var special = [48];
+    if (value !== value) special = [78, 97, 78];
+    else if (magnitude !== 0) {
+      special = negative
+        ? [45, 73, 110, 102, 105, 110, 105, 116, 121]
+        : [73, 110, 102, 105, 110, 105, 116, 121];
+    }
+    if (special.length >= capacity) return -2;
+    for (var i = 0; i < special.length; i++) {
+      writeLease(bytes, i, special[i]);
+    }
+    return special.length;
+  }
+
+  // Scale by exact binary powers to detect normal powers of two above
+  // the smallest normal. Only their rounding intervals are asymmetric.
+  var scaled = magnitude;
+  for (var step = 512; step >= 1; step /= 2) {
+    var factor = 2 ** step;
+    if (scaled >= factor) scaled /= factor;
+    else if (scaled <= 1 / factor) scaled *= factor;
+  }
+  var asymmetric =
+    scaled === 1 && magnitude > 2.2250738585072014e-308;
+
+  var digits = [];
+  var exponentBytes = [];
+  var length = 0;
+  var found = false;
+  for (var p = 1; p <= 17; p++) {
+    length = general(bytes, capacity, p, magnitude);
+    if (length < 0) return -1;
+    if (length >= capacity) return -2;
+    var roundTrip = parsePrefix(bytes, length);
+    if (roundTrip[1] === length && roundTrip[0] === magnitude) {
+      found = true;
+      break;
+    }
+    if (!asymmetric || roundTrip[0] > magnitude) continue;
+
+    // A power of two can round back from the next greater decimal when
+    // the nearest decimal lies just below its narrower lower interval.
+    var written = scientific(bytes, capacity, p - 1, magnitude);
+    if (written < 0) return -1;
+    if (written >= capacity) return -2;
+    var index = 0;
+    var count = 0;
+    var byte = readLease(bytes, index);
+    while (byte !== 101) {
+      if (byte !== 46) digits[count++] = byte;
+      byte = readLease(bytes, ++index);
+    }
+    var direction = readLease(bytes, ++index) === 45 ? -1 : 1;
+    var power = 0;
+    for (++index; index < written; index++) {
+      power = power * 10 + readLease(bytes, index) - 48;
+    }
+    power *= direction;
+    var carry = 1;
+    for (var i = count - 1; i >= 0 && carry === 1; i--) {
+      if (digits[i] === 57) digits[i] = 48;
+      else {
+        digits[i]++;
+        carry = 0;
+      }
+    }
+    if (carry === 1) {
+      digits[0] = 49;
+      power++;
+    }
+    while (count > 1 && digits[count - 1] === 48) count--;
+    var suffix = exponent(bytes, capacity, power);
+    if (suffix < 0) return -1;
+    if (suffix >= capacity) return -2;
+    for (var i = 0; i < suffix; i++) {
+      exponentBytes[i] = readLease(bytes, i);
+    }
+    length = count + (count > 1 ? 1 : 0) + suffix;
+    if (length >= capacity) return -2;
+    var next = 0;
+    writeLease(bytes, next++, digits[0]);
+    if (count > 1) writeLease(bytes, next++, 46);
+    for (var i = 1; i < count; i++) writeLease(bytes, next++, digits[i]);
+    for (var i = 0; i < suffix; i++) {
+      writeLease(bytes, next++, exponentBytes[i]);
+    }
+    roundTrip = parsePrefix(bytes, length);
+    if (roundTrip[1] === length && roundTrip[0] === magnitude) {
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    length = fallback(bytes, capacity, magnitude);
+    if (length < 0) return -1;
+    if (length >= capacity) return -2;
+  }
+
+  // Normalize the selected decimal to Number's fixed/exponential notation.
+  var index = 0;
+  var count = 0;
+  var position = 0;
+  var point = false;
+  for (; index < length; index++) {
+    var byte = readLease(bytes, index);
+    if (byte === 101) break;
+    if (byte === 46) point = true;
+    else {
+      digits[count++] = byte;
+      if (!point) position++;
+    }
+  }
+  if (index < length) {
+    var direction = readLease(bytes, ++index) === 45 ? -1 : 1;
+    var power = 0;
+    for (++index; index < length; index++) {
+      power = power * 10 + readLease(bytes, index) - 48;
+    }
+    position += direction * power;
+  }
+  var first = 0;
+  while (digits[first] === 48) first++;
+  position -= first;
+  while (digits[count - 1] === 48) count--;
+
+  var output = [];
+  var next = 0;
+  if (negative) output[next++] = 45;
+  if (position > 0 && position <= 21) {
+    for (var i = 0; i < position; i++) {
+      output[next++] = first + i < count ? digits[first + i] : 48;
+    }
+    if (first + position < count) output[next++] = 46;
+    for (var i = first + position; i < count; i++) {
+      output[next++] = digits[i];
+    }
+  } else if (position <= 0 && position > -6) {
+    output[next++] = 48;
+    output[next++] = 46;
+    for (var i = 0; i < -position; i++) output[next++] = 48;
+    for (var i = first; i < count; i++) output[next++] = digits[i];
+  } else {
+    output[next++] = digits[first++];
+    if (first < count) output[next++] = 46;
+    for (var i = first; i < count; i++) output[next++] = digits[i];
+    var suffix = exponent(bytes, capacity, position - 1);
+    if (suffix < 0) return -1;
+    if (suffix >= capacity) return -2;
+    for (var i = 0; i < suffix; i++) {
+      output[next++] = readLease(bytes, i);
+    }
+  }
+  if (next >= capacity) return -2;
+  for (var i = 0; i < next; i++) writeLease(bytes, i, output[i]);
+  return next;
+}

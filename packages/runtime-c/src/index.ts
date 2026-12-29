@@ -328,6 +328,16 @@ const runtimeInput: RuntimeInput = {
     },
     {
       kind: "header",
+      name: "runtime_private_arena.h",
+      url: new URL("../native/runtime_private_arena.h", import.meta.url),
+    },
+    {
+      kind: "source",
+      name: "runtime_ffi_arena.c",
+      url: new URL("../native/runtime_ffi_arena.c", import.meta.url),
+    },
+    {
+      kind: "header",
       name: "runtime_private_record.h",
       url: new URL("../native/runtime_private_record.h", import.meta.url),
     },
