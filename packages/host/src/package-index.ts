@@ -101,6 +101,16 @@ function sameFile(left: BigIntStats, right: BigIntStats): boolean {
   return left.dev === right.dev && left.ino === right.ino;
 }
 
+function observationsConflict(
+  left: PathObservation,
+  right: PathObservation,
+): boolean {
+  return (
+    left.kind !== right.kind ||
+    ("path" in left && "path" in right && left.path !== right.path)
+  );
+}
+
 /** Decode the real path without replacing bytes and selecting another file. */
 async function decodeRealPath(path: string): Promise<string> {
   const bytes = await realpath(path, { encoding: "buffer" });
@@ -286,6 +296,40 @@ export function createPackageIndexWithPathAccess(
     return { kind: "missing" };
   }
 
+  /**
+   * A newly known directory alias can connect already observed descendants.
+   * Prepare the whole mapping before making any of it visible.
+   */
+  function reconcileDescendants(
+    alias: string,
+    directory: string,
+  ): PackageIndexFailure | undefined {
+    const descendants = new Map<string, PathObservation>();
+    const directories = new Set<string>();
+    const prefix = alias.endsWith(sep) ? alias : alias + sep;
+    for (const [spelling, observed] of paths) {
+      if (!spelling.startsWith(prefix) || observed.kind === "io-error")
+        continue;
+      const projected = join(directory, relative(alias, spelling));
+      const prior = paths.get(projected);
+      if (prior != null && observationsConflict(prior, observed)) {
+        return ioError("A directory alias connects conflicting observations.");
+      }
+      if ("path" in observed) {
+        const ancestors = ancestorDirectories(projected, "lexical");
+        if (ancestors == null) {
+          return ioError("An ancestor of an observed descendant changed.");
+        }
+        for (const ancestor of ancestors) directories.add(ancestor);
+      }
+      descendants.set(projected, observed);
+    }
+    for (const [spelling, observed] of descendants)
+      paths.set(spelling, observed);
+    for (const ancestor of directories) lexicalDirectories.add(ancestor);
+    return undefined;
+  }
+
   async function recordPath(
     path: string,
     observed: ObservedPath,
@@ -308,6 +352,14 @@ export function createPackageIndexWithPathAccess(
     }
     const redirected = await verifyDirectoryAliases(canonicalPath, lexical);
     if (redirected != null) return redirected;
+    if (
+      observed.kind === "directory" &&
+      path !== canonicalPath &&
+      paths.get(path)?.kind !== "directory"
+    ) {
+      const conflict = reconcileDescendants(path, canonicalPath);
+      if (conflict != null) return conflict;
+    }
     for (const ancestor of real) realDirectories.add(ancestor);
     for (const ancestor of lexical) lexicalDirectories.add(ancestor);
     paths.set(canonicalPath, observed);
@@ -414,14 +466,8 @@ export function createPackageIndexWithPathAccess(
     for (const spelling of spellings.paths) {
       const current = paths.get(spelling);
       if (current == null) continue;
-      if (
-        prior != null &&
-        (prior.kind !== current.kind ||
-          ("path" in prior && "path" in current && prior.path !== current.path))
-      ) {
-        return ioError(
-          "Equivalent path spellings have conflicting observations.",
-        );
+      if (prior != null && observationsConflict(prior, current)) {
+        return ioError("Equivalent path observations conflict.");
       }
       prior ??= current;
     }
@@ -432,11 +478,25 @@ export function createPackageIndexWithPathAccess(
         : "path" in prior
           ? await recordPath(path, prior)
           : prior;
+    for (const spelling of spellings.paths.slice(1)) {
+      // eslint-disable-next-line no-await-in-loop -- Check each spelling.
+      const checked = await checkEquivalentSpelling(spelling, observed);
+      if (checked.kind === "io-error") return checked;
+    }
     // An alias-specific I/O error must not replace a real path observation.
     if (observed.kind !== "io-error") {
       for (const spelling of spellings.paths) paths.set(spelling, observed);
     }
     return observed;
+  }
+
+  function checkEquivalentSpelling(
+    path: string,
+    observed: PathObservation,
+  ): Promise<PathObservation> {
+    if (observed.kind === "missing") return missingPath(path);
+    if ("path" in observed) return recordPath(path, observed);
+    return Promise.resolve(observed);
   }
 
   function observePath(path: string): Promise<PathObservation> {

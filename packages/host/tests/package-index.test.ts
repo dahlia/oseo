@@ -529,3 +529,66 @@ test("rejects a pinned alias redirect above an implied lexical directory", () =>
     assert.equal(result.kind, "io-error");
     assert.match(result.message, /was redirected/u);
   }));
+
+test("checks an equivalent spelling before caching a descendant miss", () =>
+  temporaryTree(async (file) => {
+    const directory = file("real/sub");
+    const alias = file("link");
+    const entry = file("real/sub/entry.mjs");
+    await mkdir(directory, { recursive: true });
+    await writeFile(entry, "export {};");
+    await symlink("real", alias, "dir");
+
+    const index = createPackageIndex();
+    assert.equal((await index.probe(alias.href)).kind, "directory");
+    assert.equal((await index.probe(entry.href)).kind, "file");
+    await rm(directory, { recursive: true });
+
+    const manifest = file("link/sub/package.json");
+    assert.equal((await index.probe(manifest.href)).kind, "io-error");
+    const realManifest = file("real/sub/package.json");
+    assert.equal((await index.probe(realManifest.href)).kind, "io-error");
+  }));
+
+test("checks an equivalent spelling before caching a found descendant", () =>
+  temporaryTree(async (file) => {
+    const directory = file("real/sub");
+    const alias = file("link");
+    const entry = file("entry.mjs");
+    await mkdir(file("real"));
+    await writeFile(entry, "export {};");
+    await symlink("real", alias, "dir");
+
+    const index = createPackageIndex();
+    assert.equal((await index.probe(alias.href)).kind, "directory");
+    assert.equal((await index.probe(directory.href)).kind, "missing");
+    await mkdir(directory);
+    await symlink("../../entry.mjs", file("real/sub/entry.mjs"), "file");
+
+    const request = file("link/sub/entry.mjs");
+    assert.equal((await index.probe(request.href)).kind, "io-error");
+    assert.equal((await index.probe(directory.href)).kind, "missing");
+  }));
+
+test("a newly observed directory alias links earlier descendants", () =>
+  temporaryTree(async (file) => {
+    const alias = file("link");
+    const real = file("real");
+    const descendant = file("link/entry.mjs");
+    const realDescendant = file("real/entry.mjs");
+    await mkdir(real);
+    await symlink("real", alias, "dir");
+
+    const index = createPackageIndex();
+    assert.equal((await index.probe(descendant.href)).kind, "missing");
+    assert.equal((await index.probe(alias.href)).kind, "directory");
+    await writeFile(realDescendant, "export {};");
+    assert.equal((await index.probe(realDescendant.href)).kind, "missing");
+
+    const conflict = createPackageIndex();
+    await rm(realDescendant);
+    assert.equal((await conflict.probe(descendant.href)).kind, "missing");
+    await writeFile(realDescendant, "export {};");
+    assert.equal((await conflict.probe(realDescendant.href)).kind, "file");
+    assert.equal((await conflict.probe(alias.href)).kind, "io-error");
+  }));
