@@ -51,6 +51,8 @@ export const nodeShardCosts = {
     // Provisional: two fixture builds and one property build, pending CI.
     "tests/runtime-ffi-lease.test.ts": 90,
     "tests/property/ffi-lease.property.test.ts": 45,
+    "tests/runtime-ffi-cstring.test.ts": 90,
+    "tests/runtime-ffi-format.test.ts": 90,
     "tests/runtime-ffi-limbs.test.ts": 90,
     "tests/runtime-ffi-bigint-probe.test.ts": 120,
     "tests/property/ffi-bigint-probe.property.test.ts": 60,
@@ -213,6 +215,8 @@ export const nodeShardCosts = {
     // Provisional: two fixture builds and one property build, pending CI.
     "tests/runtime-ffi-lease.test.ts": 90,
     "tests/property/ffi-lease.property.test.ts": 45,
+    "tests/runtime-ffi-cstring.test.ts": 90,
+    "tests/runtime-ffi-format.test.ts": 90,
     "tests/runtime-ffi-limbs.test.ts": 90,
     "tests/runtime-ffi-bigint-probe.test.ts": 120,
     "tests/property/ffi-bigint-probe.property.test.ts": 60,
