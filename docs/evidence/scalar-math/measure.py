@@ -16,7 +16,7 @@ provider = "oseo_internal_number_to_uint32"
 callbacks = [f"generated_c_oseo_function_{i}" for i in range(5)]
 # Any function that can hold a numeric body, with GCC's clone suffixes.
 body = re.compile(
-    r"(math_(unary_value|round|sign|clz32|imul)|oseo_scalar_\w+)(\.|$)")
+    r"(math_(call|unary_value|round|sign|clz32|imul)|oseo_scalar_\w+)(\.|$)")
 
 symbols = {}
 for line in subprocess.check_output(["nm", path], text=True).splitlines():

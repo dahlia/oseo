@@ -67,7 +67,7 @@ Executable size
 
 | Input            | Zig optimized, C and candidate |  Ratio |
 | ---------------- | -----------------------------: | -----: |
-| primitive        |          4,588,392 / 4,593,104 | 1.0010 |
+| primitive        |          4,595,560 / 4,600,240 | 1.0010 |
 | coercion         |          4,569,320 / 4,574,016 | 1.0010 |
 | error            |          4,578,880 / 4,583,576 | 1.0010 |
 | `math-namespace` |          6,079,352 / 6,084,064 | 1.0008 |
@@ -115,6 +115,12 @@ for build in optimized checked gcc; do
     mise exec -- node docs/evidence/scalar-math/gate.ts "$TMPDIR/gate/$build"
 done
 ~~~~
+
+Review tightened the harness after the run. *compare.py* now pairs the
+provider's entries in order instead of taking their maximum, and *measure.py*
+also watches `math_call()`. The recorded rows pass the stricter comparison, and
+none of the six executables has a separate `math_call()`, so the run was not
+repeated.
 
 The first drafts of *failures.c* set the wrong attempt number, because
 `oseo_context_fail_allocation_at()` restarts the count. Their output was

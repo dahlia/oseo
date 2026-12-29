@@ -47,7 +47,7 @@ def summary(points):
     body = [n for p, _, n in points if re.match("math_|oseo_scalar_", p)]
     bound = [n for p, _, n in points if p == provider]
     peak, = [f for p, f, _ in points if p == "peak"]
-    return callbacks, peak, max(body, default=1), max(bound, default=0)
+    return callbacks, peak, max(body, default=1), bound
 
 
 def check(gc, dispatch, criterion, control, candidate):
@@ -64,11 +64,13 @@ for gc in ("ordinary", "forced"):
     for dispatch in sorted(control):
         c, t = summary(control[dispatch]), summary(candidate[dispatch])
         assert len(c[0]) == len(t[0])
+        assert len(c[3]) == len(t[3])
         for i, pair in enumerate(zip(c[0], t[0])):
             check(gc, dispatch, f"callback-stack:{i}", *pair)
         check(gc, dispatch, "peak-stack", c[1], t[1])
         check(gc, dispatch, "frame-account:body", c[2], t[2])
-        check(gc, dispatch, "frame-account:provider", c[3], t[3])
+        for i, pair in enumerate(zip(c[3], t[3])):
+            check(gc, dispatch, f"frame-account:provider:{i}", *pair)
     for run in "123":
         texts = []
         for selection in ("c", "ts"):

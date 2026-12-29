@@ -49,8 +49,11 @@ console.log(total);
 `;
 const primitive = loop(
   1_000_001,
-  "total = total + Math.round(2.5) + Math.sign(-3) + Math.clz32(1)" +
-    " + Math.imul(-1, 5);",
+  `const kind = i % 4;
+  if (kind === 0) total = total + Math.round(2.5);
+  else if (kind === 1) total = total + Math.sign(-3);
+  else if (kind === 2) total = total + Math.clz32(1);
+  else total = total + Math.imul(-1, 5);`,
 );
 const programs = {
   failures: `globalThis.operand = { valueOf() { return -1; } };\n`,
@@ -124,6 +127,7 @@ for (const [name, text] of Object.entries(programs)) {
     // eslint-disable-next-line no-await-in-loop -- Bound native work.
     const ts = await run(name, source, selected, forced);
     assert.equal(ts.text, c.text, name);
+    assert.ok(ts.bytes * 100 <= c.bytes * 101, `${name} size`);
     const lines = c.text.trimEnd().split("\n");
     console.log(
       name,
@@ -248,8 +252,9 @@ if (!hostCcLane && nativeBuildConfiguration === "optimized") {
   assert.ok(symbols.has("oseo_scalar_product") && !symbols.has("math_imul"));
   const offset = Number(image.readBigUInt64LE(32));
   for (let i = 0; i < image.readUInt16LE(56); i++) {
-    // A static executable has no program interpreter.
-    assert.notEqual(image.readUInt32LE(offset + i * image.readUInt16LE(54)), 3);
+    const type = image.readUInt32LE(offset + i * image.readUInt16LE(54));
+    // A static executable has no dynamic segment and no interpreter.
+    assert.ok(type !== 2 && type !== 3);
   }
   console.log("musl passed");
 }
