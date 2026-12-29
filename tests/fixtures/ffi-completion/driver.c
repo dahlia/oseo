@@ -403,6 +403,21 @@ static void expect_events(int first, int second) {
     assert(live[EVENT_BASE] == live[EVENT_BASE + 1]);
 }
 
+/* Tags an object so a later value can be recognized without a root. */
+static void mark(OseoContext *context, OseoValue object, double value) {
+    live[SCRATCH_KEY] = ascii(context, "mark");
+    require_normal(oseo_object_set(context, object, live[SCRATCH_KEY],
+        oseo_number(value), true));
+}
+
+static bool marked(OseoContext *context, OseoValue object, double value) {
+    if (!is_object(object)) return false;
+    live[SCRATCH_KEY] = ascii(context, "mark");
+    const OseoValue found =
+        require_normal(oseo_object_get(context, object, live[SCRATCH_KEY]));
+    return is_number(found) && number_value(found) == value;
+}
+
 /* Counts reads of `then` on every result buffer of the realm. */
 static void observe_then(OseoContext *context, bool callable) {
     then_is_callable = callable;
@@ -880,6 +895,10 @@ static void check_result_allocation(size_t attempt, bool collect) {
     start(&world, &plan);
     react(context, true);
     react(context, false);
+    /* From here only the operation keeps the fallback value alive. */
+    mark(context, live[FALLBACK], 42.0);
+    live[FALLBACK] = oseo_undefined();
+    oseo_collect(context);
     oseo_context_fail_allocation_at(context, attempt);
     bool delivered = false;
     require_normal(oseo_internal_ffi_completions_deliver(context, &delivered));
@@ -895,7 +914,7 @@ static void check_result_allocation(size_t attempt, bool collect) {
     assert(event_count == 0u);
     require_normal(oseo_jobs_drain(context));
     expect_events(REJECTED_A, REJECTED_B);
-    assert(live[EVENT_BASE] == live[FALLBACK]);
+    assert(marked(context, live[EVENT_BASE], 42.0));
     world_close(&world);
 }
 
@@ -1114,6 +1133,74 @@ static void check_handle_drain(void) {
     assert(released_resources == 1u);
 }
 
+/*
+ * The operation alone keeps its roots alive. The caller drops the
+ * promise, the fallback, and the reason, a collection runs, and the
+ * delivery still rejects both reactions with the reason object.
+ */
+static void check_operation_roots(void) {
+    World world;
+    world_open(&world, true, collecting);
+    OseoContext *context = &world.context;
+    mark(context, live[REASON], 41.0);
+    DeterministicCompletionPlan plan = plan_of(
+        DETERMINISTIC_COMPLETION_HELD, OSEO_COMPLETION_OK);
+    plan.honor_cancel = true;
+    start(&world, &plan);
+    react(context, true);
+    react(context, false);
+    assert(path->cancel(context, started.token));
+    live[PROMISE] = oseo_undefined();
+    live[FALLBACK] = oseo_undefined();
+    live[REASON] = oseo_undefined();
+    for (size_t i = ARGUMENT_0; i <= ARGUMENT_4; ++i) {
+        live[i] = oseo_undefined();
+    }
+    oseo_collect(context);
+    assert(deterministic_completion_post_held(started.token));
+    run_loop(&world);
+    expect_events(REJECTED_A, REJECTED_B);
+    assert(marked(context, live[EVENT_BASE], 41.0));
+    world_close(&world);
+}
+
+/*
+ * Fails each allocation of a context's first use of the model: the table
+ * and the queue. A failure leaves no table and no queue behind, and the
+ * same context succeeds afterwards.
+ */
+static void check_table_allocation(void) {
+    for (size_t attempt = 1u;; ++attempt) {
+        OseoContext context;
+        oseo_context_init(&context, "completion.c", 12u);
+        context.collect_every_safepoint = collecting;
+        OseoCompletionQueue *queue = NULL;
+        oseo_context_fail_allocation_at(&context, attempt);
+        OseoResult result =
+            oseo_internal_ffi_completion_queue_acquire(&context, &queue);
+        const bool failed = context.allocation_attempts >= attempt;
+        oseo_context_fail_allocation_at(&context, 0u);
+        if (failed) {
+            expect_diagnostic(&context, result);
+            assert(queue == NULL && context.ffi_operations == NULL);
+            assert(oseo_ffi_completion_live_queues() == 0u);
+            require_normal(
+                oseo_internal_ffi_completion_queue_acquire(&context, &queue));
+        } else {
+            require_normal(result);
+        }
+        assert(queue != NULL && oseo_ffi_completion_live_queues() == 1u);
+        oseo_context_destroy(&context);
+        assert(oseo_ffi_completion_live_queues() == 1u);
+        oseo_ffi_completion_queue_release(queue);
+        assert(oseo_ffi_completion_live_queues() == 0u);
+        if (!failed) {
+            assert(attempt == 3u);
+            break;
+        }
+    }
+}
+
 static size_t class_releases;
 
 static void count_release(void *storage, size_t capacity) {
@@ -1156,6 +1243,9 @@ static void check_class_limits(void) {
             assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_OK,
                 0, &byte, over, over));
         } else {
+            /* A status only a delivery reports leaves the slot open. */
+            assert(!oseo_ffi_completion_post(queue, token,
+                OSEO_COMPLETION_INVALID, 0, NULL, 0u, 0u));
             assert(!oseo_ffi_completion_post(queue, token,
                 OSEO_COMPLETION_OK, 0, &byte, 0u, 1u));
             assert(oseo_ffi_completion_post(queue, token, OSEO_COMPLETION_OK,
@@ -1201,6 +1291,8 @@ static void check_path(const Path *selected) {
         check_unhandled_attachment();
         check_handle_drain();
         check_class_limits();
+        check_operation_roots();
+        check_table_allocation();
         for (size_t i = 0; i < 20u; ++i) check_blocking(i % 2u == 0u);
         const size_t cancelled = check_cancellation_race(40u);
         printf("%s: %zu of 40 raced cancellations won%s\n", path->name,
