@@ -6220,8 +6220,8 @@ assessments:
         "a290e4354de7e1e758114c5b4401b5b94a88f4beb065814b\
         bf2017028e95b4f4"
       packages/runtime-c/src/index.ts:
-        "bd52ed4312edafb260f24e9f74582cb68928d456d58e612d\
-        4c700b2134c0daaf"
+        "d9395c4143a8202a4c8b2a8679d0ac4640aeaa7e2ed4d3b2\
+        b3c7b3fb6718f5b2"
   observation-train-b26a-b26b-b27:
     disposition: deferral
     normativeDependency: not-demonstrated
