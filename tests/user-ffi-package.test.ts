@@ -32,11 +32,12 @@ import {
   rename,
   rm,
   symlink,
+  truncate,
   utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, sep } from "node:path";
+import { basename, dirname, join, posix, sep } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
@@ -60,6 +61,7 @@ import {
   type PackageFfiRefusal,
   type PackageFfiRefusalReason,
   type PackageTreeAccess,
+  type PackageTreeFile,
 } from "../packages/host/src/index.ts";
 import { runNativeCli } from "./native-cli.ts";
 
@@ -156,6 +158,14 @@ async function instance(app: string, root: string) {
 }
 
 /** The whole observation is refused, for exactly this rule. */
+/**
+ * Every control, format, separator and ignorable character in the Unicode
+ * tables of the host that runs the test, taken from the engine and not
+ * from the ranges in the module.
+ */
+const hidden =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\p{Bidi_Control}]/u;
+
 function refused(
   result: PackageFfiRefusal | { readonly kind: "instance" | "manifest" },
   reason: PackageFfiRefusalReason,
@@ -165,8 +175,7 @@ function refused(
   assert.equal(result.reason, reason, result.message);
   if (message != null) assert.match(result.message, message);
   // Nothing quoted in a refusal may reorder or hide the surrounding text.
-  // eslint-disable-next-line no-control-regex -- That is what this rejects.
-  assert.doesNotMatch(result.message, /[\0-\x1f\x7f-\x9f\u2028-\u202e]/u);
+  assert.doesNotMatch(result.message, hidden);
   return result;
 }
 
@@ -699,6 +708,21 @@ const manifestCases: readonly (readonly [
     ],
   ],
   [
+    "a name that Windows resolves to another file",
+    "declaration-unportable-name",
+    [
+      listed("./con.ffi.d.ts"),
+      listed("./native/NUL/a.ffi.d.ts"),
+      listed("./aux.h/a.ffi.d.ts"),
+      listed("./COM1.ffi.d.ts"),
+      listed("./lpt\u00b9/a.ffi.d.ts"),
+      listed("./conin$/a.ffi.d.ts"),
+      listed("./native./a.ffi.d.ts"),
+      listed("./native /a.ffi.d.ts"),
+      listed("./native/a.ffi.d.ts:stream.ffi.d.ts"),
+    ],
+  ],
+  [
     "a duplicate entry",
     "declaration-duplicate",
     [listed(ok, "./b.ffi.d.ts", ok)],
@@ -927,7 +951,13 @@ test("a listed file that is not UTF-8 is refused", async () => {
 });
 
 test("an entry at the reserved module path is refused", async () => {
-  for (const name of ["counter.ffi.js", "Counter.FFI.js"]) {
+  for (const name of [
+    "counter.ffi.js",
+    "Counter.FFI.js",
+    "counter\u200d.ffi.js",
+    "counter.ffi.js.",
+    "counter.ffi.js ",
+  ]) {
     await faulty("virtual-path-occupied", (root) =>
       writeFile(join(root, "native", name), ""),
     );
@@ -1007,9 +1037,15 @@ test(
     await faulty("ambiguous-node-modules", (root, scratch) =>
       symlink(scratch, join(root, "NODE_MODULES"), "dir"),
     );
-    await faulty("ambiguous-node-modules", (root) =>
-      mkdir(join(root, "node_module\u017f")),
-    );
+    for (const name of [
+      "node_module\u017f",
+      "node\u200d_modules",
+      "node_modules\ufe0f",
+      "node_modules.",
+      "node_modules ",
+    ]) {
+      await faulty("ambiguous-node-modules", (root) => mkdir(join(root, name)));
+    }
   },
 );
 
@@ -1142,22 +1178,298 @@ test(
   },
 );
 
-/** Run one step right after the snapshot makes the matching call. */
+test("names that resemble a device are ordinary names elsewhere", () => {
+  const result = read(
+    listed("./console.ffi.d.ts", "./com10/a.ffi.d.ts", "./nul_/a.ffi.d.ts"),
+  );
+  assert.equal(result.kind, "manifest", JSON.stringify(result));
+});
+
+test("a name that this host resolves to another file is refused", async () => {
+  const windows = { ...hostPackageTreeAccess, windowsNames: true };
+  for (const name of ["aux.txt", "trailing.", "trailing ", "a:b"]) {
+    await workspace(async (_scratch, app) => {
+      const root = join(app, "node_modules", "counter");
+      await write(root, { ...counter, ["native/" + name]: "" });
+      const message = /resolves the package entry "native\/.*" to another/u;
+      refused(await observe(app, root, windows), "unportable-name", message);
+      // Without Windows name resolution the name is a file like any other.
+      if (posixHost) await instance(app, root);
+    });
+  }
+});
+
+const mebibyte = 1024 * 1024;
+
+test("a manifest larger than the limit is refused", async () => {
+  await workspace(async (_scratch, app) => {
+    const root = join(app, "node_modules", "counter");
+    const manifest = counter["package.json"];
+    const padded = (size: number) => manifest.padEnd(size, " ");
+    await write(root, { ...counter, "package.json": padded(16 * mebibyte) });
+    await instance(app, root);
+    await write(root, { "package.json": padded(16 * mebibyte + 1) });
+    const message = /"package\.json" is larger than 16777216 bytes/u;
+    refused(await observe(app, root), "manifest-too-large", message);
+  });
+});
+
+test("a declaration larger than the limit is refused", async () => {
+  await workspace(async (_scratch, app) => {
+    const root = join(app, "node_modules", "counter");
+    await write(root, counter);
+    await truncate(file(root), 16 * mebibyte);
+    const kept = await instance(app, root);
+    assert.equal(kept.declarations[0]?.source.length, 16 * mebibyte);
+    assert.equal(
+      "sha256:" + sha256(kept.declarations[0].source),
+      kept.declarations[0].digest,
+    );
+    await truncate(file(root), 16 * mebibyte + 1);
+    const message = /"native\/counter\.ffi\.d\.ts" is larger than 16777216/u;
+    refused(await observe(app, root), "declaration-too-large", message);
+  });
+});
+
+test("a large file that is not a declaration is hashed in pieces", async () => {
+  await workspace(async (_scratch, app) => {
+    const root = join(app, "node_modules", "counter");
+    await write(root, { ...counter, "native/data.bin": "head" });
+    // Sparse, so it takes no room on disk, and longer than any kept file.
+    const size = 40 * mebibyte + 3;
+    await truncate(join(root, "native", "data.bin"), size);
+    const result = await instance(app, root);
+    const data = Buffer.alloc(size);
+    data.write("head", "latin1");
+    assert.equal(result.files.get("native/data.bin"), "sha256:" + sha256(data));
+    assert.equal(
+      result.identity.contentDigest,
+      expectedTreeDigest([
+        ["package.json", counter["package.json"]],
+        ["index.js", counter["index.js"]],
+        ["native", null],
+        ["native/counter.ffi.d.ts", declaration],
+        ["native/data.bin", data],
+      ]),
+    );
+  });
+});
+
+test("a deep and a wide tree are walked without a limit", async () => {
+  await workspace(async (_scratch, app) => {
+    const root = join(app, "node_modules", "counter");
+    const entries: [string, string | null][] = [];
+    const tree = new Map<string, string>(Object.entries(counter));
+    for (const [path, contents] of Object.entries(counter))
+      entries.push([path, contents]);
+    entries.push(["native", null], ["wide", null]);
+    let deep = "deep";
+    for (let depth = 0; depth < 150; depth++) {
+      entries.push([deep, null]);
+      deep += "/d";
+    }
+    tree.set(deep + "/leaf.txt", "leaf");
+    entries.push([deep, null], [deep + "/leaf.txt", "leaf"]);
+    for (let index = 0; index < 1500; index++) {
+      tree.set(`wide/${index}.txt`, String(index));
+      entries.push([`wide/${index}.txt`, String(index)]);
+    }
+    await write(root, Object.fromEntries(tree));
+    const result = await instance(app, root);
+    assert.equal(result.files.size, 1504);
+    assert.equal(result.identity.contentDigest, expectedTreeDigest(entries));
+  });
+});
+
+test("a refusal repeats a bounded part of a long value", () => {
+  const long = "./" + "a\\".repeat(100_000) + ".ffi.d.ts";
+  const result = refused(read(listed(long)), "declaration-backslash");
+  assert.match(result.message, /\(truncated\)/u);
+  assert.ok(result.message.length < 1000, String(result.message.length));
+  // An escaped character counts once, however long its escape is.
+  const hiddenText = "./" + "\u{e0001}".repeat(100_000) + ".ffi.d.ts";
+  const escaped = refused(
+    read(listed(hiddenText)),
+    "declaration-misleading-text",
+  );
+  assert.ok(escaped.message.length < 4000, String(escaped.message.length));
+});
+
+test("every hidden character of the host's tables is refused", () => {
+  // The host's Unicode tables are the oracle for the module's fixed ranges.
+  let count = 0;
+  for (let codePoint = 0; codePoint <= 0x10ffff; codePoint++) {
+    if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+    const character = String.fromCodePoint(codePoint);
+    if (!hidden.test(character)) continue;
+    count++;
+    const shown = "U+" + codePoint.toString(16);
+    assert.ok(!isCanonicalPackageInstancePath(`a${character}b`), shown);
+  }
+  assert.ok(count > 4000, String(count));
+  for (const character of ["\u00e9", "\ud55c", "\u{1f600}", "\u0301", " "]) {
+    assert.ok(isCanonicalPackageInstancePath(`a${character}b`), character);
+  }
+  for (const path of ["./a\u034fb.ffi.d.ts", "./a\ufe0fb.ffi.d.ts"]) {
+    refused(read(listed(path)), "declaration-misleading-text");
+  }
+});
+
+test(
+  "a file name that is not UTF-8 is refused",
+  { skip: process.platform !== "linux" },
+  async () => {
+    await faulty("unrepresentable-path", (root) =>
+      writeFile(
+        Buffer.concat([Buffer.from(join(root, "bad-")), Buffer.of(0xff)]),
+        "",
+      ),
+    );
+  },
+);
+
+test("a link cycle is refused", { skip: !posixHost }, async () => {
+  await faulty("symlink", (root) =>
+    symlink("..", join(root, "native", "loop"), "dir"),
+  );
+  await faulty("symlink", (root) =>
+    symlink("self", join(root, "native", "self")),
+  );
+});
+
+test("a listed file in another normalization form is refused", async () => {
+  await workspace(async (_scratch, app) => {
+    const root = join(app, "node_modules", "counter");
+    await write(root, {
+      "package.json": JSON.stringify({
+        ...counterManifest,
+        oseo: { ffi: ["./native/cafe\u0301.ffi.d.ts"] },
+      }),
+      "native/caf\u00e9.ffi.d.ts": declaration,
+    });
+    // A volume that normalizes names would select the file. Its listed
+    // spelling is still not the spelling of the entry.
+    refused(await observe(app, root), "declaration-missing");
+  });
+});
+
+/** The host's filesystem as a host without descriptor paths sees it. */
+const unpinned: PackageTreeAccess = {
+  realpath: (path) => hostPackageTreeAccess.realpath(path),
+  lstat: (path) => hostPackageTreeAccess.lstat(path),
+  readdir: (path) => hostPackageTreeAccess.readdir(path),
+  async open(path) {
+    const opened = await hostPackageTreeAccess.open(path);
+    return {
+      stat: () => opened.stat(),
+      read: (buffer) => opened.read(buffer),
+      close: () => opened.close(),
+    };
+  },
+};
+
+/** Every race runs with and without descriptor paths. */
+const accesses: readonly (readonly [string, PackageTreeAccess])[] = [
+  ["this host", hostPackageTreeAccess],
+  ["a host without descriptor paths", unpinned],
+];
+
+const pins = hostPackageTreeAccess.openDirectory != null;
+
+/**
+ * Run one step right after the snapshot takes the status of an entry for
+ * the given time. A listing may reach the entry through its open parent,
+ * so the entry is matched by name.
+ */
 function after(
-  operation: "lstat" | "readdir",
   path: string,
   step: () => Promise<void>,
+  base: PackageTreeAccess = hostPackageTreeAccess,
+  time = 1,
+): PackageTreeAccess {
+  let seen = 0;
+  return {
+    ...base,
+    async lstat(target) {
+      const result = await base.lstat(target);
+      if (basename(target) === basename(path) && ++seen === time) await step();
+      return result;
+    },
+  };
+}
+
+/**
+ * Run one step when the snapshot opens the manifest: after the whole tree
+ * was listed and before any file was read.
+ */
+function listedThen(
+  root: string,
+  step: () => Promise<void>,
+  base: PackageTreeAccess = hostPackageTreeAccess,
 ): PackageTreeAccess {
   let pending = true;
   return {
-    ...hostPackageTreeAccess,
-    async [operation](target: string) {
-      const result = await hostPackageTreeAccess[operation](target);
-      if (pending && target === path) {
+    ...base,
+    async open(target) {
+      if (pending && target === join(root, "package.json")) {
         pending = false;
         await step();
       }
-      return result;
+      return await base.open(target);
+    },
+  };
+}
+
+type StatusField = "dev" | "ino" | "size" | "mtimeNs" | "ctimeNs";
+
+const statusFields: readonly StatusField[] = [
+  "dev",
+  "ino",
+  "size",
+  "mtimeNs",
+  "ctimeNs",
+];
+
+type Status = Awaited<ReturnType<PackageTreeAccess["lstat"]>>;
+
+/** The same status with one field that differs. */
+function altered(status: Status, field: StatusField | "kind"): Status {
+  return field === "kind"
+    ? Object.create(status, {
+        isFile: { value: () => false },
+        isDirectory: { value: () => false },
+      })
+    : Object.create(status, { [field]: { value: status[field] + 1n } });
+}
+
+/** Report an altered status the given time an entry's status is taken. */
+function misreported(
+  path: string,
+  field: StatusField | "kind" | "missing",
+  time: number,
+): PackageTreeAccess {
+  let seen = 0;
+  return {
+    ...hostPackageTreeAccess,
+    async lstat(target) {
+      const status = await hostPackageTreeAccess.lstat(target);
+      if (basename(target) !== basename(path) || ++seen !== time) return status;
+      if (field === "missing") throw new Error("ENOENT");
+      return altered(status, field);
+    },
+  };
+}
+
+/** Wrap the one file under test as the snapshot opens it. */
+function opening(
+  path: string,
+  wrap: (opened: PackageTreeFile) => PackageTreeFile,
+): PackageTreeAccess {
+  return {
+    ...hostPackageTreeAccess,
+    async open(target) {
+      const opened = await hostPackageTreeAccess.open(target);
+      return target === path ? wrap(opened) : opened;
     },
   };
 }
@@ -1169,10 +1481,13 @@ async function raced(
 ): Promise<void> {
   await workspace(async (scratch, app) => {
     const root = join(app, "node_modules", "counter");
-    await write(root, counter);
+    await write(root, { ...counter, "native/deep/inner.txt": "inner" });
+    await mkdir(join(root, "native", "empty"));
     await write(join(scratch, "outside"), {
-      "counter.ffi.d.ts": declaration.replace("ldexp", "system"),
+      "counter.ffi.d.ts": declaration.replace("ldexp", "hypot"),
+      "deep/inner.txt": "other",
     });
+    await mkdir(join(scratch, "outside", "empty"));
     refused(await observe(app, root, access(root, scratch)), reason, message);
     // What is left on disk is refused or is the content now hashed.
     const settled = await observe(app, root);
@@ -1185,56 +1500,187 @@ async function raced(
   });
 }
 
-test(
-  "a file that becomes a link after listing is refused",
-  { skip: !posixHost },
-  async () => {
-    await raced("symlink", (root, scratch) =>
-      after("lstat", file(root), async () => {
-        await rm(file(root));
-        await symlink(join(scratch, "outside", "counter.ffi.d.ts"), file(root));
-      }),
-    );
-  },
-);
+/** Move a directory away and leave a link to a directory in its place. */
+async function relink(directory: string, target: string, aside: string) {
+  if (target !== aside) await rename(directory, aside);
+  else await rename(directory, target);
+  await symlink(target, directory, "dir");
+}
 
-test(
-  "a directory that becomes a link after listing is refused",
-  { skip: !posixHost },
-  async () => {
-    // The link leads back to the same files, so only the directory's own
-    // status shows that the path now leaves the package.
-    await raced("directory-changed", (root, scratch) =>
-      after("lstat", file(root), async () => {
-        await rename(join(root, "native"), join(scratch, "native"));
-        await symlink(join(scratch, "native"), join(root, "native"), "dir");
-      }),
-    );
-    // A link to other files is caught when the first of them is opened.
-    await raced(
-      "file-changed",
-      (root, scratch) =>
-        after("lstat", file(root), async () => {
-          await rename(join(root, "native"), join(scratch, "native"));
-          await symlink(join(scratch, "outside"), join(root, "native"), "dir");
-        }),
-      /changed after it was listed/u,
-    );
-  },
-);
-
-test("an entry added after listing is refused", async () => {
-  await raced("directory-changed", (root) =>
-    after("readdir", join(root, "native"), () =>
-      writeFile(join(root, "native", "late.js"), ""),
-    ),
+for (const [name, base] of accesses) {
+  test(
+    `a file that becomes a link after listing is refused on ${name}`,
+    { skip: !posixHost },
+    async () => {
+      await raced("symlink", (root, scratch) =>
+        after(
+          file(root),
+          async () => {
+            await rm(file(root));
+            await symlink(
+              join(scratch, "outside", "counter.ffi.d.ts"),
+              file(root),
+            );
+          },
+          base,
+        ),
+      );
+    },
   );
+
+  test(
+    `a directory that becomes a link before its listing is refused on ${name}`,
+    { skip: !posixHost },
+    async () => {
+      // An open directory is opened without following the link. A host
+      // that lists by name sees that the name has another real path.
+      for (const target of ["native", "outside"]) {
+        await raced(
+          base.openDirectory == null ? "moved-entry" : "directory-changed",
+          (root, scratch) =>
+            after(
+              join(root, "native"),
+              () =>
+                relink(
+                  join(root, "native"),
+                  join(scratch, target),
+                  join(scratch, "native"),
+                ),
+              base,
+            ),
+          base.openDirectory == null
+            ? /package directory "native" is not at its listed path/u
+            : /package directory "native" is no longer a directory/u,
+        );
+      }
+    },
+  );
+
+  test(
+    `a directory reached through a linked parent is refused on ${name}`,
+    { skip: !posixHost },
+    async () => {
+      // The link leads to the same directories, so only their location
+      // shows that the path now leaves the package.
+      await raced(
+        "moved-entry",
+        (root, scratch) =>
+          after(
+            join(root, "native", "deep"),
+            () =>
+              relink(
+                join(root, "native"),
+                join(scratch, "native"),
+                join(scratch, "native"),
+              ),
+            base,
+          ),
+        /package directory "native\/(?:deep|empty)" is not at its listed/u,
+      );
+    },
+  );
+
+  test(
+    `a file reached through a linked directory is refused on ${name}`,
+    { skip: !posixHost },
+    async () => {
+      // The same file through a link: only its location differs.
+      await raced(
+        "moved-entry",
+        (root, scratch) =>
+          listedThen(
+            root,
+            () =>
+              relink(
+                join(root, "native"),
+                join(scratch, "native"),
+                join(scratch, "native"),
+              ),
+            base,
+          ),
+        /package file "native\/counter\.ffi\.d\.ts" is not at its listed/u,
+      );
+      // Another file through a link is not the file that was listed.
+      await raced(
+        "file-changed",
+        (root, scratch) =>
+          listedThen(
+            root,
+            () =>
+              relink(
+                join(root, "native"),
+                join(scratch, "outside"),
+                join(scratch, "native"),
+              ),
+            base,
+          ),
+        /changed after it was listed/u,
+      );
+    },
+  );
+}
+
+test(
+  "another directory behind a linked parent is not the listed one",
+  { skip: !posixHost || !pins },
+  async () => {
+    await raced(
+      "directory-changed",
+      (root, scratch) =>
+        after(join(root, "native", "deep"), () =>
+          relink(
+            join(root, "native"),
+            join(scratch, "outside"),
+            join(scratch, "native"),
+          ),
+        ),
+      /was replaced before it was listed/u,
+    );
+  },
+);
+
+test(
+  "a directory that becomes a link after its files were read is refused",
+  { skip: !posixHost },
+  async () => {
+    await raced(
+      "directory-changed",
+      (root, scratch) =>
+        opening(join(root, "native", "deep", "inner.txt"), (opened) => ({
+          ...opened,
+          async close() {
+            await opened.close();
+            await relink(
+              join(root, "native"),
+              join(scratch, "native"),
+              join(scratch, "native"),
+            );
+          },
+        })),
+      /package directory "native" was replaced while/u,
+    );
+  },
+);
+
+test("entries that change after listing are refused", async () => {
+  const changes: readonly ((native: string) => Promise<void>)[] = [
+    (native) => writeFile(join(native, "extra.txt"), ""),
+    (native) => rm(join(native, "empty"), { recursive: true }),
+    (native) => rename(join(native, "empty"), join(native, "other")),
+  ];
+  for (const change of changes) {
+    await raced(
+      "directory-changed",
+      (root) => listedThen(root, () => change(join(root, "native"))),
+      /The entries of the package directory "native" changed/u,
+    );
+  }
 });
 
 test("a file replaced or edited after listing is refused", async () => {
   const changes: readonly ((path: string) => Promise<void>)[] = [
     async (path) => {
-      await writeFile(path + ".next", declaration.replace("ldexp", "system"));
+      await writeFile(path + ".next", declaration.replace("ldexp", "hypot"));
       await rename(path + ".next", path);
     },
     (path) => appendFile(path, "\n"),
@@ -1242,81 +1688,206 @@ test("a file replaced or edited after listing is refused", async () => {
   for (const change of changes) {
     await raced(
       "file-changed",
-      (root) => after("lstat", file(root), () => change(file(root))),
+      (root) => after(file(root), () => change(file(root))),
+      /changed after it was listed/u,
+    );
+  }
+});
+
+test("each field of a listed file is compared when it is opened", async () => {
+  for (const field of statusFields) {
+    await raced(
+      "file-changed",
+      (root) => misreported(file(root), field, 1),
       /changed after it was listed/u,
     );
   }
 });
 
 test("a file replaced after it was read is refused", async () => {
-  await raced("file-changed", (root) => ({
-    ...hostPackageTreeAccess,
-    async open(path) {
-      const opened = await hostPackageTreeAccess.open(path);
-      if (path !== file(root)) return opened;
-      return {
+  await raced(
+    "file-changed",
+    (root) =>
+      opening(file(root), (opened) => ({
         ...opened,
         async close() {
           await opened.close();
           await writeFile(
-            path + ".next",
-            declaration.replace("ldexp", "system"),
+            file(root) + ".next",
+            declaration.replace("ldexp", "hypot"),
           );
-          await rename(path + ".next", path);
+          await rename(file(root) + ".next", file(root));
         },
-      };
-    },
-  }));
+      })),
+    /changed after it was read/u,
+  );
 });
+
+test("each field of a read file is compared at the end", async () => {
+  for (const field of [...statusFields, "kind", "missing"] as const) {
+    await raced(
+      "file-changed",
+      (root) => misreported(file(root), field, 2),
+      /changed after it was read/u,
+    );
+  }
+});
+
+test("each field of a listed directory is compared at the end", async () => {
+  for (const field of ["dev", "ino", "kind", "missing"] as const) {
+    await raced(
+      "directory-changed",
+      (root) => misreported(join(root, "native"), field, 2),
+      /package directory "native" was replaced while/u,
+    );
+  }
+});
+
+test(
+  "each field of an open directory is compared with its listing",
+  { skip: !pins },
+  async () => {
+    for (const field of ["dev", "ino"] as const) {
+      await raced(
+        "directory-changed",
+        (root) => ({
+          ...hostPackageTreeAccess,
+          async openDirectory(path) {
+            const opened = await hostPackageTreeAccess.openDirectory!(path);
+            if (path !== join(root, "native")) return opened;
+            return {
+              ...opened,
+              stat: async () => altered(await opened.stat(), field),
+            };
+          },
+        }),
+        /was replaced before it was listed/u,
+      );
+    }
+  },
+);
 
 test("a file that cannot be closed is refused", async () => {
   await raced(
     "unreadable-entry",
-    (root) => ({
-      ...hostPackageTreeAccess,
-      async open(path) {
-        const opened = await hostPackageTreeAccess.open(path);
-        if (path !== file(root)) return opened;
-        return {
-          ...opened,
-          async close() {
-            await opened.close();
-            throw new Error("EIO");
-          },
-        };
-      },
-    }),
+    (root) =>
+      opening(file(root), (opened) => ({
+        ...opened,
+        async close() {
+          await opened.close();
+          throw new Error("EIO");
+        },
+      })),
     /could not be closed/u,
   );
 });
 
-test("a file that changes while it is read is refused", async () => {
-  await raced("file-changed", (root) => ({
-    ...hostPackageTreeAccess,
-    async open(path) {
-      const opened = await hostPackageTreeAccess.open(path);
-      if (path !== file(root)) return opened;
-      return {
+test("a file that grows while it is read is refused", async () => {
+  // A writer that keeps ahead of the reader must not keep it reading.
+  let reads = 0;
+  await raced(
+    "file-changed",
+    (root) =>
+      opening(file(root), (opened) => ({
         ...opened,
-        async readFile() {
-          const bytes = await opened.readFile();
-          await appendFile(path, "// later\n");
-          return bytes;
+        async read(buffer) {
+          const count = await opened.read(buffer);
+          if (++reads <= 8) await appendFile(file(root), "// later\n");
+          return count;
         },
-      };
-    },
-  }));
+      })),
+    /grew while it was being read/u,
+  );
+  assert.equal(reads, 2);
+});
+
+test(
+  "a directory is listed through its descriptor",
+  { skip: !posixHost || !pins },
+  async () => {
+    // The name leads elsewhere right after the open directory was checked.
+    // Its listing must still be the listing of the checked directory, so
+    // the file behind the name is not the file that was listed.
+    await raced(
+      "file-changed",
+      (root, scratch) => ({
+        ...hostPackageTreeAccess,
+        async openDirectory(path) {
+          const opened = await hostPackageTreeAccess.openDirectory!(path);
+          if (path !== join(root, "native", "deep")) return opened;
+          return {
+            ...opened,
+            async location() {
+              const location = await opened.location();
+              await relink(
+                path,
+                join(scratch, "outside", "deep"),
+                join(scratch, "deep"),
+              );
+              return location;
+            },
+          };
+        },
+      }),
+      /package file "native\/deep\/inner\.txt" changed after it was listed/u,
+    );
+  },
+);
+
+test("a file that changes while it is read is refused", async () => {
+  // An edit in place after the last byte was read.
+  await raced(
+    "file-changed",
+    (root) =>
+      opening(file(root), (opened) => ({
+        ...opened,
+        async read(buffer) {
+          const count = await opened.read(buffer);
+          if (count === 0) await appendFile(file(root), "// later\n");
+          return count;
+        },
+      })),
+    /changed while it was being read/u,
+  );
+  // A read that ends early.
+  await raced(
+    "file-changed",
+    (root) =>
+      opening(file(root), (opened) => ({ ...opened, read: async () => 0 })),
+    /changed while it was being read/u,
+  );
+  // Each field of the descriptor's status after the read.
+  for (const field of ["size", "mtimeNs", "ctimeNs"] as const) {
+    await raced(
+      "file-changed",
+      (root) =>
+        opening(file(root), (opened) => {
+          let calls = 0;
+          return {
+            ...opened,
+            async stat() {
+              const status = await opened.stat();
+              return ++calls === 2 ? altered(status, field) : status;
+            },
+          };
+        }),
+      /changed while it was being read/u,
+    );
+  }
 });
 
 test(
   "a file that becomes a pipe after listing is refused",
   { skip: !posixHost },
   async () => {
-    await raced("special-file", (root) =>
-      after("lstat", file(root), async () => {
-        await rm(file(root));
-        execFileSync("mkfifo", [file(root)]);
-      }),
+    await raced(
+      "special-file",
+      (root) =>
+        after(file(root), async () => {
+          await rm(file(root));
+          execFileSync("mkfifo", [file(root)]);
+        }),
+      /is no longer a regular file/u,
     );
   },
 );
@@ -1405,6 +1976,9 @@ test("approval paths have one spelling on each kind of host", () => {
     ["C:\\team\\app", "C:\\team", "package-encloses-project"],
     ["C:\\team\\app", "\\\\?\\C:\\team\\app\\pkg", "invalid-native-path"],
     ["C:\\team\\app", "\\\\.\\C:\\pkg", "invalid-native-path"],
+    ["\\\\srv\\.\\app", "\\\\srv\\.\\pkg", "invalid-native-path"],
+    ["\\\\srv\\..\\app", "\\\\srv\\..\\pkg", "invalid-native-path"],
+    ["\\\\srv\\..", "\\\\srv\\..", "invalid-native-path"],
     ["C:\\team\\app", "C:team\\pkg", "invalid-native-path"],
     ["C:\\team\\app", "\\team\\app\\pkg", "invalid-native-path"],
     ["C:\\team\\app", "/team/app/pkg", "invalid-native-path"],

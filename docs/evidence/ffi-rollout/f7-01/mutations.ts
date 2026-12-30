@@ -352,36 +352,155 @@ const mutations: readonly Mutation[] = [
     test: "a file that cannot be closed",
   },
   {
-    check: "File that changes while it is read",
-    find:
-      "before.size !== BigInt(bytes.byteLength) ||\n" +
-      "    before.size !== status.size ||\n" +
-      "    before.mtimeNs !== status.mtimeNs ||\n" +
-      "    before.ctimeNs !== status.ctimeNs",
+    check: "Listed file's `dev` against the open file",
+    find: "before.dev !== listed.dev ||",
+    replace: "",
+    test: "each field of a listed file is compared when it is opened",
+  },
+  {
+    check: "Listed file's `ino` against the open file",
+    find: "before.ino !== listed.ino ||",
+    replace: "",
+    test: "each field of a listed file is compared when it is opened",
+  },
+  {
+    check: "Listed file's `size` against the open file",
+    find: "before.size !== listed.size ||",
+    replace: "",
+    test: "each field of a listed file is compared when it is opened",
+  },
+  {
+    check: "Listed file's `mtimeNs` against the open file",
+    find: "before.mtimeNs !== listed.mtimeNs ||",
+    replace: "",
+    test: "each field of a listed file is compared when it is opened",
+  },
+  {
+    check: "Listed file's `ctimeNs` against the open file",
+    find: "before.ctimeNs !== listed.ctimeNs",
+    replace: "false",
+    test: "each field of a listed file is compared when it is opened",
+  },
+  {
+    check: "File that is at another real path",
+    find: 'if (location !== entry.native) return moved("file", shown);',
+    replace: "",
+    test: "a file reached through a linked directory is refused on this host",
+  },
+  {
+    check: "Kept file larger than the limit",
+    find: "if (keep != null && before.size > keptFileLimit)",
+    replace: "if (false)",
+    test: "a manifest larger than the limit",
+  },
+  {
+    check: "Kept file of exactly the limit",
+    find: "before.size > keptFileLimit",
+    replace: "before.size >= keptFileLimit",
+    test: "a declaration larger than the limit",
+  },
+  {
+    check: "File that grows while it is read",
+    find: "if (size > before.size)",
+    replace: "if (false)",
+    test: "a file that grows while it is read",
+  },
+  {
+    check: "Every piece of a file is hashed",
+    find: "hash.update(part);",
+    replace: "if (size <= BigInt(chunkBytes)) hash.update(part);",
+    test: "hashed in pieces",
+  },
+  {
+    check: "Every piece of a kept file is copied",
+    find: "kept.push(part.slice());",
+    replace: "kept.push(part);",
+    test: "a declaration larger than the limit",
+  },
+  {
+    check: "Read that ends before the listed size",
+    find: "before.size !== size ||",
+    replace: "",
+    test: "a file that changes while it is read",
+  },
+  {
+    check: "Open file's `size` after the read",
+    find: "before.size !== status.size ||",
+    replace: "",
+    test: "a file that changes while it is read",
+  },
+  {
+    check: "Open file's `mtimeNs` after the read",
+    find: "before.mtimeNs !== status.mtimeNs ||",
+    replace: "",
+    test: "a file that changes while it is read",
+  },
+  {
+    check: "Open file's `ctimeNs` after the read",
+    find: "before.ctimeNs !== status.ctimeNs",
     replace: "false",
     test: "a file that changes while it is read",
   },
   {
-    check: "Directory replaced after listing",
+    check: "Directory replaced after its files were read",
     find:
-      "current == null ||\n        !current.isDirectory() ||\n" +
-      "        current.dev !== prior.dev ||\n" +
-      "        current.ino !== prior.ino",
+      "current == null ||\n" +
+      "        !current.isDirectory() ||\n" +
+      "        current.dev !== entry.status.dev ||\n" +
+      "        current.ino !== entry.status.ino",
     replace: "false",
-    test: "a directory that becomes a link after listing",
+    test: "a directory that becomes a link after its files were read",
   },
   {
-    check: "Entry added after listing",
+    check: "Listed directory that is gone at the end",
+    find: "current == null ||\n        !current.isDirectory() ||",
+    replace: "!current!.isDirectory() ||",
+    test: "each field of a listed directory is compared at the end",
+  },
+  {
+    check: "Listed directory that is no directory at the end",
+    find: "!current.isDirectory() ||",
+    replace: "",
+    test: "each field of a listed directory is compared at the end",
+  },
+  {
+    check: "Listed directory's `dev` at the end",
+    find: "current.dev !== entry.status.dev ||",
+    replace: "",
+    test: "each field of a listed directory is compared at the end",
+  },
+  {
+    check: "Listed directory's `ino` at the end",
+    find: "current.ino !== entry.status.ino",
+    replace: "false",
+    test: "each field of a listed directory is compared at the end",
+  },
+  {
+    check: "Entries of a directory after listing",
     find:
-      "names == null ||\n        names.length !== expected.size ||\n" +
+      "names == null ||\n" +
+      "        names.length !== expected.size ||\n" +
       "        !names.every((name) => expected.has(name))",
     replace: "false",
-    test: "an entry added after listing",
+    test: "entries that change after listing",
+  },
+  {
+    check: "Entry removed after listing",
+    find: "names.length !== expected.size ||",
+    replace: "",
+    test: "entries that change after listing",
+  },
+  {
+    check: "Entry renamed after listing",
+    find: "!names.every((name) => expected.has(name))",
+    replace: "false",
+    test: "entries that change after listing",
   },
   {
     check: "File replaced after it was read",
     find:
-      "current == null ||\n      prior == null ||\n" +
+      "current == null ||\n" +
+      "      prior == null ||\n" +
       "      !current.isFile() ||\n" +
       "      current.dev !== prior.dev ||\n" +
       "      current.ino !== prior.ino ||\n" +
@@ -390,6 +509,162 @@ const mutations: readonly Mutation[] = [
       "      current.ctimeNs !== prior.ctimeNs",
     replace: "false",
     test: "a file replaced after it was read",
+  },
+  {
+    check: "Read file that is gone at the end",
+    find: "current == null ||\n      prior == null ||",
+    replace: "prior == null ||",
+    test: "each field of a read file is compared at the end",
+  },
+  {
+    check: "Read file that is no file at the end",
+    find: "!current.isFile() ||",
+    replace: "",
+    test: "each field of a read file is compared at the end",
+  },
+  {
+    check: "Read file's `dev` at the end",
+    find: "current.dev !== prior.dev ||",
+    replace: "",
+    test: "each field of a read file is compared at the end",
+  },
+  {
+    check: "Read file's `ino` at the end",
+    find: "current.ino !== prior.ino ||",
+    replace: "",
+    test: "each field of a read file is compared at the end",
+  },
+  {
+    check: "Read file's `size` at the end",
+    find: "current.size !== prior.size ||",
+    replace: "",
+    test: "each field of a read file is compared at the end",
+  },
+  {
+    check: "Read file's `mtimeNs` at the end",
+    find: "current.mtimeNs !== prior.mtimeNs ||",
+    replace: "",
+    test: "each field of a read file is compared at the end",
+  },
+  {
+    check: "Read file's `ctimeNs` at the end",
+    find: "current.ctimeNs !== prior.ctimeNs",
+    replace: "false",
+    test: "each field of a read file is compared at the end",
+  },
+  {
+    check: "Directory opened without following a link (`O_NOFOLLOW`)",
+    find: "constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW",
+    replace: "constants.O_RDONLY | constants.O_DIRECTORY",
+    test: "becomes a link before its listing is refused on this host",
+  },
+  {
+    check: "Open directory that is not the listed one",
+    find:
+      "status.dev !== directory.status.dev ||\n" +
+      "      status.ino !== directory.status.ino",
+    replace: "false",
+    test: "another directory behind a linked parent",
+  },
+  {
+    check: "Open directory's `dev` against its listing",
+    find: "status.dev !== directory.status.dev ||",
+    replace: "",
+    test: "each field of an open directory is compared",
+  },
+  {
+    check: "Open directory's `ino` against its listing",
+    find: "status.ino !== directory.status.ino",
+    replace: "false",
+    test: "each field of an open directory is compared",
+  },
+  {
+    check: "Open directory that is at another real path",
+    find:
+      "if ((await pin.location()) !== directory.native)\n" +
+      '      return moved("directory", shown);',
+    replace: "",
+    test: "a directory reached through a linked parent is refused on this host",
+  },
+  {
+    check: "Directory listed through its descriptor",
+    find: "return await listEntries(access, directory, pin.pinned);",
+    replace: "return await listEntries(access, directory, directory.native);",
+    test: "a directory is listed through its descriptor",
+  },
+  {
+    check: "Directory at another real path, without descriptors",
+    find:
+      "if ((await access.realpath(directory.native)) !== directory.native)\n" +
+      '        return moved("directory", shown);',
+    replace: "",
+    test: "becomes a link before its listing is refused on a host without",
+  },
+  {
+    check: "Tree name that this host resolves to another file",
+    find: "if (access.windowsNames === true && isUnportableName(name))",
+    replace: "if (false)",
+    test: "a name that this host resolves to another file",
+  },
+  {
+    check: "Entry with a name that Windows resolves elsewhere",
+    find: "if (segments.some(isUnportableName))",
+    replace: "if (false)",
+    test: "a name that Windows resolves to another file",
+  },
+  {
+    check: "Name with a trailing dot or space",
+    find: "/[. ]$/u.test(name) ||",
+    replace: "",
+    test: "a name that Windows resolves to another file",
+  },
+  {
+    check: "Name with a colon",
+    find: 'name.includes(":") ||',
+    replace: "",
+    test: "a name that Windows resolves to another file",
+  },
+  {
+    check: "Device name",
+    find: 'deviceName.test(name.replace(/\\..*$/su, "").trimEnd())',
+    replace: "false",
+    test: "a name that Windows resolves to another file",
+  },
+  {
+    check: "Share named by a dot component",
+    find: 'if (prefix == null || prefix[1] === "." || prefix[1] === "..")',
+    replace: "if (prefix == null)",
+    test: "approval paths have one spelling",
+  },
+  {
+    check: "Hidden characters ignored when names are compared",
+    find: 'withoutMisleading(text).normalize("NFKC")',
+    replace: 'text.normalize("NFKC")',
+    test: "an entry at the reserved module path",
+  },
+  {
+    check: "Trailing dots and spaces ignored when names are compared",
+    find: '.map((part) => part.replace(/[. ]+$/u, ""))',
+    replace: "",
+    test: "an entry at the reserved module path",
+  },
+  {
+    check: "Variation selectors are hidden characters",
+    find: "  [0xfe00, 0xfe0f],\n",
+    replace: "",
+    test: "every hidden character",
+  },
+  {
+    check: "Every tag character is a hidden character",
+    find: "[0xe0000, 0xe0fff],",
+    replace: "[0xe0000, 0xe007f],",
+    test: "every hidden character",
+  },
+  {
+    check: "Refusal text repeats a bounded part of a value",
+    find: "if (count++ === quoteLimit) return text + '\" (truncated)';",
+    replace: "",
+    test: "a refusal repeats a bounded part",
   },
   {
     check: "Package root that is a link",
@@ -560,7 +835,8 @@ function failures(): readonly Failure[] {
 function observed({ actual, expected }: Failure): string {
   if (actual == null || expected == null) return "Another value";
   if (expected === "refused") return "Admitted";
-  if (expected.startsWith("oseo-package-tree-v1:")) return "Another digest";
+  if (/^(?:oseo-package-tree-v1|sha256):/u.test(expected))
+    return "Another digest";
   return `\`${actual}\` instead of \`${expected}\``;
 }
 

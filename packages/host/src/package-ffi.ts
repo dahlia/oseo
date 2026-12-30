@@ -18,8 +18,9 @@
 
 import { createHash } from "node:crypto";
 import { type BigIntStats, constants } from "node:fs";
-import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { lstat, open, readdir, readlink, realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { fileModuleUrl } from "./module-url.ts";
@@ -43,6 +44,7 @@ export type PackageFfiRefusalReason =
   | "noncanonical-instance-path"
   | "invalid-content-digest"
   | "unreadable-manifest"
+  | "manifest-too-large"
   | "invalid-manifest"
   | "duplicate-manifest-key"
   | "manifest-changed"
@@ -61,17 +63,21 @@ export type PackageFfiRefusalReason =
   | "declaration-empty-segment"
   | "declaration-dot-segment"
   | "declaration-node-modules"
+  | "declaration-unportable-name"
   | "declaration-suffix"
   | "declaration-duplicate"
   | "declaration-case-variant"
   | "declaration-missing"
   | "declaration-not-file"
   | "declaration-encoding"
+  | "declaration-too-large"
   | "virtual-path-occupied"
   | "symlink"
   | "special-file"
   | "unreadable-entry"
   | "unrepresentable-path"
+  | "unportable-name"
+  | "moved-entry"
   | "ambiguous-node-modules"
   | "file-changed"
   | "directory-changed";
@@ -166,22 +172,39 @@ function refuse(
 
 /**
  * Characters that can hide or reorder text shown to a reviewer: controls,
- * line and paragraph separators, bidirectional controls, and invisible
- * format characters. The ranges are fixed here so that both compiler hosts
+ * format characters, line and paragraph separators, and every code point
+ * that a renderer ignores by default, such as a variation selector or a
+ * Hangul filler. The ranges are fixed here so that both compiler hosts
  * agree whatever Unicode version each one ships.
  */
 const misleadingRanges: readonly (readonly [number, number])[] = [
   [0x0000, 0x001f],
   [0x007f, 0x009f],
   [0x00ad, 0x00ad],
+  [0x034f, 0x034f],
+  [0x0600, 0x0605],
   [0x061c, 0x061c],
-  [0x180e, 0x180e],
+  [0x06dd, 0x06dd],
+  [0x070f, 0x070f],
+  [0x0890, 0x0891],
+  [0x08e2, 0x08e2],
+  [0x115f, 0x1160],
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f],
   [0x200b, 0x200f],
   [0x2028, 0x202e],
   [0x2060, 0x206f],
+  [0x3164, 0x3164],
+  [0xfe00, 0xfe0f],
   [0xfeff, 0xfeff],
-  [0xfff9, 0xfffb],
-  [0xe0000, 0xe007f],
+  [0xffa0, 0xffa0],
+  [0xfff0, 0xfffb],
+  [0x110bd, 0x110bd],
+  [0x110cd, 0x110cd],
+  [0x13430, 0x1343f],
+  [0x1bca0, 0x1bca3],
+  [0x1d173, 0x1d17a],
+  [0xe0000, 0xe0fff],
 ];
 
 function isMisleading(codePoint: number): boolean {
@@ -198,10 +221,15 @@ function hasMisleadingText(value: string): boolean {
   return false;
 }
 
+/** The most code points of one untrusted value that a message repeats. */
+const quoteLimit = 256;
+
 /** Quote untrusted text so that a terminal shows what the bytes are. */
 function quote(value: string): string {
   let text = '"';
+  let count = 0;
   for (let index = 0; index < value.length; index++) {
+    if (count++ === quoteLimit) return text + '" (truncated)';
     const codePoint = value.codePointAt(index)!;
     const lone = codePoint >= 0xd800 && codePoint <= 0xdfff;
     if (codePoint > 0xffff) index++;
@@ -215,12 +243,51 @@ function quote(value: string): string {
   return text + '"';
 }
 
+function withoutMisleading(value: string): string {
+  let text = "";
+  for (const character of value) {
+    if (!isMisleading(character.codePointAt(0)!)) text += character;
+  }
+  return text;
+}
+
+/**
+ * One compatibility form without ignorable characters. {@link fold} applies
+ * it twice: dropping a character can bring two others together, and a
+ * compatibility form can hold a character to drop.
+ */
+function plain(text: string): string {
+  return withoutMisleading(text).normalize("NFKC");
+}
+
 /**
  * Approximate the names that a case-insensitive volume or a reader would
- * take for one name. It is used only to refuse, never to select a file.
+ * take for one `/`-separated path: without ignorable characters, in one
+ * compatibility form and letter case, and without the trailing dots and
+ * spaces that Windows drops. It is used only to refuse, never to select a
+ * file.
  */
 function fold(value: string): string {
-  return value.normalize("NFKC").toUpperCase().toLowerCase().normalize("NFKC");
+  return plain(plain(value).toUpperCase().toLowerCase())
+    .split("/")
+    .map((part) => part.replace(/[. ]+$/u, ""))
+    .join("/");
+}
+
+const deviceName =
+  /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])$/iu;
+
+/**
+ * Whether Windows resolves a name to another file than the one named: it
+ * drops trailing dots and spaces, reads a colon as a stream separator, and
+ * reserves device names with any extension.
+ */
+function isUnportableName(name: string): boolean {
+  return (
+    /[. ]$/u.test(name) ||
+    name.includes(":") ||
+    deviceName.test(name.replace(/\..*$/su, "").trimEnd())
+  );
 }
 
 /** How the host spells the native paths given to the derivation. */
@@ -244,8 +311,10 @@ function splitNativePath(
   } else {
     const prefix =
       /^[A-Za-z]:[\\/]/u.exec(path) ??
-      /^[\\/]{2}[^\\/?.][^\\/]*[\\/][^\\/]+(?:[\\/]|$)/u.exec(path);
-    if (prefix == null) return undefined;
+      /^[\\/]{2}[^\\/?.][^\\/]*[\\/]([^\\/]+)(?:[\\/]|$)/u.exec(path);
+    // A share has a name. A dot component there is not a real path.
+    if (prefix == null || prefix[1] === "." || prefix[1] === "..")
+      return undefined;
     root = prefix[0].replace(/[\\/]$/u, "").replaceAll("/", "\\");
     rest = path.slice(prefix[0].length);
   }
@@ -505,6 +574,11 @@ function declarationPathProblem(path: string): PackageFfiRefusal | undefined {
     return fail("declaration-dot-segment", "has a dot segment");
   if (segments.some((part) => fold(part) === "node_modules"))
     return fail("declaration-node-modules", "has a node_modules segment");
+  if (segments.some(isUnportableName))
+    return fail(
+      "declaration-unportable-name",
+      "has a name that Windows resolves to another file",
+    );
   const file = segments.at(-1)!;
   if (!file.endsWith(declarationSuffix) || file === declarationSuffix)
     return fail("declaration-suffix", "does not name a .ffi.d.ts file");
@@ -671,10 +745,30 @@ export function packageTreeDigest(
   return `${packageTreeDigestVersion}:${hash.digest("hex")}`;
 }
 
-/** An open file whose bytes and status come from one descriptor. */
+/** An open file whose bytes, status and location come from one descriptor. */
 export interface PackageTreeFile {
   stat(): Promise<BigIntStats>;
-  readFile(): Promise<Uint8Array>;
+  /** Read the next bytes into the buffer. Zero means the end of the file. */
+  read(buffer: Uint8Array): Promise<number>;
+  /**
+   * The real path at which the open file is linked right now. Absent on a
+   * host that cannot ask a descriptor where its file is.
+   */
+  location?(): Promise<string>;
+  close(): Promise<void>;
+}
+
+/** An open directory that later path lookups cannot be led away from. */
+export interface PackageTreeDirectory {
+  stat(): Promise<BigIntStats>;
+  /** The real path of the open directory right now. */
+  location(): Promise<string>;
+  /**
+   * A path that names the directory through its descriptor. An entry
+   * reached below it is an entry of this directory, whatever happens to
+   * the names that led here.
+   */
+  readonly pinned: string;
   close(): Promise<void>;
 }
 
@@ -687,30 +781,88 @@ export interface PackageTreeAccess {
   readdir(path: string): Promise<readonly string[]>;
   /** Open for reading without following a link at the last component. */
   open(path: string): Promise<PackageTreeFile>;
+  /**
+   * Open a directory without following a link at the last component.
+   * Absent on a host that cannot pin a directory, where the snapshot can
+   * only compare real paths and a well-timed change can evade that.
+   */
+  openDirectory?(path: string): Promise<PackageTreeDirectory>;
+  /**
+   * Whether the host resolves names as Windows does, so that a listed
+   * name with a trailing dot or space, or a device name, reaches another
+   * file than the one listed.
+   */
+  readonly windowsNames?: boolean;
+}
+
+function decodePath(bytes: Uint8Array): string {
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+    bytes,
+  );
+}
+
+/** Where the file behind a descriptor path is linked right now. */
+async function descriptorLocation(pinned: string): Promise<string> {
+  return decodePath(await readlink(pinned, { encoding: "buffer" }));
+}
+
+/**
+ * The compiler host's filesystem. With a descriptor directory, which Linux
+ * provides in its process filesystem, an open file reports its own
+ * location and an open directory is a fixed starting point for the entries
+ * below it.
+ */
+function hostAccess(descriptors: string | undefined): PackageTreeAccess {
+  const access: PackageTreeAccess = {
+    async realpath(path) {
+      return decodePath(await realpath(path, { encoding: "buffer" }));
+    },
+    lstat: (path) => lstat(path, { bigint: true }),
+    readdir: (path) => readdir(path),
+    async open(path) {
+      const file = await open(
+        path,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+      const opened: PackageTreeFile = {
+        stat: () => file.stat({ bigint: true }),
+        async read(buffer) {
+          const result = await file.read(buffer, 0, buffer.length, null);
+          return result.bytesRead;
+        },
+        close: () => file.close(),
+      };
+      if (descriptors == null) return opened;
+      return {
+        ...opened,
+        location: () => descriptorLocation(descriptors + file.fd),
+      };
+    },
+    windowsNames: sep === "\\",
+  };
+  if (descriptors == null) return access;
+  return {
+    ...access,
+    async openDirectory(path) {
+      const directory = await open(
+        path,
+        constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+      );
+      const pinned = descriptors + directory.fd;
+      return {
+        stat: () => directory.stat({ bigint: true }),
+        location: () => descriptorLocation(pinned),
+        pinned,
+        close: () => directory.close(),
+      };
+    },
+  };
 }
 
 /** The compiler host's filesystem, on Node.js and on Deno. */
-export const hostPackageTreeAccess: PackageTreeAccess = {
-  async realpath(path) {
-    const bytes = await realpath(path, { encoding: "buffer" });
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      bytes,
-    );
-  },
-  lstat: (path) => lstat(path, { bigint: true }),
-  readdir: (path) => readdir(path),
-  async open(path) {
-    const file = await open(
-      path,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-    return {
-      stat: () => file.stat({ bigint: true }),
-      readFile: () => file.readFile(),
-      close: () => file.close(),
-    };
-  },
-};
+export const hostPackageTreeAccess: PackageTreeAccess = hostAccess(
+  process.platform === "linux" ? "/proc/self/fd/" : undefined,
+);
 
 function errorCode(cause: unknown): string | undefined {
   return cause instanceof Error && "code" in cause
@@ -728,6 +880,150 @@ interface ListedEntry {
   readonly names?: readonly string[];
 }
 
+interface Listing {
+  readonly names: readonly string[];
+  readonly entries: readonly ListedEntry[];
+}
+
+function moved(kind: "directory" | "file", shown: string): PackageFfiRefusal {
+  return refuse(
+    "moved-entry",
+    `The package ${kind} ${shown} is not at its listed path. It was ` +
+      "reached through a link or was moved.",
+  );
+}
+
+/** List one directory whose location has been checked. */
+async function listEntries(
+  access: PackageTreeAccess,
+  directory: ListedEntry,
+  base: string,
+): Promise<Listing | PackageFfiRefusal> {
+  const names = await access.readdir(base);
+  const entries: ListedEntry[] = [];
+  for (const name of names) {
+    const path = directory.path === "" ? name : directory.path + "/" + name;
+    if (!name.isWellFormed() || /[\\/\uFFFD]/u.test(name)) {
+      return refuse(
+        "unrepresentable-path",
+        `The package entry ${quote(path)} has no lossless spelling in ` +
+          "a content snapshot.",
+      );
+    }
+    if (access.windowsNames === true && isUnportableName(name)) {
+      return refuse(
+        "unportable-name",
+        `This host resolves the package entry ${quote(path)} to another ` +
+          "file than the one listed.",
+      );
+    }
+    let status: BigIntStats;
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Walk in a fixed order.
+      status = await access.lstat(join(base, name));
+    } catch {
+      return refuse(
+        "unreadable-entry",
+        `The package entry ${quote(path)} could not be inspected.`,
+      );
+    }
+    const container = status.isDirectory() || status.isSymbolicLink();
+    // Dependencies selected from here have their own identities.
+    if (container && name === "node_modules") continue;
+    if (container && fold(name) === "node_modules") {
+      return refuse(
+        "ambiguous-node-modules",
+        `The package entry ${quote(path)} is a dependency directory ` +
+          "only on a case-insensitive volume.",
+      );
+    }
+    if (status.isSymbolicLink()) {
+      return refuse(
+        "symlink",
+        `The package entry ${quote(path)} is a symbolic link.`,
+      );
+    }
+    if (!status.isDirectory() && !status.isFile()) {
+      return refuse(
+        "special-file",
+        `The package entry ${quote(path)} is not a regular file.`,
+      );
+    }
+    entries.push({
+      kind: status.isDirectory() ? "directory" : "file",
+      path,
+      native: join(directory.native, name),
+      status,
+    });
+  }
+  return { names, entries };
+}
+
+/**
+ * List one directory. Where the host can pin it, the directory is opened
+ * without following a link, must be the listed directory at its listed
+ * real path, and is then listed through its descriptor. Elsewhere only
+ * its real path is compared before it is listed by name.
+ */
+async function listDirectory(
+  access: PackageTreeAccess,
+  directory: ListedEntry,
+): Promise<Listing | PackageFfiRefusal> {
+  const shown = quote(directory.path || ".");
+  const unreadable = refuse(
+    "unreadable-entry",
+    `The package directory ${shown} could not be read.`,
+  );
+  if (access.openDirectory == null) {
+    try {
+      if ((await access.realpath(directory.native)) !== directory.native)
+        return moved("directory", shown);
+      return await listEntries(access, directory, directory.native);
+    } catch {
+      return unreadable;
+    }
+  }
+  let pin: PackageTreeDirectory;
+  try {
+    pin = await access.openDirectory(directory.native);
+  } catch (cause) {
+    const code = errorCode(cause);
+    if (code === "ELOOP" || code === "EMLINK") {
+      return refuse(
+        "symlink",
+        `The package directory ${shown} became a symbolic link.`,
+      );
+    }
+    // Linux reports a link as not a directory when it is asked for one.
+    return code === "ENOENT" || code === "ENOTDIR"
+      ? refuse(
+          "directory-changed",
+          `The package directory ${shown} is no longer a directory.`,
+        )
+      : unreadable;
+  }
+  try {
+    const status = await pin.stat();
+    if (
+      status.dev !== directory.status.dev ||
+      status.ino !== directory.status.ino
+    ) {
+      return refuse(
+        "directory-changed",
+        `The package directory ${shown} was replaced before it was listed.`,
+      );
+    }
+    if ((await pin.location()) !== directory.native)
+      return moved("directory", shown);
+    return await listEntries(access, directory, pin.pinned);
+  } catch {
+    return unreadable;
+  } finally {
+    // Nothing was written, so a failed close loses nothing.
+    await pin.close().catch(() => {});
+  }
+}
+
 async function listTree(
   access: PackageTreeAccess,
   root: string,
@@ -740,83 +1036,39 @@ async function listTree(
   for (let next = 0; next < listed.length; next++) {
     const directory = listed[next]!;
     if (directory.kind !== "directory") continue;
-    const shown = directory.path === "" ? "." : directory.path;
-    let names: readonly string[];
-    try {
-      // eslint-disable-next-line no-await-in-loop -- Walk in a fixed order.
-      names = await access.readdir(directory.native);
-    } catch {
-      return refuse(
-        "unreadable-entry",
-        `The package directory ${quote(shown)} could not be read.`,
-      );
-    }
-    listed[next] = { ...directory, names };
-    for (const name of names) {
-      const path = directory.path === "" ? name : directory.path + "/" + name;
-      if (!name.isWellFormed() || /[\\/\uFFFD]/u.test(name)) {
-        return refuse(
-          "unrepresentable-path",
-          `The package entry ${quote(path)} has no lossless spelling in ` +
-            "a content snapshot.",
-        );
-      }
-      const native = join(directory.native, name);
-      let status: BigIntStats;
-      try {
-        // eslint-disable-next-line no-await-in-loop -- Walk in a fixed order.
-        status = await access.lstat(native);
-      } catch {
-        return refuse(
-          "unreadable-entry",
-          `The package entry ${quote(path)} could not be inspected.`,
-        );
-      }
-      const container = status.isDirectory() || status.isSymbolicLink();
-      // Dependencies selected from here have their own identities.
-      if (container && name === "node_modules") continue;
-      if (container && fold(name) === "node_modules") {
-        return refuse(
-          "ambiguous-node-modules",
-          `The package entry ${quote(path)} is a dependency directory ` +
-            "only on a case-insensitive volume.",
-        );
-      }
-      if (status.isSymbolicLink()) {
-        return refuse(
-          "symlink",
-          `The package entry ${quote(path)} is a symbolic link.`,
-        );
-      }
-      if (!status.isDirectory() && !status.isFile()) {
-        return refuse(
-          "special-file",
-          `The package entry ${quote(path)} is not a regular file.`,
-        );
-      }
-      listed.push({
-        kind: status.isDirectory() ? "directory" : "file",
-        path,
-        native,
-        status,
-      });
-    }
+    // eslint-disable-next-line no-await-in-loop -- Walk in a fixed order.
+    const listing = await listDirectory(access, directory);
+    if ("kind" in listing) return listing;
+    listed[next] = { ...directory, names: listing.names };
+    listed.push(...listing.entries);
   }
   return listed;
 }
 
-interface FileBytes {
-  readonly kind: "bytes";
-  readonly bytes: Uint8Array;
+/** The most bytes of a file whose contents the snapshot keeps in memory. */
+const keptFileLimit = 16n * 1024n * 1024n;
+
+/** Files are hashed in pieces of this size, so their size needs no bound. */
+const chunkBytes = 1 << 18;
+
+interface FileRead {
+  readonly kind: "read";
+  /** The raw SHA-256 digest of the bytes that were read. */
+  readonly digest: Uint8Array;
+  readonly size: bigint;
+  /** The bytes, when the caller asked to keep them. */
+  readonly bytes?: Uint8Array;
   /** The descriptor's status after the read. */
   readonly status: BigIntStats;
 }
 
 /** Check and read a file through its open descriptor. */
 async function readOpenFile(
+  access: PackageTreeAccess,
   file: PackageTreeFile,
   entry: ListedEntry,
-): Promise<FileBytes | PackageFfiRefusal> {
+  keep: "manifest-too-large" | "declaration-too-large" | undefined,
+): Promise<FileRead | PackageFfiRefusal> {
   const shown = quote(entry.path);
   const before = await file.stat();
   if (!before.isFile()) {
@@ -839,10 +1091,40 @@ async function readOpenFile(
       `The package file ${shown} changed after it was listed.`,
     );
   }
-  const bytes = await file.readFile();
+  // The open may have passed through a directory that became a link.
+  const location =
+    file.location == null
+      ? await access.realpath(entry.native)
+      : await file.location();
+  if (location !== entry.native) return moved("file", shown);
+  if (keep != null && before.size > keptFileLimit) {
+    return refuse(
+      keep,
+      `The package file ${shown} is larger than ${keptFileLimit} bytes.`,
+    );
+  }
+  const hash = createHash("sha256");
+  const chunk = new Uint8Array(chunkBytes);
+  const kept: Uint8Array[] = [];
+  let size = 0n;
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop -- Read in order.
+    const count = await file.read(chunk);
+    if (count === 0) break;
+    size += BigInt(count);
+    if (size > before.size) {
+      return refuse(
+        "file-changed",
+        `The package file ${shown} grew while it was being read.`,
+      );
+    }
+    const part = chunk.subarray(0, count);
+    hash.update(part);
+    if (keep != null) kept.push(part.slice());
+  }
   const status = await file.stat();
   if (
-    before.size !== BigInt(bytes.byteLength) ||
+    before.size !== size ||
     before.size !== status.size ||
     before.mtimeNs !== status.mtimeNs ||
     before.ctimeNs !== status.ctimeNs
@@ -852,14 +1134,26 @@ async function readOpenFile(
       `The package file ${shown} changed while it was being read.`,
     );
   }
-  return { kind: "bytes", bytes, status };
+  const digest = hash.digest();
+  if (keep == null) return { kind: "read", digest, size, status };
+  const bytes = new Uint8Array(Number(size));
+  let offset = 0;
+  for (const part of kept) {
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  return { kind: "read", digest, size, bytes, status };
 }
 
-/** Read one listed file once, through one descriptor. */
+/**
+ * Read one listed file once, through one descriptor. A file whose bytes
+ * the caller keeps has a size limit. Any other file is only hashed.
+ */
 async function readListedFile(
   access: PackageTreeAccess,
   entry: ListedEntry,
-): Promise<FileBytes | PackageFfiRefusal> {
+  keep?: "manifest-too-large" | "declaration-too-large",
+): Promise<FileRead | PackageFfiRefusal> {
   const shown = quote(entry.path);
   let file: PackageTreeFile;
   try {
@@ -876,9 +1170,9 @@ async function readListedFile(
       ? refuse("file-changed", `The package file ${shown} disappeared.`)
       : refuse("unreadable-entry", `The package file ${shown} is unreadable.`);
   }
-  let result: FileBytes | PackageFfiRefusal;
+  let result: FileRead | PackageFfiRefusal;
   try {
-    result = await readOpenFile(file, entry);
+    result = await readOpenFile(access, file, entry, keep);
   } catch {
     result = refuse(
       "unreadable-entry",
@@ -898,11 +1192,11 @@ async function readListedFile(
 }
 
 /**
- * Prove that the bytes describe the tree as it now stands. Each directory
- * is still that directory, not a link, and holds the listed names. Each
- * path still names the file whose descriptor supplied the bytes, unchanged
- * since the read. A path that passed through a link while it was read, or
- * an entry added, removed, or replaced, fails here.
+ * Look for changes since each entry was read. Each directory must still be
+ * that directory, not a link, and hold the listed names. Each path must
+ * still name the file whose descriptor supplied the bytes, unchanged since
+ * the read. The pass visits one entry after another, so it reports a tree
+ * that changed and proves nothing about one that changes during the pass.
  */
 async function verifyTree(
   access: PackageTreeAccess,
@@ -923,12 +1217,11 @@ async function verifyTree(
       current = undefined;
     }
     if (entry.kind === "directory") {
-      const prior = entry.status;
       if (
         current == null ||
         !current.isDirectory() ||
-        current.dev !== prior.dev ||
-        current.ino !== prior.ino
+        current.dev !== entry.status.dev ||
+        current.ino !== entry.status.ino
       ) {
         return refuse(
           "directory-changed",
@@ -968,10 +1261,6 @@ async function verifyTree(
     }
   }
   return undefined;
-}
-
-function sha256(bytes: Uint8Array): Uint8Array {
-  return createHash("sha256").update(bytes).digest();
 }
 
 function hex(bytes: Uint8Array): string {
@@ -1020,6 +1309,18 @@ export function snapshotPackageFfi(
  * digests, the parsed manifest, and each declaration's text all come from
  * those bytes. The listed paths are looked up in the snapshot and are never
  * used to open a file.
+ *
+ * With an access that pins directories, every listing and every byte comes
+ * from an inode that the walk reached from the instance directory by name,
+ * without following a link, whatever else changes the tree meanwhile.
+ * Without one, the snapshot compares real paths around each call, which
+ * detects an honest concurrent change and not a hostile one. In both cases
+ * the result describes the bytes that were read and promises nothing about
+ * a later state of the directory.
+ *
+ * A file is hashed in pieces, so only the manifest and the listed
+ * declarations are held in memory, and each of those has a size limit.
+ * Nothing limits the number of entries or the depth of the tree.
  *
  * This opens nothing. A result is an observation that an approval can be
  * compared with. It registers no binding and grants no native access.
@@ -1083,17 +1384,21 @@ export async function snapshotPackageFfiWithAccess(
       "The package root has no package.json file.",
     );
   }
-  const manifestRead = await readListedFile(access, manifestEntry);
-  if (manifestRead.kind !== "bytes") return manifestRead;
-  const manifestSha = sha256(manifestRead.bytes);
-  const manifestDigest = "sha256:" + hex(manifestSha);
+  const manifestRead = await readListedFile(
+    access,
+    manifestEntry,
+    "manifest-too-large",
+  );
+  if (manifestRead.kind !== "read") return manifestRead;
+  const manifestBytes = manifestRead.bytes!;
+  const manifestDigest = "sha256:" + hex(manifestRead.digest);
   if (manifestDigest !== request.manifestDigest) {
     return refuse(
       "manifest-changed",
       "The package manifest differs from the one that the build resolved.",
     );
   }
-  const manifest = readPackageFfiManifest(manifestRead.bytes);
+  const manifest = readPackageFfiManifest(manifestBytes);
   if (manifest.kind !== "manifest") return manifest;
 
   const folded = new Map(listed.map((entry) => [fold(entry.path), entry]));
@@ -1133,26 +1438,22 @@ export async function snapshotPackageFfiWithAccess(
       records.push({ kind: "directory", path: entry.path });
       continue;
     }
-    let bytes: Uint8Array;
-    let digest: Uint8Array;
-    if (entry === manifestEntry) {
-      bytes = manifestRead.bytes;
-      digest = manifestSha;
-    } else {
+    let next = manifestRead;
+    if (entry !== manifestEntry) {
+      const keep = wanted.has(entry.path) ? "declaration-too-large" : undefined;
       // eslint-disable-next-line no-await-in-loop -- One file in memory.
-      const next = await readListedFile(access, entry);
-      if (next.kind !== "bytes") return next;
-      read.set(entry.path, next.status);
-      bytes = next.bytes;
-      digest = sha256(bytes);
+      const result = await readListedFile(access, entry, keep);
+      if (result.kind !== "read") return result;
+      read.set(entry.path, result.status);
+      next = result;
     }
-    if (wanted.has(entry.path)) sources.set(entry.path, bytes);
-    files.set(entry.path, "sha256:" + hex(digest));
+    if (wanted.has(entry.path)) sources.set(entry.path, next.bytes!);
+    files.set(entry.path, "sha256:" + hex(next.digest));
     records.push({
       kind: "file",
       path: entry.path,
-      size: BigInt(bytes.byteLength),
-      sha256: digest,
+      size: next.size,
+      sha256: next.digest,
     });
   }
 
