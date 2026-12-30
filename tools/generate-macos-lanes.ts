@@ -211,8 +211,8 @@ export function macosJobs(): readonly MacosLaneJob[] {
     );
   }
   // `tests/native.ts` partitions its fixtures and scenarios round-robin, so
-  // each native shard carries about half of the suite; the runtime fixtures
-  // do not shard and stay with the first. See
+  // each native shard carries about half of the suite. Runtime files
+  // are partitioned separately. See
   // docs/evidence/macos-sanitizer-split/README.md. Run 41191483370 cancelled
   // the unsplit native suite at 75.5 minutes on commit 216503f8 and passed
   // its rerun at 58.9, so each native shard keeps its 90-minute timeout and
@@ -227,7 +227,20 @@ export function macosJobs(): readonly MacosLaneJob[] {
         suite: "native",
         label: `native, ${shard}/${macosSanitizerNativeShards}`,
         part: `native-${shard}-of-${macosSanitizerNativeShards}`,
-        runtime: shard === 1 ? 1 : 0,
+        shard,
+        timeout: 90,
+      },
+    );
+  }
+  for (let shard = 1; shard <= 2; shard++) {
+    add(
+      "test_sanitizer_macos",
+      `runtime_${shard}`,
+      `host C sanitizers (macOS, runtime, ${shard}/2)`,
+      {
+        suite: "runtime",
+        label: `runtime, ${shard}/2`,
+        part: `runtime-${shard}-of-2`,
         shard,
         timeout: 90,
       },
@@ -241,7 +254,6 @@ export function macosJobs(): readonly MacosLaneJob[] {
       suite: "property",
       label: "property",
       part: "property",
-      runtime: 0,
       timeout: 75,
     },
   );
@@ -255,7 +267,6 @@ export function macosJobs(): readonly MacosLaneJob[] {
       suite: "property",
       label: "property, regexp literals",
       part: "property-regexp-literals",
-      runtime: 0,
       timeout: 75,
     },
   );
@@ -344,14 +355,12 @@ function selfHostedEligible(job: MacosLaneJob): boolean {
 const hostedLaneCount = 5;
 
 /**
- * The hosted lane a sanitizer job reserves: one per suite. The native
- * suite's file shards chain on one lane, so splitting it shortens each job
- * without taking another of the account's hosted slots.
+ * Reserve one hosted lane for the property jobs and one for the native
+ * and runtime jobs. The file shards can chain within those reservations.
  */
 function sanitizerSuite(job: MacosLaneJob): string | undefined {
-  return job.family === "host C sanitizers"
-    ? String(job.matrix.suite)
-    : undefined;
+  if (job.family !== "host C sanitizers") return undefined;
+  return job.matrix.suite === "property" ? "property" : "native";
 }
 
 /**
@@ -389,6 +398,9 @@ function feasibleLanes(
       // A hosted lane that holds a sanitizer job holds only that suite's
       // jobs, and the own-key deadline is measured on a Mac lane.
       if (lane.some((job) => job.family === "own-key cases")) return false;
+      if (lane.slice(1).some((job) => avreaMacJobs.get(job.id) === "four")) {
+        return false;
+      }
       const suites = new Set(lane.map(sanitizerSuite));
       if (lane.some((job) => job.family === "host C sanitizers")) {
         if (suites.size !== 1) return false;
@@ -740,14 +752,21 @@ export function macosLanes(
   // following them costs. Placing them last left three lanes holding one
   // Mac-eligible job each, which U40 measured at 3.2 to 4.2 times its
   // Mac wall, and stacked the hosted-only jobs behind them.
+  // Place sanitizer suites before other hosted jobs so each can reserve
+  // a lane even when every individual sanitizer shard is short. Next
+  // place the jobs that must head a lane for the four-runner Avrea mode.
   const pinned = (job: MacosLaneJob): number =>
     selfHostedCount === 0
       ? 1
       : job.family === "own-key cases"
         ? 0
-        : selfHostedEligible(job)
-          ? 2
-          : 1;
+        : sanitizerSuite(job) != null
+          ? 1
+          : avreaMacJobs.get(job.id) === "four"
+            ? 2
+            : selfHostedEligible(job)
+              ? 4
+              : 3;
   const jobs = all.toSorted(
     (a, b) =>
       pinned(a) - pinned(b) ||
@@ -785,6 +804,14 @@ export function macosLanes(
       // lane the hosted lanes must hold every job and cannot reserve
       // two, so the pure-hosted partition is unchanged.
       if (selfHostedCount > 0 && candidate < hostedLaneCount) {
+        const head = lanes[candidate]![0];
+        if (
+          head != null &&
+          avreaMacJobs.get(head.id) === "four" &&
+          !selfHostedEligible(job) &&
+          job.seconds > head.seconds
+        )
+          continue;
         const suite = sanitizerSuite(job);
         const reserved = lanes.findIndex((lane) =>
           lane.some((placed) => sanitizerSuite(placed) === suite),

@@ -441,9 +441,8 @@ jobs:
   test_sanitizer:
     name: host C sanitizers (Linux, ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
-    # Run 38957726165 measured 36.1 minutes for the native fixtures and
-    # 3.8 for the runtime ones, so one shard carries about 16 minutes and
-    # the others 12. 45 minutes leaves cold-cache and slow-runner margin.
+    # Run 52624984845 measured 22 to 25 minutes for the other native shards
+    # after the combined runtime and native job reached its 45-minute limit.
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -464,15 +463,12 @@ jobs:
           toolchain: host-cc
       # Each shard retains its own instrumentation preflight.
       - run: mise run test:sanitizer:self
-      # The GCC check and the runtime fixtures do not shard, so one shard
-      # carries them.
+      # One shard also verifies GCC instrumentation.
       - if: matrix.shard == 1
         name: Verify GCC sanitizer instrumentation
         run: mise run test:sanitizer:self
         env:
           OSEO_HOST_CC: gcc
-      - if: matrix.shard == 1
-        run: mise run test:sanitizer:runtime
       - run: >-
           mise run test:sanitizer:native
           --shard ${{ matrix.shard }}/3
@@ -480,6 +476,37 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: host-cc-sanitizer-failures-${{ matrix.shard }}-of-3
+          path: /tmp/oseo-native-*
+          if-no-files-found: warn
+
+  test_sanitizer_runtime:
+    name: host C sanitizers (Linux, runtime, ${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1
+          - 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+        with:
+          toolchain: host-cc
+      - run: mise run test:sanitizer:self
+      - run: >-
+          mise run test:sanitizer:runtime
+          --shard ${{ matrix.shard }}/2
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: host-cc-sanitizer-runtime-failures-${{ matrix.shard }}-of-2
           path: /tmp/oseo-native-*
           if-no-files-found: warn
 
@@ -561,8 +588,8 @@ jobs:
     name: host C sanitizers (macOS, ${{ matrix.label }})
     runs-on: macos-15
     # Each job retains its own instrumentation preflight. The native suite
-    # runs as two file shards, with the unsharded runtime fixtures on the
-    # first; see docs/evidence/macos-sanitizer-split/README.md. The listed
+    # and the runtime suite each run as two file shards. See
+    # docs/evidence/macos-sanitizer-split/README.md. The listed
     # dedicated property files run in their own job; see
     # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
     # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
@@ -578,24 +605,30 @@ jobs:
           - suite: native
             label: native, 1/2
             part: native-1-of-2
-            runtime: 1
             shard: 1
             timeout: 90
           - suite: native
             label: native, 2/2
             part: native-2-of-2
-            runtime: 0
+            shard: 2
+            timeout: 90
+          - suite: runtime
+            label: runtime, 1/2
+            part: runtime-1-of-2
+            shard: 1
+            timeout: 90
+          - suite: runtime
+            label: runtime, 2/2
+            part: runtime-2-of-2
             shard: 2
             timeout: 90
           - suite: property
             label: property
             part: property
-            runtime: 0
             timeout: 75
           - suite: property
             label: property, regexp literals
             part: property-regexp-literals
-            runtime: 0
             timeout: 75
     env:
       OSEO_HOST_CC: clang
@@ -615,8 +648,10 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
       # No GCC verification: macOS gcc is an Apple Clang alias.
-      - if: matrix.runtime == 1
-        run: mise run test:sanitizer:runtime
+      - if: matrix.suite == 'runtime'
+        run: >-
+          mise run test:sanitizer:runtime
+          --shard ${{ matrix.shard }}/2
         env:
           TMPDIR: ${{ runner.temp }}
       - if: matrix.suite == 'native'
@@ -1129,6 +1164,7 @@ jobs:
     needs:
       - test_native
       - test_native_optimized
+      - test_sanitizer_runtime
       - test_sanitizer_property
       - test_sanitizer_property_dedicated
       - test_sanitizer_macos

@@ -86,3 +86,47 @@ gives the maxima for other lane counts and the command that computes them.
 
 The `native` aggregate requires both native shards. The property suite keeps
 its existing standing; this decision covers the native suite only.
+
+
+Separate runtime shards
+-----------------------
+
+Run [52624984845] at `4dad95db` cancelled Linux native shard 1 at its
+45-minute limit. The runtime step used 38.1 minutes, up from 12.6 minutes in
+main run [52007093967]. It left about six minutes for the native fixtures.
+The other two native shards took 22 to 25 minutes. The growth came from
+the serial runtime tests, including the composed FFI fixtures.
+
+The two runtime jobs on each host now cover all `tests/runtime-*.test.ts`
+files, the composed private FFI case, and all of *tests/user-ffi-root.test.ts*.
+Both hosts use the same partition. The runtime runner assigns the heaviest
+file to the shard with the lowest total so far and keeps one Node.js worker
+for the runtime files in each shard. It discovers new files and weights
+each at 180 seconds until CI records its cost. Each job retains its
+instrumentation preflight. The Linux GCC preflight stays on native shard 1.
+The release and native aggregates require all runtime jobs.
+
+The Linux runtime weights in *tools/sanitizer-runtime-shard.ts* come from the
+first run's Linux sanitizer log. Each is the sum of the file's top-level
+test durations rounded up to a second. The 42 files produce shard sums
+of 1,142 seconds each, about 19 minutes before setup and preflight. The
+Linux limit stays at 45 minutes. To replay either shard, run
+`mise run test:sanitizer:runtime --shard INDEX/2` with the same host
+compiler and runner image.
+
+On macOS the runtime jobs chain on the hosted native sanitizer lane. The
+property jobs retain their separate lane. The native shard entries lose the
+449-second runtime allowance from shard 1, and the generator rounds the
+resulting 1,565- and 1,593-second entries up to 1,600 seconds. It budgets
+1,500 seconds per runtime shard for placement. This allowance has no
+matching-host timing yet. The existing 90-minute limit applies to each job
+on the native sanitizer lane. The five hosted lanes still carry every
+hosted job.
+
+The first run establishes the Linux timeout and gives one observation of
+the pre-split runtime step. Hosted CI still needs to measure the new job
+walls on both hosts and confirm that every job finishes within its existing
+limit.
+
+[52007093967]: https://github.com/dahlia/oseo/actions/runs/52007093967
+[52624984845]: https://github.com/dahlia/oseo/actions/runs/52624984845

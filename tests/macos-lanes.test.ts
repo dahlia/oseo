@@ -52,6 +52,7 @@ import {
   selfHostedLaneEnds,
 } from "../tools/generate-macos-lanes.ts";
 import { macosLaneReport, parseAttempt } from "../tools/macos-lane-report.ts";
+import { sanitizerRuntimeCommands } from "../tools/sanitizer-runtime-shard.ts";
 import { ownKeyCaseContract } from "../tools/check-property-case-durations.ts";
 import type {
   ApiFetch,
@@ -376,6 +377,11 @@ test("every check name and concurrency policy is preserved", () => {
         { length: 2 },
         (_, index) => `host C sanitizers (macOS, native, ${index + 1}/2)`,
       ),
+      ...["Linux", "macOS"].flatMap((host) =>
+        [1, 2].map(
+          (shard) => `host C sanitizers (${host}, runtime, ${shard}/2)`,
+        ),
+      ),
       ...["linux-x86_64-gnu", "macos-aarch64"].flatMap((target) =>
         Array.from(
           { length: 3 },
@@ -445,7 +451,7 @@ test("every check name and concurrency policy is preserved", () => {
   );
   assert.equal(
     names(after).filter((name) => !name.startsWith("release_")).length,
-    106,
+    110,
   );
   const { jobs: _beforeJobs, ...beforeHeader } = before;
   const { jobs: _afterJobs, ...afterHeader } = after;
@@ -498,8 +504,8 @@ test("every existing macOS job occurs once in five LPT chains", () => {
   const lanes = macosLanes();
   assert.equal(lanes.length, 5);
   const jobs = lanes.flat();
-  assert.equal(jobs.length, 55);
-  assert.equal(new Set(jobs.map((job) => job.id)).size, 55);
+  assert.equal(jobs.length, 57);
+  assert.equal(new Set(jobs.map((job) => job.id)).size, 57);
   assert.deepEqual(
     jobs.map((job) => job.name).toSorted(),
     macosJobs()
@@ -550,12 +556,13 @@ test("every existing macOS job occurs once in five LPT chains", () => {
   // dedicated ordinary exhaustive RegExp literal job raised it from 15794
   // with a 2460-second allowance; see
   // docs/evidence/regexp-exhaustive-node/README.md. The seven-shard Node
-  // placement with refreshed lane costs models at 19160.
+  // placement with refreshed lane costs modeled at 19160 before the
+  // runtime sanitizer split.
   assert.equal(
     Math.max(
       ...lanes.map((lane) => lane.reduce((sum, job) => sum + job.seconds, 0)),
     ),
-    19160,
+    19682,
   );
 });
 
@@ -644,6 +651,8 @@ test("macOS native sanitizer timeout covers the slow run", () => {
   assert.deepEqual(Object.fromEntries(timeouts), {
     test_sanitizer_macos_macos_native_1: 90,
     test_sanitizer_macos_macos_native_2: 90,
+    test_sanitizer_macos_macos_runtime_1: 90,
+    test_sanitizer_macos_macos_runtime_2: 90,
     test_sanitizer_macos_macos_property: 75,
     test_sanitizer_macos_macos_property_regexp_literals: 75,
   });
@@ -768,15 +777,13 @@ test("Linux sanitizer split retains every suite and its preflight", () => {
     [
       "mise run test:sanitizer:self",
       "mise run test:sanitizer:self",
-      "mise run test:sanitizer:runtime",
       "mise run test:sanitizer:native --shard ${{ matrix.shard }}/3",
     ],
   );
-  // The GCC preflight and the unshardable runtime fixtures run in exactly
-  // one shard; the native fixtures run in every one.
+  // The GCC preflight runs in one shard.
   assert.deepEqual(
     native.steps.filter((step) => step.run).map((step) => step.if),
-    [undefined, "matrix.shard == 1", "matrix.shard == 1", undefined],
+    [undefined, "matrix.shard == 1", undefined],
   );
   assert.deepEqual(
     property.steps.filter((step) => step.run).map((step) => step.run),
@@ -846,6 +853,86 @@ test("Linux sanitizer split retains every suite and its preflight", () => {
   });
 });
 
+test("runtime sanitizer jobs cover the whole file inventory", () => {
+  const linux = after.jobs.test_sanitizer_runtime!;
+  assert.equal(linux["runs-on"], "ubuntu-latest");
+  assert.equal(linux["timeout-minutes"], 45);
+  assert.deepEqual(entries(linux), [{ shard: 1 }, { shard: 2 }]);
+  const commands = (job: typeof linux) =>
+    job.steps
+      .map((step) => step.run)
+      .filter(
+        (run) => isString(run) && run.startsWith("mise run test:sanitizer:"),
+      );
+  assert.deepEqual(commands(linux), [
+    "mise run test:sanitizer:self",
+    "mise run test:sanitizer:runtime --shard ${{ matrix.shard }}/2",
+  ]);
+  const macJobs = macosJobs().filter(
+    (job) =>
+      job.sourceId === "test_sanitizer_macos" && job.matrix.suite === "runtime",
+  );
+  assert.deepEqual(
+    macJobs.map((job) => job.matrix.shard),
+    [1, 2],
+  );
+  for (const job of macJobs) {
+    const rendered = after.jobs[job.id]!;
+    assert.equal(rendered["runs-on"], "macos-15");
+    assert.deepEqual(commands(rendered), [
+      "mise run test:sanitizer:self",
+      `mise run test:sanitizer:runtime --shard ${job.matrix.shard}/2`,
+    ]);
+  }
+  for (const aggregate of ["native", "release_gate"]) {
+    const needs = after.jobs[aggregate]!.needs;
+    assert.ok(Array.isArray(needs));
+    for (const id of [
+      "test_sanitizer_runtime",
+      ...macJobs.map((job) => job.id),
+    ]) {
+      assert.ok(needs.includes(id), `${aggregate} requires ${id}`);
+    }
+  }
+
+  const inventory = readdirSync("tests")
+    .filter((file) => /^runtime-.*\.test\.ts$/u.test(file))
+    .map((file) => `tests/${file}`)
+    .toSorted();
+  const unsharded = [
+    ["--test", "--test-concurrency=1", ...inventory],
+    [
+      "--test",
+      "--test-name-pattern=composed private FFI",
+      "tests/private-runtime-native.test.ts",
+    ],
+    ["--test", "tests/user-ffi-root.test.ts"],
+  ];
+  assert.deepEqual(sanitizerRuntimeCommands(process.cwd()), unsharded);
+  const selected = [1, 2].flatMap((index) =>
+    sanitizerRuntimeCommands(process.cwd(), { index, total: 2 }),
+  );
+  assert.deepEqual(
+    selected
+      .flat()
+      .filter((arg) => !arg.startsWith("--"))
+      .toSorted(),
+    [
+      ...inventory,
+      "tests/private-runtime-native.test.ts",
+      "tests/user-ffi-root.test.ts",
+    ].toSorted(),
+  );
+  for (const args of selected.filter((call) =>
+    call.some((arg) => arg.startsWith("tests/runtime-")),
+  )) {
+    assert.deepEqual(args.slice(0, 2), ["--test", "--test-concurrency=1"]);
+  }
+  for (const cmd of unsharded.slice(1)) {
+    assert.ok(selected.some((args) => args.join("\n") === cmd.join("\n")));
+  }
+});
+
 test("native aggregate requires all Node, native, and test262 shards", () => {
   const nativeIds = before.jobs.native!.needs;
   if (nativeIds == null || isString(nativeIds)) {
@@ -905,7 +992,7 @@ test("native aggregate requires all Node, native, and test262 shards", () => {
   for (let shard = 1; shard <= 7; shard++) {
     assert.ok(needs.includes(`test_node_shard_macos_${shard}`));
   }
-  assert.equal(expected.length, 65);
+  assert.equal(expected.length, 68);
   assert.deepEqual(aggregate.steps[0]!.env, {
     RESULTS: "${{ toJSON(needs.*.result) }}",
   });
@@ -964,7 +1051,7 @@ test("aggregate follows additional dependencies in the source template", () => {
   const needs = workflow.jobs.native!.needs;
   assert.ok(needs != null && !isString(needs));
   assert.ok(needs.includes("test_sanitizer"));
-  assert.equal(needs.length, 66);
+  assert.equal(needs.length, 69);
 });
 
 test("committed workflow matches generator output exactly", () => {
@@ -1082,7 +1169,7 @@ test("Avrea opt-in keeps four starts and the existing chains", () => {
   }
   assert.equal(
     names(workflow).filter((name) => !name.startsWith("release_")).length,
-    107,
+    111,
   );
 });
 
@@ -1105,8 +1192,8 @@ test("lane-count preview leaves the committed workflow alone", () => {
 test("one extra lane retains every job and aggregate dependency", () => {
   const lanes = macosLanes(1);
   assert.equal(lanes.length, 6);
-  assert.equal(lanes.flat().length, 55);
-  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 55);
+  assert.equal(lanes.flat().length, 57);
+  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 57);
   assert.ok(lanes[5]!.length > 0);
   assert.deepEqual(
     lanes[5]!
@@ -1540,9 +1627,10 @@ test("own-key cases lead the Mac lane with measured Mac seconds", () => {
   );
   // The dedicated ordinary Array allowance also loads a hosted lane.
   // Heavier hosted lanes leave more work to the Mac lane. The refreshed
-  // ordinary Node placement raised this from 12608. See
-  // docs/evidence/node-shards/README.md.
-  assert.equal(Math.round(modeled), 12992);
+  // ordinary Node placement raised this from 12608 to 12992. Reserving
+  // the native sanitizer lane before placing its shorter shards moves
+  // enough work to the Mac lane to raise the model to 13046.
+  assert.equal(Math.round(modeled), 13046);
 });
 
 test("hosted lanes take the jobs no Mac lane can run first", () => {
@@ -1559,7 +1647,7 @@ test("hosted lanes take the jobs no Mac lane can run first", () => {
     );
   }
   const ineligible = macosJobs().filter((job) => !macLaneEligible(job));
-  assert.equal(ineligible.length, 14);
+  assert.equal(ineligible.length, 16);
   for (const job of ineligible) {
     const lane = hosted.find((candidate) =>
       candidate.some((placed) => placed.id === job.id),
@@ -1584,11 +1672,10 @@ test("hosted lanes take the jobs no Mac lane can run first", () => {
   // current suite; see docs/evidence/macos-sanitizer-split/README.md. The
   // dedicated sanitizer property job then chained a 1,812-second planning
   // allowance on the property lane, which modeled at 4,264 seconds; see
-  // docs/evidence/regexp-literal-exhaustive/README.md. With seven ordinary
-  // Node shards and updated lane estimates, a lane with three of those
-  // shards sets the maximum; see docs/evidence/node-shards/README.md.
-  assert.equal(Math.round(Math.max(...macosLaneEnds(macosLanes(6)))), 5411);
-  assert.equal(Math.round(Math.max(...macosLaneEnds(lanes))), 5411);
+  // docs/evidence/regexp-literal-exhaustive/README.md. The lane with the
+  // two native and two runtime sanitizer shards now sets the maximum.
+  assert.equal(Math.round(Math.max(...macosLaneEnds(macosLanes(6)))), 6200);
+  assert.equal(Math.round(Math.max(...macosLaneEnds(lanes))), 6200);
 });
 
 test("only a tested hosted entry reaches a hosted lane", () => {
@@ -1645,7 +1732,7 @@ test("no other job follows a macOS sanitizer job on a hosted lane", () => {
   const sanitizers = macosJobs().filter(
     (job) => job.family === "host C sanitizers",
   );
-  assert.equal(sanitizers.length, 4);
+  assert.equal(sanitizers.length, 6);
   const reserved = macosLanes(configuredSelfHostedLanes)
     .slice(0, 5)
     .filter((lane) => lane.some((job) => job.family === "host C sanitizers"));
@@ -1666,10 +1753,12 @@ test("no other job follows a macOS sanitizer job on a hosted lane", () => {
       [
         "host C sanitizers (macOS, native, 1/2)",
         "host C sanitizers (macOS, native, 2/2)",
+        "host C sanitizers (macOS, runtime, 1/2)",
+        "host C sanitizers (macOS, runtime, 2/2)",
       ],
     ],
   );
-  // With no Mac lane the five hosted lanes must hold all 33 jobs, so the
+  // With no Mac lane the five hosted lanes must hold all jobs, so the
   // reservation cannot apply and the LPT partition is unchanged.
   const alone = macosLanes().filter((lane) =>
     lane.some((job) => job.family === "host C sanitizers"),
@@ -1745,8 +1834,8 @@ test("availability decides the second machine's lanes too", async () => {
 test("three Mac lanes keep every job and the own-key lane", () => {
   const lanes = macosLanes(3);
   assert.equal(lanes.length, 8);
-  assert.equal(lanes.flat().length, 55);
-  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 55);
+  assert.equal(lanes.flat().length, 57);
+  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 57);
   for (const lane of lanes.slice(5)) assert.ok(lane.length > 0);
   assert.deepEqual(
     lanes
@@ -1829,8 +1918,8 @@ test("eight Mac lanes route each label with its own hosted fallback", () => {
   ]);
   const lanes = macosLanes(8);
   assert.equal(lanes.length, 13);
-  assert.equal(lanes.flat().length, 55);
-  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 55);
+  assert.equal(lanes.flat().length, 57);
+  assert.equal(new Set(lanes.flat().map((job) => job.id)).size, 57);
   for (const lane of lanes.slice(5)) assert.ok(lane.length > 0);
   // One readiness output, so one runner class, for the shared deadline.
   assert.deepEqual(

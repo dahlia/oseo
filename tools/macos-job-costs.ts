@@ -61,9 +61,9 @@
  *     and 2.
  *
  *  -  Two `derived` entries are the macOS native sanitizer shards. No
- *     hosted run has executed either shard yet; each sums the setup, the
- *     preflight, the runtime fixtures on the first shard, and that shard's
- *     share of three hosted native logs. See
+ *     hosted run has executed this split. Each sums setup, preflight and
+ *     its share of three hosted native logs. The runtime sanitizer shards
+ *     carry planning allowances pending their first observation. See
  *     *docs/evidence/macos-sanitizer-split/README.md*.
  *
  *  -  One `derived` entry is the dedicated sanitizer property files' job,
@@ -134,8 +134,11 @@ export const macosJobCosts: MacosJobCosts = {
   "host C sanitizers (macOS, property, regexp literals)": 1812, // derived
   // Derived from the native progress logs of three hosted runs, not
   // measured job walls; see docs/evidence/macos-sanitizer-split/README.md.
-  "host C sanitizers (macOS, native, 1/2)": 2014, // derived
-  "host C sanitizers (macOS, native, 2/2)": 1593, // derived
+  "host C sanitizers (macOS, native, 1/2)": 1600, // derived
+  "host C sanitizers (macOS, native, 2/2)": 1600, // derived
+  // Planning allowances pending matching-host measurements.
+  "host C sanitizers (macOS, runtime, 1/2)": 1500, // derived
+  "host C sanitizers (macOS, runtime, 2/2)": 1500, // derived
   "test262 (macos-aarch64, 12/12)": 2212, // 1
   "native support (macos-aarch64, 5/12)": 2063, // 1 hosted since b59ac914
   "test262 (macos-aarch64, 2/12)": 2054, // 4

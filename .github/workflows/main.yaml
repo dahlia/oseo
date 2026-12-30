@@ -400,9 +400,8 @@ jobs:
     needs:
       - mac_ready
     runs-on: ubuntu-latest
-    # Run 38957726165 measured 36.1 minutes for the native fixtures and
-    # 3.8 for the runtime ones, so one shard carries about 16 minutes and
-    # the others 12. 45 minutes leaves cold-cache and slow-runner margin.
+    # Run 52624984845 measured 22 to 25 minutes for the other native shards
+    # after the combined runtime and native job reached its 45-minute limit.
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -423,15 +422,12 @@ jobs:
           toolchain: host-cc
       # Each shard retains its own instrumentation preflight.
       - run: mise run test:sanitizer:self
-      # The GCC check and the runtime fixtures do not shard, so one shard
-      # carries them.
+      # One shard also verifies GCC instrumentation.
       - if: matrix.shard == 1
         name: Verify GCC sanitizer instrumentation
         run: mise run test:sanitizer:self
         env:
           OSEO_HOST_CC: gcc
-      - if: matrix.shard == 1
-        run: mise run test:sanitizer:runtime
       - run: >-
           mise run test:sanitizer:native
           --shard ${{ matrix.shard }}/3
@@ -439,6 +435,43 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: host-cc-sanitizer-failures-${{ matrix.shard }}-of-3
+          path: /tmp/oseo-native-*
+          if-no-files-found: warn
+
+  test_sanitizer_runtime:
+    name: host C sanitizers (Linux, runtime, ${{ matrix.shard }}/2)
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs:
+      - mac_ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1
+          - 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+        with:
+          toolchain: host-cc
+      - run: mise run test:sanitizer:self
+      - run: >-
+          mise run test:sanitizer:runtime
+          --shard ${{ matrix.shard }}/2
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: host-cc-sanitizer-runtime-failures-${{ matrix.shard }}-of-2
           path: /tmp/oseo-native-*
           if-no-files-found: warn
 
@@ -920,6 +953,7 @@ jobs:
     needs:
       - test_native
       - test_native_optimized
+      - test_sanitizer_runtime
       - test_sanitizer_property
       - test_sanitizer_property_dedicated
       - test_native_support
@@ -947,6 +981,8 @@ jobs:
       - test_native_optimized_macos_3
       - test_sanitizer_macos_macos_native_1
       - test_sanitizer_macos_macos_native_2
+      - test_sanitizer_macos_macos_runtime_1
+      - test_sanitizer_macos_macos_runtime_2
       - test_sanitizer_macos_macos_property_regexp_literals
       - test_test262_macos_1
       - test_test262_macos_2
@@ -1157,6 +1193,7 @@ jobs:
       - test_native
       - test_native_optimized
       - test_sanitizer
+      - test_sanitizer_runtime
       - test_sanitizer_property
       - test_sanitizer_property_dedicated
       - test_test262
@@ -1189,6 +1226,8 @@ jobs:
       - test_native_optimized_macos_3
       - test_sanitizer_macos_macos_native_1
       - test_sanitizer_macos_macos_native_2
+      - test_sanitizer_macos_macos_runtime_1
+      - test_sanitizer_macos_macos_runtime_2
       - test_sanitizer_macos_macos_property
       - test_sanitizer_macos_macos_property_regexp_literals
       - test_test262_macos_1
@@ -1519,6 +1558,337 @@ jobs:
         run: node tools/selfhosted-mac/availability.ts
 
   # macOS lane 1, longest jobs first.
+  test_sanitizer_macos_macos_property:
+    name: host C sanitizers (macOS, property)
+    runs-on: macos-15
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: mac_ready
+    # Each job retains its own instrumentation preflight. The native suite
+    # and the runtime suite each run as two file shards. See
+    # docs/evidence/macos-sanitizer-split/README.md. The listed
+    # dedicated property files run in their own job; see
+    # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
+    # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
+    # and passed its rerun at 58.9, so each native shard keeps the 90
+    # minutes that suite had and the property jobs keep 75; see
+    # docs/sanitizer-activity.md. Each leaves room for setup, cold caches,
+    # and slower runner images.
+    timeout-minutes: 75
+    env:
+      OSEO_HOST_CC: clang
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+        with:
+          toolchain: host-cc
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - run: mise run test:sanitizer:self
+        env:
+          TMPDIR: ${{ runner.temp }}
+      # No GCC verification: macOS gcc is an Apple Clang alias.
+      - run: mise run test:sanitizer:property:shared
+        env:
+          # Four workers share three CPUs. Double Linux's interrupt allowance,
+          # retaining every ordinary case and seed; interruptions still fail.
+          OSEO_PROPERTY_TIME_SCALE: "6"
+          TMPDIR: ${{ runner.temp }}
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: host-cc-sanitizer-macos-property-failures
+          path: ${{ runner.temp }}/oseo-native-*
+          if-no-files-found: warn
+
+  test_sanitizer_macos_macos_property_regexp_literals:
+    name: host C sanitizers (macOS, property, regexp literals)
+    runs-on: macos-15
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_sanitizer_macos_macos_property
+    # Each job retains its own instrumentation preflight. The native suite
+    # and the runtime suite each run as two file shards. See
+    # docs/evidence/macos-sanitizer-split/README.md. The listed
+    # dedicated property files run in their own job; see
+    # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
+    # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
+    # and passed its rerun at 58.9, so each native shard keeps the 90
+    # minutes that suite had and the property jobs keep 75; see
+    # docs/sanitizer-activity.md. Each leaves room for setup, cold caches,
+    # and slower runner images.
+    timeout-minutes: 75
+    env:
+      OSEO_HOST_CC: clang
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+        with:
+          toolchain: host-cc
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - run: mise run test:sanitizer:self
+        env:
+          TMPDIR: ${{ runner.temp }}
+      # No GCC verification: macOS gcc is an Apple Clang alias.
+      - run: >-
+          mise run test:sanitizer:property:shard
+          tests/property/m5-regexp-literal-exhaustive.property.test.ts
+        env:
+          # The same allowance as the shared property job on this runner.
+          OSEO_PROPERTY_TIME_SCALE: "6"
+          TMPDIR: ${{ runner.temp }}
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: host-cc-sanitizer-macos-property-regexp-literals-failures
+          path: ${{ runner.temp }}/oseo-native-*
+          if-no-files-found: warn
+
+  # macOS lane 2, longest jobs first.
+  test_sanitizer_macos_macos_native_1:
+    name: host C sanitizers (macOS, native, 1/2)
+    runs-on: >-
+      ${{ github.repository == 'dahlia/oseo' &&
+          github.ref_type == 'branch' &&
+          github.ref != 'refs/heads/release-rehearsal' &&
+          (github.event_name == 'push' ||
+           github.event_name == 'workflow_dispatch') &&
+          (vars.OSEO_AVREA_MAC_MODE == 'four' ||
+           vars.OSEO_AVREA_MAC_MODE == 'eight' ||
+           (vars.OSEO_AVREA_MAC_MODE == 'auto' &&
+            github.event_name == 'push' &&
+            needs.mac_ready.outputs.avrea_overflow ==
+              'true')) &&
+          'avrea-macos-26-8-vcpu' || 'macos-15' }}
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: mac_ready
+    # Each job retains its own instrumentation preflight. The native suite
+    # and the runtime suite each run as two file shards. See
+    # docs/evidence/macos-sanitizer-split/README.md. The listed
+    # dedicated property files run in their own job; see
+    # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
+    # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
+    # and passed its rerun at 58.9, so each native shard keeps the 90
+    # minutes that suite had and the property jobs keep 75; see
+    # docs/sanitizer-activity.md. Each leaves room for setup, cold caches,
+    # and slower runner images.
+    timeout-minutes: 90
+    env:
+      OSEO_HOST_CC: clang
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - name: Verify Avrea macOS image
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          printf "macOS %s (%s)\n" "$version" "$arch"
+          [[ "$version" == 26.* && "$arch" == arm64 ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+        with:
+          toolchain: host-cc
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - run: mise run test:sanitizer:self
+        env:
+          TMPDIR: ${{ runner.temp }}
+      # No GCC verification: macOS gcc is an Apple Clang alias.
+      - run: >-
+          mise run test:sanitizer:native
+          --shard 1/2
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: host-cc-sanitizer-macos-native-1-of-2-failures
+          path: ${{ runner.temp }}/oseo-native-*
+          if-no-files-found: warn
+
+  test_sanitizer_macos_macos_native_2:
+    name: host C sanitizers (macOS, native, 2/2)
+    runs-on: macos-15
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_sanitizer_macos_macos_native_1
+    # Each job retains its own instrumentation preflight. The native suite
+    # and the runtime suite each run as two file shards. See
+    # docs/evidence/macos-sanitizer-split/README.md. The listed
+    # dedicated property files run in their own job; see
+    # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
+    # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
+    # and passed its rerun at 58.9, so each native shard keeps the 90
+    # minutes that suite had and the property jobs keep 75; see
+    # docs/sanitizer-activity.md. Each leaves room for setup, cold caches,
+    # and slower runner images.
+    timeout-minutes: 90
+    env:
+      OSEO_HOST_CC: clang
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+        with:
+          toolchain: host-cc
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - run: mise run test:sanitizer:self
+        env:
+          TMPDIR: ${{ runner.temp }}
+      # No GCC verification: macOS gcc is an Apple Clang alias.
+      - run: >-
+          mise run test:sanitizer:native
+          --shard 2/2
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: host-cc-sanitizer-macos-native-2-of-2-failures
+          path: ${{ runner.temp }}/oseo-native-*
+          if-no-files-found: warn
+
+  test_sanitizer_macos_macos_runtime_1:
+    name: host C sanitizers (macOS, runtime, 1/2)
+    runs-on: macos-15
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_sanitizer_macos_macos_native_2
+    # Each job retains its own instrumentation preflight. The native suite
+    # and the runtime suite each run as two file shards. See
+    # docs/evidence/macos-sanitizer-split/README.md. The listed
+    # dedicated property files run in their own job; see
+    # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
+    # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
+    # and passed its rerun at 58.9, so each native shard keeps the 90
+    # minutes that suite had and the property jobs keep 75; see
+    # docs/sanitizer-activity.md. Each leaves room for setup, cold caches,
+    # and slower runner images.
+    timeout-minutes: 90
+    env:
+      OSEO_HOST_CC: clang
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+        with:
+          toolchain: host-cc
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - run: mise run test:sanitizer:self
+        env:
+          TMPDIR: ${{ runner.temp }}
+      # No GCC verification: macOS gcc is an Apple Clang alias.
+      - run: >-
+          mise run test:sanitizer:runtime
+          --shard 1/2
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: host-cc-sanitizer-macos-runtime-1-of-2-failures
+          path: ${{ runner.temp }}/oseo-native-*
+          if-no-files-found: warn
+
+  test_sanitizer_macos_macos_runtime_2:
+    name: host C sanitizers (macOS, runtime, 2/2)
+    runs-on: macos-15
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_sanitizer_macos_macos_runtime_1
+    # Each job retains its own instrumentation preflight. The native suite
+    # and the runtime suite each run as two file shards. See
+    # docs/evidence/macos-sanitizer-split/README.md. The listed
+    # dedicated property files run in their own job; see
+    # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
+    # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
+    # and passed its rerun at 58.9, so each native shard keeps the 90
+    # minutes that suite had and the property jobs keep 75; see
+    # docs/sanitizer-activity.md. Each leaves room for setup, cold caches,
+    # and slower runner images.
+    timeout-minutes: 90
+    env:
+      OSEO_HOST_CC: clang
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+        with:
+          toolchain: host-cc
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - run: mise run test:sanitizer:self
+        env:
+          TMPDIR: ${{ runner.temp }}
+      # No GCC verification: macOS gcc is an Apple Clang alias.
+      - run: >-
+          mise run test:sanitizer:runtime
+          --shard 2/2
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: host-cc-sanitizer-macos-runtime-2-of-2-failures
+          path: ${{ runner.temp }}/oseo-native-*
+          if-no-files-found: warn
+
+  # macOS lane 3, longest jobs first.
   test_regexp_exhaustive_macos_macos_node:
     name: RegExp literals exhaustive (macos-latest, node)
     runs-on: >-
@@ -1780,365 +2150,7 @@ jobs:
   # rest to seven shards by measured file weights; see
   # docs/evidence/node-shards/README.md.
 
-  # macOS lane 2, longest jobs first.
-  test_sanitizer_macos_macos_property:
-    name: host C sanitizers (macOS, property)
-    runs-on: macos-15
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: mac_ready
-    # Each job retains its own instrumentation preflight. The native suite
-    # runs as two file shards, with the unsharded runtime fixtures on the
-    # first; see docs/evidence/macos-sanitizer-split/README.md. The listed
-    # dedicated property files run in their own job; see
-    # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
-    # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
-    # and passed its rerun at 58.9, so each native shard keeps the 90
-    # minutes that suite had and the property jobs keep 75; see
-    # docs/sanitizer-activity.md. Each leaves room for setup, cold caches,
-    # and slower runner images.
-    timeout-minutes: 75
-    env:
-      OSEO_HOST_CC: clang
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-        with:
-          toolchain: host-cc
-        env:
-          TMPDIR: ${{ runner.temp }}
-      - run: mise run test:sanitizer:self
-        env:
-          TMPDIR: ${{ runner.temp }}
-      # No GCC verification: macOS gcc is an Apple Clang alias.
-      - run: mise run test:sanitizer:property:shared
-        env:
-          # Four workers share three CPUs. Double Linux's interrupt allowance,
-          # retaining every ordinary case and seed; interruptions still fail.
-          OSEO_PROPERTY_TIME_SCALE: "6"
-          TMPDIR: ${{ runner.temp }}
-      - if: failure() || cancelled()
-        uses: actions/upload-artifact@v7
-        with:
-          name: host-cc-sanitizer-macos-property-failures
-          path: ${{ runner.temp }}/oseo-native-*
-          if-no-files-found: warn
-
-  test_sanitizer_macos_macos_property_regexp_literals:
-    name: host C sanitizers (macOS, property, regexp literals)
-    runs-on: macos-15
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_sanitizer_macos_macos_property
-    # Each job retains its own instrumentation preflight. The native suite
-    # runs as two file shards, with the unsharded runtime fixtures on the
-    # first; see docs/evidence/macos-sanitizer-split/README.md. The listed
-    # dedicated property files run in their own job; see
-    # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
-    # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
-    # and passed its rerun at 58.9, so each native shard keeps the 90
-    # minutes that suite had and the property jobs keep 75; see
-    # docs/sanitizer-activity.md. Each leaves room for setup, cold caches,
-    # and slower runner images.
-    timeout-minutes: 75
-    env:
-      OSEO_HOST_CC: clang
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-        with:
-          toolchain: host-cc
-        env:
-          TMPDIR: ${{ runner.temp }}
-      - run: mise run test:sanitizer:self
-        env:
-          TMPDIR: ${{ runner.temp }}
-      # No GCC verification: macOS gcc is an Apple Clang alias.
-      - run: >-
-          mise run test:sanitizer:property:shard
-          tests/property/m5-regexp-literal-exhaustive.property.test.ts
-        env:
-          # The same allowance as the shared property job on this runner.
-          OSEO_PROPERTY_TIME_SCALE: "6"
-          TMPDIR: ${{ runner.temp }}
-      - if: failure() || cancelled()
-        uses: actions/upload-artifact@v7
-        with:
-          name: host-cc-sanitizer-macos-property-regexp-literals-failures
-          path: ${{ runner.temp }}/oseo-native-*
-          if-no-files-found: warn
-
-  # macOS lane 3, longest jobs first.
-  test_sanitizer_macos_macos_native_1:
-    name: host C sanitizers (macOS, native, 1/2)
-    runs-on: >-
-      ${{ github.repository == 'dahlia/oseo' &&
-          github.ref_type == 'branch' &&
-          github.ref != 'refs/heads/release-rehearsal' &&
-          (github.event_name == 'push' ||
-           github.event_name == 'workflow_dispatch') &&
-          (vars.OSEO_AVREA_MAC_MODE == 'four' ||
-           vars.OSEO_AVREA_MAC_MODE == 'eight' ||
-           (vars.OSEO_AVREA_MAC_MODE == 'auto' &&
-            github.event_name == 'push' &&
-            needs.mac_ready.outputs.avrea_overflow ==
-              'true')) &&
-          'avrea-macos-26-8-vcpu' || 'macos-15' }}
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: mac_ready
-    # Each job retains its own instrumentation preflight. The native suite
-    # runs as two file shards, with the unsharded runtime fixtures on the
-    # first; see docs/evidence/macos-sanitizer-split/README.md. The listed
-    # dedicated property files run in their own job; see
-    # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
-    # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
-    # and passed its rerun at 58.9, so each native shard keeps the 90
-    # minutes that suite had and the property jobs keep 75; see
-    # docs/sanitizer-activity.md. Each leaves room for setup, cold caches,
-    # and slower runner images.
-    timeout-minutes: 90
-    env:
-      OSEO_HOST_CC: clang
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - name: Verify Avrea macOS image
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          version="$(sw_vers -productVersion)"
-          arch="$(uname -m)"
-          printf "macOS %s (%s)\n" "$version" "$arch"
-          [[ "$version" == 26.* && "$arch" == arm64 ]]
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-        with:
-          toolchain: host-cc
-        env:
-          TMPDIR: ${{ runner.temp }}
-      - run: mise run test:sanitizer:self
-        env:
-          TMPDIR: ${{ runner.temp }}
-      # No GCC verification: macOS gcc is an Apple Clang alias.
-      - run: mise run test:sanitizer:runtime
-        env:
-          TMPDIR: ${{ runner.temp }}
-      - run: >-
-          mise run test:sanitizer:native
-          --shard 1/2
-        env:
-          TMPDIR: ${{ runner.temp }}
-      - if: failure() || cancelled()
-        uses: actions/upload-artifact@v7
-        with:
-          name: host-cc-sanitizer-macos-native-1-of-2-failures
-          path: ${{ runner.temp }}/oseo-native-*
-          if-no-files-found: warn
-
-  test_sanitizer_macos_macos_native_2:
-    name: host C sanitizers (macOS, native, 2/2)
-    runs-on: macos-15
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_sanitizer_macos_macos_native_1
-    # Each job retains its own instrumentation preflight. The native suite
-    # runs as two file shards, with the unsharded runtime fixtures on the
-    # first; see docs/evidence/macos-sanitizer-split/README.md. The listed
-    # dedicated property files run in their own job; see
-    # docs/evidence/regexp-literal-exhaustive/README.md. Run 41191483370
-    # cancelled the unsplit native suite at 75.5 minutes on commit 216503f8
-    # and passed its rerun at 58.9, so each native shard keeps the 90
-    # minutes that suite had and the property jobs keep 75; see
-    # docs/sanitizer-activity.md. Each leaves room for setup, cold caches,
-    # and slower runner images.
-    timeout-minutes: 90
-    env:
-      OSEO_HOST_CC: clang
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-        with:
-          toolchain: host-cc
-        env:
-          TMPDIR: ${{ runner.temp }}
-      - run: mise run test:sanitizer:self
-        env:
-          TMPDIR: ${{ runner.temp }}
-      # No GCC verification: macOS gcc is an Apple Clang alias.
-      - run: >-
-          mise run test:sanitizer:native
-          --shard 2/2
-        env:
-          TMPDIR: ${{ runner.temp }}
-      - if: failure() || cancelled()
-        uses: actions/upload-artifact@v7
-        with:
-          name: host-cc-sanitizer-macos-native-2-of-2-failures
-          path: ${{ runner.temp }}/oseo-native-*
-          if-no-files-found: warn
-
   # macOS lane 4, longest jobs first.
-  test_node_shard_macos_6:
-    name: test (macos-latest, node, 6/7)
-    runs-on: >-
-      ${{ github.repository == 'dahlia/oseo' &&
-          github.ref_type == 'branch' &&
-          github.ref != 'refs/heads/release-rehearsal' &&
-          (github.event_name == 'push' ||
-           github.event_name == 'workflow_dispatch') &&
-          (vars.OSEO_AVREA_MAC_MODE == 'four' ||
-           vars.OSEO_AVREA_MAC_MODE == 'eight' ||
-           (vars.OSEO_AVREA_MAC_MODE == 'auto' &&
-            github.event_name == 'push' &&
-            needs.mac_ready.outputs.avrea_overflow ==
-              'true')) &&
-          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: mac_ready
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - name: Verify Avrea macOS image
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          version="$(sw_vers -productVersion)"
-          arch="$(uname -m)"
-          printf "macOS %s (%s)\n" "$version" "$arch"
-          [[ "$version" == 26.* && "$arch" == arm64 ]]
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-      - run: >-
-          mise run test:node:shard
-          --shard=6/7
-
-  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
-  # The generator places this on one of the same five hosted capacity lanes.
-
-  test_node_shard_macos_2:
-    name: test (macos-latest, node, 2/7)
-    runs-on: >-
-      ${{ github.repository == 'dahlia/oseo' &&
-          github.ref_type == 'branch' &&
-          github.ref != 'refs/heads/release-rehearsal' &&
-          (github.event_name == 'push' ||
-           github.event_name == 'workflow_dispatch') &&
-          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
-          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_node_shard_macos_6
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - name: Verify Avrea macOS image
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          version="$(sw_vers -productVersion)"
-          arch="$(uname -m)"
-          printf "macOS %s (%s)\n" "$version" "$arch"
-          [[ "$version" == 26.* && "$arch" == arm64 ]]
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-      - run: >-
-          mise run test:node:shard
-          --shard=2/7
-
-  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
-  # The generator places this on one of the same five hosted capacity lanes.
-
-  test_node_shard_macos_4:
-    name: test (macos-latest, node, 4/7)
-    runs-on: >-
-      ${{ github.repository == 'dahlia/oseo' &&
-          github.ref_type == 'branch' &&
-          github.ref != 'refs/heads/release-rehearsal' &&
-          (github.event_name == 'push' ||
-           github.event_name == 'workflow_dispatch') &&
-          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
-          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_node_shard_macos_2
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - name: Verify Avrea macOS image
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          version="$(sw_vers -productVersion)"
-          arch="$(uname -m)"
-          printf "macOS %s (%s)\n" "$version" "$arch"
-          [[ "$version" == 26.* && "$arch" == arm64 ]]
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-      - run: >-
-          mise run test:node:shard
-          --shard=4/7
-
-  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
-  # The generator places this on one of the same five hosted capacity lanes.
-
-  # macOS lane 5, longest jobs first.
   test_node_shard_macos_1:
     name: test (macos-latest, node, 1/7)
     runs-on: >-
@@ -2260,6 +2272,132 @@ jobs:
       - run: >-
           mise run test:node:shard
           --shard=5/7
+
+  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
+  # The generator places this on one of the same five hosted capacity lanes.
+
+  # macOS lane 5, longest jobs first.
+  test_node_shard_macos_6:
+    name: test (macos-latest, node, 6/7)
+    runs-on: >-
+      ${{ github.repository == 'dahlia/oseo' &&
+          github.ref_type == 'branch' &&
+          github.ref != 'refs/heads/release-rehearsal' &&
+          (github.event_name == 'push' ||
+           github.event_name == 'workflow_dispatch') &&
+          (vars.OSEO_AVREA_MAC_MODE == 'four' ||
+           vars.OSEO_AVREA_MAC_MODE == 'eight' ||
+           (vars.OSEO_AVREA_MAC_MODE == 'auto' &&
+            github.event_name == 'push' &&
+            needs.mac_ready.outputs.avrea_overflow ==
+              'true')) &&
+          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: mac_ready
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - name: Verify Avrea macOS image
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          printf "macOS %s (%s)\n" "$version" "$arch"
+          [[ "$version" == 26.* && "$arch" == arm64 ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+      - run: >-
+          mise run test:node:shard
+          --shard=6/7
+
+  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
+  # The generator places this on one of the same five hosted capacity lanes.
+
+  test_node_shard_macos_2:
+    name: test (macos-latest, node, 2/7)
+    runs-on: >-
+      ${{ github.repository == 'dahlia/oseo' &&
+          github.ref_type == 'branch' &&
+          github.ref != 'refs/heads/release-rehearsal' &&
+          (github.event_name == 'push' ||
+           github.event_name == 'workflow_dispatch') &&
+          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
+          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_node_shard_macos_6
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - name: Verify Avrea macOS image
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          printf "macOS %s (%s)\n" "$version" "$arch"
+          [[ "$version" == 26.* && "$arch" == arm64 ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+      - run: >-
+          mise run test:node:shard
+          --shard=2/7
+
+  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
+  # The generator places this on one of the same five hosted capacity lanes.
+
+  test_node_shard_macos_4:
+    name: test (macos-latest, node, 4/7)
+    runs-on: >-
+      ${{ github.repository == 'dahlia/oseo' &&
+          github.ref_type == 'branch' &&
+          github.ref != 'refs/heads/release-rehearsal' &&
+          (github.event_name == 'push' ||
+           github.event_name == 'workflow_dispatch') &&
+          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
+          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_node_shard_macos_2
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - name: Verify Avrea macOS image
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          printf "macOS %s (%s)\n" "$version" "$arch"
+          [[ "$version" == 26.* && "$arch" == arm64 ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+      - run: >-
+          mise run test:node:shard
+          --shard=4/7
 
   # Hosted macos-latest, like the ordinary Node shards. No time scaling.
   # The generator places this on one of the same five hosted capacity lanes.

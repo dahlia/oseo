@@ -20,6 +20,7 @@
 /* Keep the same checks in optimized native builds. */
 #undef NDEBUG
 #include <assert.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -359,7 +360,7 @@ int main(int argc, char **argv) {
     DeterministicCompletionCounts source;
     deterministic_completion_counts(&source);
     assert(source.jobs_live == 0u);
-    printf("counts %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu\n",
+    printf("counts %" PRIu64 " %zu %zu %zu %zu %zu %zu %zu %zu %zu\n",
         counts.delivered, source.reserved, source.published, source.accepted,
         source.refused, source.storage_allocated, source.storage_released,
         source.storage_returned, source.cancel_requests, source.finished);

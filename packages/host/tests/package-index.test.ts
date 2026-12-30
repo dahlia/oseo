@@ -31,7 +31,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { platform } from "node:process";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -71,7 +71,8 @@ test("pins file bytes, manifest bytes and symlink targets for one build", () =>
     await writeFile(target, "export const value = 1;");
     await writeFile(other, "export const value = 2;");
     await writeFile(manifest, '{"name":"one","version":"1"}');
-    await symlink("actual/module.ts", alias, "file");
+    // Deno on Windows writes a slash in the target as is, and the link breaks.
+    await symlink(normalize("actual/module.ts"), alias, "file");
 
     const index = createPackageIndex();
     const resolution = createFileModuleResolution(index);
@@ -84,7 +85,7 @@ test("pins file bytes, manifest bytes and symlink targets for one build", () =>
     await writeFile(target, "export const value = 3;");
     await writeFile(manifest, '{"name":"two","version":"2"}');
     await rm(alias);
-    await symlink("actual/other.ts", alias, "file");
+    await symlink(normalize("actual/other.ts"), alias, "file");
     assert.deepEqual(await resolution.resolveEntry(alias.href), selected);
     assert.deepEqual(await resolution.loader.load(target.href), first);
 
@@ -441,7 +442,7 @@ test("checks lexical ancestor conflicts even for a cached real target", () =>
     assert.equal((await fileFirst.probe(directory.href)).kind, "file");
     await rm(directory);
     await mkdir(directory);
-    await symlink("../target.mjs", alias, "file");
+    await symlink(normalize("../target.mjs"), alias, "file");
     assert.equal((await fileFirst.probe(alias.href)).kind, "io-error");
     const doubleSlash = alias.href.replace("/prefix/", "/prefix//");
     assert.equal((await fileFirst.probe(doubleSlash)).kind, "io-error");
@@ -485,7 +486,7 @@ test("rejects descendants of a redirected observed directory alias", () =>
     assert.deepEqual(pinned, { kind: "directory", canonicalUrl: first.href });
     assert.equal((await index.probe(ancestor.href)).kind, "file");
     await rm(alias);
-    await symlink("original/other", alias, "dir");
+    await symlink(normalize("original/other"), alias, "dir");
 
     const child = file("link/child.mjs");
     const result = await createFileModuleResolution(index).resolveEntry(
@@ -538,7 +539,7 @@ test("descendants of pinned aliases share file and missing observations", () =>
     const pinned = await index.read(entry.href);
     assert.equal(pinned.kind, "file");
     await rm(entry);
-    await symlink("../other.mjs", entry, "file");
+    await symlink(normalize("../other.mjs"), entry, "file");
     const aliased = file("link/entry.mjs");
     assert.deepEqual(await index.read(aliased.href), pinned);
 
@@ -606,7 +607,11 @@ test("checks an equivalent spelling before caching a found descendant", () =>
     assert.equal((await index.probe(alias.href)).kind, "directory");
     assert.equal((await index.probe(directory.href)).kind, "missing");
     await mkdir(directory);
-    await symlink("../../entry.mjs", file("real/sub/entry.mjs"), "file");
+    await symlink(
+      normalize("../../entry.mjs"),
+      file("real/sub/entry.mjs"),
+      "file",
+    );
 
     const request = file("link/sub/entry.mjs");
     assert.equal((await index.probe(request.href)).kind, "io-error");
@@ -661,7 +666,7 @@ test("projects late alias descendants through observed nested aliases", () =>
     await mkdir(file("real"));
     await mkdir(file("store"));
     await symlink("real", alias, "dir");
-    await symlink("../store", nested, "dir");
+    await symlink(normalize("../store"), nested, "dir");
 
     const index = createPackageIndex();
     assert.equal((await index.probe(nested.href)).kind, "directory");

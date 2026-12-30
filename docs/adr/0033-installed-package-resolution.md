@@ -55,7 +55,7 @@ take precedence and form part of the test oracle.
  -  A bare name has one segment, or two for `@scope/name`, and may be
     followed by a subpath. Validate the name and subpath before probing.
     Search ancestor directories from the real importer's directory for
-    the nearest *node\_modules/<name>*, skipping redundant
+    the nearest *node\_modules/\<name\>*, skipping redundant
     *node\_modules/node\_modules/* probes that Node.js can make.
     Select the nearest existing
     package directory. A missing export, bad manifest, unreadable input,

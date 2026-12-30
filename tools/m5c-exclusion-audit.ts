@@ -132,6 +132,8 @@ const importTargetFailures: readonly (readonly [string, RegExp])[] = [
 ];
 /** A literal target that cannot be read fails at its own call site. */
 const importLoadFailure = /^The module source could not be read\.$/u;
+/** A bare literal whose package is not installed also fails at its call. */
+const importPackageFailure = /^Package not found: (.+)\.$/u;
 /**
  * The resolution profile's refusal of a literal specifier. ADR 0016 requires
  * the request to resolve during the build, so this too is a build diagnostic.
@@ -432,8 +434,9 @@ interface RecordSurfaces {
  * Bind a build diagnostic of the static-specifier subset to the literal
  * `import()` call that caused it. A target failure must sit in the file a
  * literal call names, and a load or resolution failure at the specifier of
- * such a call, whose text a resolution failure quotes. Any other code,
- * message, location, or capability stays outside the surface.
+ * such a call. A resolution failure quotes that text, and a missing package
+ * must be the one it names. Any other code, message, location, or capability
+ * stays outside the surface.
  */
 function literalImportBuildSurface(
   result: Test262Result,
@@ -465,6 +468,15 @@ function literalImportBuildSurface(
   }
   if (code === "OSEO3001" && importLoadFailure.test(message)) {
     return calls.some(atCall);
+  }
+  const missing = importPackageFailure.exec(message)?.[1];
+  if (code === "OSEO3001" && missing != null) {
+    return calls.some(
+      (call) =>
+        atCall(call) &&
+        (call.specifier === missing ||
+          call.specifier.startsWith(`${missing}/`)),
+    );
   }
   const directory = posix.dirname(result.case.path);
   return (
