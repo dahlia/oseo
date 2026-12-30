@@ -16,26 +16,51 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** The bigint form of a file status, as `stat()` with `bigint` reports it. */
+/** The facts of a file status that a fingerprint uses. */
+export interface FileStatus {
+  readonly ctimeMs: number;
+  readonly dev: number;
+  readonly ino: number | bigint;
+  readonly mtimeMs: number;
+  readonly size: number;
+}
+
+/** The same facts as `stat()` reports them with `bigint`. */
 export interface ExactFileStatus {
+  readonly ctimeNs: bigint;
+  readonly dev: bigint;
   readonly ino: bigint;
+  readonly mtimeNs: bigint;
+  readonly size: bigint;
+}
+
+function milliseconds(nanoseconds: bigint): number {
+  const unit = 1_000_000n;
+  return Number(nanoseconds / unit) + Number(nanoseconds % unit) / 1e6;
 }
 
 /**
- * Report a file number without losing digits. `inode` is what the ordinary
- * status reported, and `query` asks for the exact one. The query runs only
- * when the ordinary number is not exact. If the file was replaced between
- * the two, the inexact number is returned, which identifies no file.
+ * Report a file status whose file number has all its digits. `query` asks
+ * for the exact status, and runs only when the ordinary number is not exact.
+ * Every fact then comes from that one answer, so a file replaced between the
+ * two queries is described as a whole and never mixed with the old one.
  *
  * Deno's status passes through a double, and its Node.js layer may turn that
- * double into a bigint. Such a value looks exact, so `mayQuery` is false there.
+ * double into a bigint. Such a value looks exact, so `mayQuery` is false
+ * there, and the inexact number identifies no file.
  */
-export async function exactFileNumber(
-  inode: number,
+export async function exactFileStatus<Status extends FileStatus>(
+  status: Status,
   query: () => Promise<ExactFileStatus>,
   mayQuery: boolean = !("Deno" in globalThis),
-): Promise<number | bigint> {
-  if (Number.isSafeInteger(inode) || !mayQuery) return inode;
-  const { ino } = await query();
-  return Number(ino) === inode ? ino : inode;
+): Promise<Status | FileStatus> {
+  if (Number.isSafeInteger(status.ino) || !mayQuery) return status;
+  const exact = await query();
+  return {
+    ctimeMs: milliseconds(exact.ctimeNs),
+    dev: Number(exact.dev),
+    ino: exact.ino,
+    mtimeMs: milliseconds(exact.mtimeNs),
+    size: Number(exact.size),
+  };
 }

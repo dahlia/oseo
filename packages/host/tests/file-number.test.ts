@@ -18,38 +18,48 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { exactFileNumber } from "../src/file-number.ts";
+import { exactFileStatus } from "../src/file-number.ts";
 
 // An NTFS number whose entry was reused 0x1234 times.
-const exact = 0x1234_0000_0001_2345n;
+const large = 0x1234_0000_0001_2345n;
+
+const ordinary = (ino: number) =>
+  ({ ctimeMs: 1.5, dev: 3, ino, mtimeMs: 2.5, size: 4 }) as const;
+
+const exact = (ino: bigint) =>
+  ({
+    ctimeNs: 1_250_000n,
+    dev: 5n,
+    ino,
+    mtimeNs: 7_500_000n,
+    size: 6n,
+  }) as const;
 
 const unexpected = () => Promise.reject(new Error("unexpected query"));
 
-const report = (ino: bigint) =>
-  exactFileNumber(Number(ino), async () => ({ ino }), true);
-
 test("an exact file number needs no second query", async () => {
-  for (const inode of [0, 7, Number.MAX_SAFE_INTEGER]) {
+  for (const ino of [0, 7, Number.MAX_SAFE_INTEGER]) {
+    const status = ordinary(ino);
     // eslint-disable-next-line no-await-in-loop -- Independent examples.
-    assert.equal(await exactFileNumber(inode, unexpected, true), inode);
+    assert.equal(await exactFileStatus(status, unexpected, true), status);
   }
 });
 
 test("two files that share a double keep distinct numbers", async () => {
-  const other = exact + 1n;
-  assert.equal(Number(exact), Number(other));
-  assert.equal(await report(exact), exact);
-  assert.equal(await report(other), other);
-});
-
-test("a file replaced between the queries stays inexact", async () => {
-  const inode = Number(exact);
-  const replaced = async () => ({ ino: exact + (1n << 32n) });
-  assert.equal(await exactFileNumber(inode, replaced, true), inode);
+  assert.equal(Number(large), Number(large + 1n));
+  for (const ino of [large, large + 1n]) {
+    const query = async () => exact(ino);
+    // The file may have been replaced since the first query by one with the
+    // same double, so no fact of that query is kept.
+    assert.deepEqual(
+      // eslint-disable-next-line no-await-in-loop -- Independent examples.
+      await exactFileStatus(ordinary(Number(large)), query, true),
+      { ctimeMs: 1.25, dev: 5, ino, mtimeMs: 7.5, size: 6 },
+    );
+  }
 });
 
 test("a host without exact numbers keeps the inexact one", async () => {
-  const inode = Number(exact);
-  const query = async () => ({ ino: BigInt(inode) });
-  assert.equal(await exactFileNumber(inode, query, false), inode);
+  const status = ordinary(Number(large));
+  assert.equal(await exactFileStatus(status, unexpected, false), status);
 });

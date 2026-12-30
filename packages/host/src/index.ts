@@ -43,7 +43,7 @@ import {
   renameClaimedCacheLockDirectory,
 } from "./cache-files.ts";
 
-import { exactFileNumber } from "./file-number.ts";
+import { exactFileStatus } from "./file-number.ts";
 import { canonicalizeFileModuleUrl, fileModuleUrl } from "./module-url.ts";
 
 import type { PackageIndex } from "./package-index.ts";
@@ -1174,11 +1174,10 @@ const readIdentifiedTextFile: NonNullable<
   const { open } = await import("node:fs/promises");
   const file = await open(path, "r");
   try {
-    const status = await file.stat();
-    const inode = await exactFileNumber(status.ino, () =>
+    const status = await exactFileStatus(await file.stat(), () =>
       file.stat({ bigint: true }),
     );
-    if (!accept({ device: status.dev, inode })) return undefined;
+    if (!accept({ device: status.dev, inode: status.ino })) return undefined;
     return await file.readFile("utf8");
   } finally {
     await file.close();
@@ -1230,13 +1229,13 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
         // target's identity and a replaced file reports new size and time.
         const [resolved, status] = await Promise.all([
           realpath(path),
-          stat(path),
+          stat(path).then((found) =>
+            exactFileStatus(found, () => stat(path, { bigint: true })),
+          ),
         ]);
         const fingerprint: FileFingerprint = {
           device: Number(status.dev),
-          inode: await exactFileNumber(status.ino, () =>
-            stat(path, { bigint: true }),
-          ),
+          inode: status.ino,
           modifiedAtMilliseconds: status.mtimeMs,
           realPath: resolved,
           size: Number(status.size),

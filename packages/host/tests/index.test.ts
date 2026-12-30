@@ -33,7 +33,7 @@ import {
   hashModuleSource,
   normalizeExecutionHost,
 } from "../src/index.ts";
-import { exactFileNumber } from "../src/file-number.ts";
+import { exactFileStatus } from "../src/file-number.ts";
 
 interface MinimalDenoCommand {
   output(): Promise<{
@@ -228,9 +228,8 @@ test("accepted text and identity belong to the same open file", async () => {
         await writeFile(next, "second");
         // NTFS file numbers can exceed what a double holds.
         const identify = async (file: string) => {
-          const { dev, ino } = await stat(file);
           const query = () => stat(file, { bigint: true });
-          return { dev, ino: await exactFileNumber(ino, query) };
+          return await exactFileStatus(await stat(file), query);
         };
         const original = await identify(path);
         const replacement = await identify(next);
