@@ -3027,16 +3027,7 @@ export async function executeCliInvocation(
       if (parsed.value.mode !== "execute") {
         // An emission is never linked, so nothing could compare the
         // provider that an approval names.
-        if (user?.approval) {
-          return diagnosticResult({
-            ...hostDiagnostic(
-              sourceId,
-              "A binding of an installed package is built only by the " +
-                "build and run commands.",
-            ),
-            code: "OSEO3003",
-          });
-        }
+        if (user?.approval) return diagnosticResult(user.approval.emission);
         const emitted = emitCliMir(parsed.value.mode, mir);
         if (ffi && user && parsed.value.mode === "emit-c")
           await writeAdapters(ffi.root, user);

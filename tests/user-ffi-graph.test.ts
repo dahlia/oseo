@@ -455,7 +455,12 @@ test(
       // An emission is never linked, so it is closed for the same graph.
       const emitted = await cli("build", "--dump-mir");
       assert.equal(emitted.exitStatus, 1);
-      assert.match(emitted.stderr, /OSEO3003.*only by the build and run/u);
+      assert.ok(emitted.stderr.startsWith(pathToFileURL(main).href + ":1:"));
+      assert.match(
+        emitted.stderr,
+        /:1:(?!1:)\d+: error\[OSEO3003\]: The import of "second" reaches /u,
+      );
+      assert.match(emitted.stderr, /counter\.ffi\.js", which is built only/u);
 
       // The released command line refuses the option. Without it, the
       // reserved module of the package still cannot be read. Neither
@@ -931,6 +936,19 @@ export function next(value: number, exponent: number): number;
         "native/counter.ffi.d.ts": declaration.replace("counter.h", "other.h"),
       });
       await refuses(() => cli("run"), owner, /cannot be built\./u);
+      // Inside its owner, an import that names only its types is no
+      // request, whether or not the declaration can be built.
+      await write(join(modules, "counter"), {
+        "package.json": manifest("counter", {
+          exports: "./index.ts",
+          oseo: { ffi: ["./native/counter.ffi.d.ts"] },
+        }),
+        "index.ts":
+          'import { type next } from "./native/counter.ffi.js";\n' +
+          "export const typed: typeof next | undefined = undefined;\n",
+      });
+      const erased = await cli("build", "--dump-mir");
+      assert.equal(erased.stderr, "");
       // A package whose listed declaration is missing cannot be observed.
       await write(join(modules, "counter"), {
         "package.json": manifest("counter", {

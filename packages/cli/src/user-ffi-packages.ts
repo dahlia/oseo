@@ -612,11 +612,12 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
       if (first != null) throw new RegistrationError(first);
       // A later finding is not about one request. It is reported at the
       // first request that the approval covered.
-      const witness = edges[0]?.request;
-      if (approval.kind === "refused" || witness == null) {
+      const [covered] = edges;
+      if (approval.kind === "refused" || covered == null) {
         // A binding that no request reaches is the entry of the build.
         throw new Error("A package binding cannot be built by itself.");
       }
+      const witness = covered.request;
       const fail = (message: string): never => {
         throw new RegistrationError(at(witness, witness.referrer.id, message));
       };
@@ -627,6 +628,13 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
         if (observed.kind === "observed") used.push(observed);
       }
       return {
+        emission: at(
+          witness,
+          witness.referrer.id,
+          `The import of ${quote(witness.specifier.value)} reaches the ` +
+            `package binding ${quote(covered.bindingId)}, which is built ` +
+            "only by the build and run commands.",
+        ),
         async recheck() {
           const again = await readApprovalFile(ffi.root);
           if (

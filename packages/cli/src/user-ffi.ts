@@ -371,6 +371,11 @@ export interface PackageBindings {
 /** What the build still owes an approval after the graph passed. */
 export interface PackageApproval {
   /**
+   * Why no emission mode builds the graph, at the first approved request.
+   * An emission is never linked, so {@link linked} could not run for it.
+   */
+  readonly emission: Diagnostic;
+  /**
    * Read the approval file and observe each instance again. Call it
    * before the first C tool. A change is a {@link RegistrationError}.
    */

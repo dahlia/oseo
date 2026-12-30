@@ -203,7 +203,12 @@ const mutations: readonly Mutation[] = [
   {
     check: "An emission mode is closed for a package binding",
     file: cli,
-    edits: [["if (user?.approval) {", "if (false) {"]],
+    edits: [
+      [
+        "if (user?.approval) return diagnosticResult(user.approval.emission);",
+        "",
+      ],
+    ],
     test: chain,
   },
   {
