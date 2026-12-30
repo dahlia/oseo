@@ -307,7 +307,12 @@ export interface FileFingerprint {
    */
   readonly changedAtMilliseconds?: number;
   readonly device: number;
-  readonly inode: number;
+  /**
+   * The file's number on its device. A host reports a bigint when the number
+   * has no exact double, as on NTFS, where the upper 16 bits count how often
+   * the entry was reused. A number outside the safe range identifies no file.
+   */
+  readonly inode: number | bigint;
   readonly modifiedAtMilliseconds: number;
   readonly realPath: string;
   readonly size: number;

@@ -1220,6 +1220,25 @@ test("disk entry and prelude consume only identity-checked text", async () => {
   const result = await invoke(checkedHost());
   assert.equal(result.exitStatus, 0, result.stderr);
   assert.deepEqual(checked, ["entry", "prelude"]);
+  // Two NTFS numbers that share a double still name two files.
+  const large = 0x1234_0000_0001_2345n;
+  const distinct = await invoke({
+    ...checkedHost(),
+    describeFile: async (path) => ({
+      device: 1,
+      inode: path.endsWith("bytes.ffi.d.ts") ? large : large + 1n,
+      realPath: path,
+      size: 1,
+      modifiedAtMilliseconds: 0,
+    }),
+    readIdentifiedTextFile: async (path, accept) => {
+      assert.equal(accept({ device: 1, inode: large }), false);
+      assert.equal(accept({ device: 1, inode: Number(large) }), false);
+      assert.equal(accept({ device: 1, inode: large + 1n }), true);
+      return path.endsWith("prelude.js") ? "0;" : "export {};";
+    },
+  });
+  assert.equal(distinct.exitStatus, 0, distinct.stderr);
   checked.length = 0;
   const invalidInvocation = await runNativeCli(
     {

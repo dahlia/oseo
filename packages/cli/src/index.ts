@@ -544,7 +544,8 @@ const fileKey = ({
 }: Pick<FileFingerprint, "device" | "inode">) =>
   Number.isSafeInteger(device) &&
   device >= 0 &&
-  Number.isSafeInteger(inode) &&
+  // eslint-disable-next-line anti-slop/no-runtime-typeof -- A bigint is exact.
+  (typeof inode === "bigint" || Number.isSafeInteger(inode)) &&
   inode > 0
     ? `${device}:${inode}`
     : undefined;

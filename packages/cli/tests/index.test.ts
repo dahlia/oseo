@@ -2274,7 +2274,7 @@ for (const swap of ["replaced", "relinked", "removed"] as const) {
       // The same path, now resolving to a different file.
       fixture.fingerprints.set("/opt/zig/zig", {
         device: before.device,
-        inode: before.inode + 1,
+        inode: Number(before.inode) + 1,
         modifiedAtMilliseconds: before.modifiedAtMilliseconds,
         realPath: "/opt/zig/zig-0.17.0",
         size: before.size,
