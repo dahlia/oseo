@@ -86,6 +86,11 @@ export const nodeShardCosts = {
     "tests/ffi-symbol-provenance.test.ts": 204,
     "tests/ffi-combinations.test.ts": 275,
     "tests/user-ffi-root.test.ts": 82,
+    // Provisional: the largest of three serial local runs, 109.16 and
+    // 54.86 seconds at a load average of 11 to 13 with an empty compiler
+    // cache, scaled by the ratio above, pending CI.
+    "tests/user-ffi-approval.test.ts": 281,
+    "tests/user-ffi-graph.test.ts": 142,
     "tests/property/ffi-bytes.property.test.ts": 81,
     "tests/runtime-ffi-bytes.test.ts": 108,
     "tests/property/ffi-completion.property.test.ts": 39,
@@ -253,6 +258,11 @@ export const nodeShardCosts = {
     "tests/runtime-ffi-bytes.test.ts": 162,
     "tests/property/ffi-bytes.property.test.ts": 48,
     "tests/user-ffi-root.test.ts": 110,
+    // Provisional: the largest of three serial local runs, 109.16 and
+    // 54.86 seconds at a load average of 11 to 13 with an empty compiler
+    // cache, scaled by the ratio above, pending CI.
+    "tests/user-ffi-approval.test.ts": 216,
+    "tests/user-ffi-graph.test.ts": 109,
     "tests/property/ffi-scalars.property.test.ts": 36,
     "tests/runtime-ffi-capabilities.test.ts": 41,
     "tests/runtime-ffi-table.test.ts": 49,

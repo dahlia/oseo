@@ -22,6 +22,10 @@ import type { TestShard } from "./shard.ts";
 
 const privateRuntime = "tests/private-runtime-native.test.ts";
 const userRoot = "tests/user-ffi-root.test.ts";
+const userApproval = "tests/user-ffi-approval.test.ts";
+const userGraph = "tests/user-ffi-graph.test.ts";
+/** The root-project FFI tests that link the runtime, each in its own run. */
+const userFfi = [userRoot, userApproval, userGraph];
 
 // Summed top-level durations rounded up from the serial Linux sanitizer
 // step in run 52624984845. Use the same partition on both hosts until
@@ -86,7 +90,7 @@ export function sanitizerRuntimeCommands(
   const runtime = globSync("tests/runtime-*.test.ts", { cwd })
     .map((file) => (sep === "/" ? file : file.split(sep).join("/")))
     .toSorted();
-  const inventory = [...runtime, privateRuntime, userRoot];
+  const inventory = [...runtime, privateRuntime, ...userFfi];
   let selected = inventory;
   if (shard != null) {
     const partitions: { readonly files: string[]; seconds: number }[] =
@@ -116,6 +120,8 @@ export function sanitizerRuntimeCommands(
       privateRuntime,
     ]);
   }
-  if (selected.includes(userRoot)) commands.push(["--test", userRoot]);
+  for (const file of userFfi) {
+    if (selected.includes(file)) commands.push(["--test", file]);
+  }
   return commands;
 }

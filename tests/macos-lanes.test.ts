@@ -908,6 +908,8 @@ test("runtime sanitizer jobs cover the whole file inventory", () => {
       "tests/private-runtime-native.test.ts",
     ],
     ["--test", "tests/user-ffi-root.test.ts"],
+    ["--test", "tests/user-ffi-approval.test.ts"],
+    ["--test", "tests/user-ffi-graph.test.ts"],
   ];
   assert.deepEqual(sanitizerRuntimeCommands(process.cwd()), unsharded);
   const selected = [1, 2].flatMap((index) =>
@@ -922,6 +924,8 @@ test("runtime sanitizer jobs cover the whole file inventory", () => {
       ...inventory,
       "tests/private-runtime-native.test.ts",
       "tests/user-ffi-root.test.ts",
+      "tests/user-ffi-approval.test.ts",
+      "tests/user-ffi-graph.test.ts",
     ].toSorted(),
   );
   for (const args of selected.filter((call) =>
