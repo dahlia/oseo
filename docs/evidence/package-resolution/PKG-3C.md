@@ -6,9 +6,13 @@ Rung 1a exercises three published versions through their root exports. The
 package files and independent expected output for each consumer. This record
 covers those inputs under the
 [installed resolver contract](../../adr/0033-installed-package-resolution.md).
-Step 3 remains open while native macOS and the checkpoint gates are pending.
+All three scenarios passed on `macos-aarch64` under Node.js, in
+[CI run 52731047071]. Step 3 remains open while its checkpoint gates are
+pending.
 The [package rules record](./PKG-3A.md) covers the resolver behavior that the
 corpus uses.
+
+[CI run 52731047071]: https://github.com/dahlia/oseo/actions/runs/52731047071
 
 
 Install provenance

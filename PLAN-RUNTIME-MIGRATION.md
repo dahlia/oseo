@@ -258,8 +258,8 @@ pending and this stage stays open.
 The [`math-scalar` attempt](./docs/evidence/scalar-math/README.md) meets every
 frozen limit that `linux-x86_64-gnu` can judge on a shared host, and so does its
 [packaged form](./docs/evidence/scalar-math/adoption/README.md). The default
-runtime uses the TypeScript bodies from `m5-172` while the timing limits,
-`macos-aarch64`, and the full gates are open. Until they pass, the unit is not
+runtime uses the TypeScript bodies from `m5-172` while the timing limits and an
+`optimized` run on `macos-aarch64` are open. Until they pass, the unit is not
 adopted, its C control stays in the tests, and the previews stay pending. If a
 limit fails, the C helpers return.
 

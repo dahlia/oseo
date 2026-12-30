@@ -1,11 +1,15 @@
 FFI rollout status
 ==================
 
-As of 2026-12-29, 27 of the 38 units in the [work graph](./WORK-GRAPH.md)
-have landed on the integration branch. The other 11 waited for the
-maintainer's decisions below, either directly or through a unit they depend
-on. No unit has run on `macos-aarch64`, so every unit's `exec-macos` lane is
-open, and no timing in these records comes from an exclusive host.
+As of 2026-12-31, 33 of the 38 units in the [work graph](./WORK-GRAPH.md)
+have landed on the integration branch. The other five, F6-05, F7-04, and
+F8-01 to F8-03, wait for `G-STAGE1`, either directly or through a unit they
+depend on.
+
+The FFI fixtures of the units that landed before F7 passed in `checked` builds
+on `macos-aarch64`, apart from one failure whose cause has since been fixed. The
+[macOS record](./MACOS.md) has the results. Most units have not run there in an
+`optimized` build. No timing in these records comes from an exclusive host.
 
 
 Finished units
@@ -17,7 +21,8 @@ of the default runtime from runtime ABI `m5-171`, after the maintainer
 accepted [ADR 0039](../../adr/0039-native-operation-completion.md). The
 record leaves one choice to the maintainer:
 [what a failed wakeup does](../../adr/0039-native-operation-completion.md#a-wakeup-that-fails)
-beyond being counted.
+beyond being counted. The contract's two consumers are the
+[digest probe](./F4-10.md) and the positioned file read.
 
 Step 5 has all eight trusted extensions and their five probes on
 `linux-x86_64-gnu`, recorded in [F5-00](./F5-00.md) through
@@ -25,8 +30,14 @@ Step 5 has all eight trusted extensions and their five probes on
 
 Step 6 has the native input snapshot ([F6-01](./F6-01.md)), the symbol
 checks ([F6-02](./F6-02.md)), and the
-[supported combinations](./COMBINATIONS.md). There is no user-facing way to
-register a binding.
+[supported combinations](./COMBINATIONS.md). The hidden `--ffi FILE` option
+([F6-03](./F6-03.md)) registers a root project's bindings in development
+builds, and a released CLI refuses it.
+
+Step 7 has the package declaration and locked identity
+([F7-01](./F7-01.md)), the approval record ([F7-02](./F7-02.md)), and its
+enforcement over the module graph ([F7-03](./F7-03.md)). The CLI does not use
+any of them yet.
 
 
 What the reverse entry costs
@@ -50,9 +61,10 @@ meet the frozen limits through a generated adapter on `linux-x86_64-gnu`. Its
 two scalar entries charge no slot, and its binding uses the `uint32_t` result of
 [F4-03](./F4-03.md). The runtime package has used the bodies since runtime ABI
 `m5-172`, under an [adoption protocol](../scalar-math/adoption/README.md) whose
-remaining limits this host cannot judge. `G-STAGE1` still needs the unit's
-`macos-aarch64` execution, the timing limits on an exclusive host, and the full
-test gates. If a limit fails, the C helpers return.
+remaining limits this host cannot judge. The unit passed on `macos-aarch64` in
+a `checked` build, and the full local gate passed with it at commit
+`5130569c7`. `G-STAGE1` still needs an `optimized` macOS run and the timing
+limits on an exclusive host. If a limit fails, the C helpers return.
 
 
 Maintainer decisions of 2026-12-29
@@ -88,8 +100,7 @@ The maintainer also settled the gates that the work graph lists under
     bind an approval to the package instance's real path relative to the
     real consuming project root, its name and version, and its content
     snapshot digest. The package manifest names declarations in
-    `oseo.ffi`. F7-01 to F7-04 still wait for package delivery steps 2
-    and 3.
+    `oseo.ffi`.
 
 The FFI stage stays open until both previews and step 8 have evidence, and
 production Type 3 migrations start after that.

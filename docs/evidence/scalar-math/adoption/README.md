@@ -7,12 +7,14 @@ meets every limit of the [adoption protocol](./PROTOCOL.md) that
 uses the TypeScript bodies from runtime ABI `m5-172`. The unit is not adopted
 yet. These items are open:
 
- -  native execution on `macos-aarch64`, which CI supplies after the next push;
+ -  the unit's tests in an `optimized` build on `macos-aarch64`; they passed in
+    a `checked` build and with the host C sanitizers, in
+    [CI run 52731047071](../../ffi-rollout/MACOS.md);
  -  the call cost and the cold and warm build limits, which need an exclusive
-    host;
- -  the full test gates, which the coordinator schedules.
+    host.
 
-If one of the first two fails, the change is reverted and the C helpers return.
+The full local gate passed at commit `5130569c7`. If an open item fails, the
+change is reverted and the C helpers return.
 
 
 What ships
