@@ -17,8 +17,12 @@
  */
 
 import assert from "node:assert/strict";
+import files from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { exactFileStatus } from "../src/file-number.ts";
+import { createNodeHost } from "../src/index.ts";
 
 // An NTFS number whose entry was reused 0x1234 times.
 const large = 0x1234_0000_0001_2345n;
@@ -63,3 +67,33 @@ test("a host without exact numbers keeps the inexact one", async () => {
   const status = ordinary(Number(large));
   assert.equal(await exactFileStatus(status, unexpected, false), status);
 });
+
+test(
+  "the Node.js host describes a file by its exact status",
+  { skip: "Deno" in globalThis ? "Deno reports no exact number" : false },
+  async (t) => {
+    // SAFETY: The host reads only the facts that these two statuses hold.
+    const stat = t.mock.method(files, "stat", (async (_path, options) =>
+      options?.bigint === true
+        ? exact(large + 1n)
+        : ordinary(Number(large))) as typeof files.stat);
+    syncBuiltinESMExports();
+    try {
+      const path = fileURLToPath(import.meta.url);
+      const { realPath, ...facts } =
+        (await createNodeHost().describeFile?.(path)) ?? {};
+      assert.equal(realPath, await files.realpath(path));
+      assert.deepEqual(facts, {
+        changedAtMilliseconds: 1.25,
+        device: 5,
+        inode: large + 1n,
+        modifiedAtMilliseconds: 7.5,
+        size: 6,
+      });
+      assert.equal(stat.mock.callCount(), 2);
+    } finally {
+      stat.mock.restore();
+      syncBuiltinESMExports();
+    }
+  },
+);
