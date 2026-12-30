@@ -74,6 +74,12 @@ test("a number that Node.js reports as negative is unsigned", async () => {
   assert.equal(status.dev, 0xffff_ffff_0000_0000);
 });
 
+test("an exact answer in the safe range is a number again", async () => {
+  const inexact = ordinary(Number(large));
+  const status = await exactFileStatus(inexact, async () => exact(42n), true);
+  assert.equal(status.ino, 42);
+});
+
 test("a host without exact numbers keeps the inexact one", async () => {
   const status = ordinary(Number(large));
   assert.equal(await exactFileStatus(status, unexpected, false), status);
@@ -104,6 +110,44 @@ test(
       assert.equal(stat.mock.callCount(), 2);
     } finally {
       stat.mock.restore();
+      syncBuiltinESMExports();
+    }
+  },
+);
+
+test(
+  "the Node.js host accepts an open file by its exact number",
+  { skip: "Deno" in globalThis ? "Deno reports no exact number" : false },
+  async (t) => {
+    const path = fileURLToPath(import.meta.url);
+    const { open } = files;
+    const mocked = t.mock.method(
+      files,
+      "open",
+      async (...input: Parameters<typeof files.open>) => {
+        const file = await open(...input);
+        // SAFETY: The host reads only the facts that these statuses hold.
+        t.mock.method(file, "stat", (async (options) =>
+          options?.bigint === true
+            ? exact(large + 1n)
+            : ordinary(Number(large))) as typeof file.stat);
+        return file;
+      },
+    );
+    syncBuiltinESMExports();
+    try {
+      const seen: unknown[] = [];
+      const text = await createNodeHost().readIdentifiedTextFile?.(
+        path,
+        (identity) => {
+          seen.push(identity);
+          return false;
+        },
+      );
+      assert.equal(text, undefined);
+      assert.deepEqual(seen, [{ device: 5, inode: large + 1n }]);
+    } finally {
+      mocked.mock.restore();
       syncBuiltinESMExports();
     }
   },

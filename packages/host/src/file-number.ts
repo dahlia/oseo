@@ -59,10 +59,13 @@ export async function exactFileStatus<Status extends FileStatus>(
 ): Promise<Status | FileStatus> {
   if (Number.isSafeInteger(status.ino) || !mayQuery) return status;
   const exact = await query();
+  // The new file's number can be exact as a double. It then has the form
+  // that the next ordinary query reports, because callers compare with ===.
+  const ino = BigInt.asUintN(64, exact.ino);
   return {
     ctimeMs: milliseconds(exact.ctimeNs),
     dev: Number(BigInt.asUintN(64, exact.dev)),
-    ino: BigInt.asUintN(64, exact.ino),
+    ino: Number.isSafeInteger(Number(ino)) ? Number(ino) : ino,
     mtimeMs: milliseconds(exact.mtimeNs),
     size: Number(exact.size),
   };

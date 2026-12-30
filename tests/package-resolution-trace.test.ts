@@ -204,13 +204,15 @@ test("a Script referrer is traced by its real path", async () => {
 });
 
 test("an entry path is followed as the filesystem follows it", async () => {
+  const behind = 'import "./dependency.js";\n';
+  const beside = 'import "./dependency.js";\nthrow 1;\n';
   await tree(
     {
-      "actual/main.mjs": 'import "./dependency.js";\n',
+      "actual/main.mjs": behind,
       "actual/nested/keep.txt": "",
       "dependency.js": "throw 1;\n",
       "actual/dependency.js": "export {};\n",
-      "main.mjs": 'import "./dependency.js";\nthrow 1;\n',
+      "main.mjs": beside,
     },
     async (root) => {
       await symlink(normalize("actual/nested"), join(root, "link"), "dir");
@@ -226,6 +228,10 @@ test("an entry path is followed as the filesystem follows it", async () => {
           fileId(opened, "main.mjs"),
         );
         assert.equal(traces[0]?.roots[0]?.writtenPath, written);
+        assert.equal(
+          traces[0]?.roots[0]?.sourceDigest,
+          digest(platform === "win32" ? beside : behind),
+        );
         assert.deepEqual(targets(traces[0]), [
           ["./dependency.js", fileId(opened, "dependency.js")],
         ]);
