@@ -110,15 +110,17 @@ to an `import()` call with no options.
     `OSEO2001` `Module has no export 'x'.` located in the file a literal call
     names relative to the case, or `OSEO3001`
     `The module source could not be read.` located at the specifier of a
-    literal call in the case. The 64 *catch/* rows of
+    literal call in the case, or `OSEO3001` `Package not found: ….` located
+    there when the specifier names that package. The 64 *catch/* rows of
     [the static-specifier import design](../static-specifier-import-design.md#test262-and-closure-consequences)
     are these exclusions under `ds11-static-module-goal`,
     `ds11-static-module-ambiguous`, `ds11-static-module-circular`, and
-    `import-call-promise`.
+    `import-call-promise`. The row that imports `'foo'` is one of these
+    exclusions under `literal-import-resolution-refusal`.
  -  Under the `module-resolution-profile` capability: `OSEO3001`
     `Unsupported module specifier '…'.` located at the specifier of a literal
-    call in the case whose value is the quoted text. The 23 rows that import
-    `''` or `'foo'` are these exclusions under
+    call in the case whose value is the quoted text. The 22 rows that import
+    `''` are these exclusions under
     `literal-import-resolution-refusal`.
 
 Locations are one-based, as the diagnostics print them. Any other code,

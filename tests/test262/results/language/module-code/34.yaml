@@ -66,10 +66,9 @@ results:
       - top-level-await
     observation:
       detail: "test/language/module-code/top-level-await/syntax/await-expr-dy\
-        n-import.js:37:16: error[OSEO3001]: Unsupported module specifier
-        'foo'."
+        n-import.js:37:16: error[OSEO3001]: Package not found: foo."
       passed: false
-      unsupportedCapability: module-resolution-profile
+      unsupportedCapability: static-specifier-import-build
     unsupportedFeatures: []
   - case:
       async: false

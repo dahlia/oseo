@@ -1480,12 +1480,18 @@ async function buildScriptReferrerGraph(
  * Relativize only the outer diagnostic's source identity. Graph membership
  * supplies exact identities; messages, continuation lines, and unknown or
  * virtual sources keep their bytes, even when they contain a file URL.
+ *
+ * Build diagnostics also lose their note lines. Those locate the
+ * package that owns each module, and in the installed test262 package they
+ * name this checkout's directories, which are not conformance evidence.
  */
 function portableModuleStderr(
-  stderr: string,
+  { executed, stderr }: CliResult,
   sourceIds: ReadonlyMap<string, string>,
 ): string {
-  return stderr.replace(
+  const diagnostic =
+    executed === true ? stderr : stderr.replace(/^ {2}note: .*\n/gmu, "");
+  return diagnostic.replace(
     /^(.+?)(:\d+:\d+: error\[OSEO\d{4}\])/mu,
     (prefix: string, id: string, location: string) =>
       sourceIds.has(id) ? `${sourceIds.get(id)}${location}` : prefix,
@@ -1721,7 +1727,7 @@ async function startTest262Execution(
       observation:
         sourceIds == null
           ? raw
-          : { ...raw, stderr: portableModuleStderr(raw.stderr, sourceIds) },
+          : { ...raw, stderr: portableModuleStderr(raw, sourceIds) },
     };
   } catch (error) {
     return { error };
