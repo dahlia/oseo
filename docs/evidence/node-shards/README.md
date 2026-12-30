@@ -467,8 +467,11 @@ the logged case durations.
 | *dynamic-source-residual-evidence.test.ts*      |    17 |            1,690 |            2,067 |
 
 Round each piece's summed duration up to whole seconds. The combined
-weights are 2,498 seconds on Linux and 2,860 on macOS. Each piece has one
-observation from the original file. A hosted run of the split is open.
+weights are 2,498 seconds on Linux and 2,860 on macOS. Each weight uses
+the single observation at `4dad95db`. Across the original three runs
+and main run [52007093967], the largest corresponding sums were 563.0
+and 1,513.2 seconds on Linux, and 700.2 and 1,651.3 on macOS. A hosted
+run of the split is open.
 
 For comparison, main run [52007093967] at `ae470c90a` observed the same
 20 cases at 1,221.5 seconds on Linux and 2,351.5 on macOS. The fixture,
