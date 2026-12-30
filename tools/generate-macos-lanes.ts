@@ -31,7 +31,6 @@ import {
   hostedUnmeasuredAllowance,
   macosJobCosts,
   macosFixedSetupSeconds,
-  macosNodeShards,
   measuredHostedJobs,
   selfHostedFamilySpeedRatios,
   selfHostedJobSeconds,
@@ -52,6 +51,7 @@ export interface MacosLaneJob {
 
 const templatePath = "tools/main-workflow.template.yaml";
 const workflowPath = ".github/workflows/main.yaml";
+const macosNodeShards = 7;
 
 // The longest two ordinary Node shards head distinct hosted lanes in
 // four-job mode. Eight-job mode adds the next four in their existing chains.

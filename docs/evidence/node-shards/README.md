@@ -489,11 +489,12 @@ both hosts. The largest modeled jobs take 36 minutes 30 seconds on
 Linux and 36 minutes 1 second on macOS. The existing Linux and macOS
 matrices still cover every file. The `native` and `release_gate`
 aggregates require all their existing shards. The macOS lane generator
-uses the current ordinary Node model for its seven Node job costs. The
-two longest Node shards head separate lanes in four-job Avrea mode. The
-six longest Node shards are eligible in eight-job mode. Both use the
-same five hosted capacity lanes. With eight configured Mac lanes the
-last hosted lane models at 6,468 seconds, up from 6,200.
+uses a snapshot of the seven Node job costs in *tools/macos-job-costs.ts*.
+Refresh that snapshot when changing the macOS Node placement. The two
+longest Node shards in the snapshot head separate lanes in four-job Avrea
+mode. The six longest are eligible in eight-job mode. Both use the same
+five hosted capacity lanes. With eight configured Mac lanes the last
+hosted lane models at 6,468 seconds, up from 6,200.
 
 | Placement              | Linux (s)                    | macOS (s)                                |
 | ---------------------- | ---------------------------- | ---------------------------------------- |

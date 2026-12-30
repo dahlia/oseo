@@ -82,11 +82,6 @@ import {
   dedicatedSanitizerPropertyFiles,
   selectNativeTestShard,
 } from "../tools/native-shard.ts";
-import {
-  modeledNodeShardSeconds,
-  nodeShardInventory,
-  selectNodeTestShard,
-} from "../tools/node-shard.ts";
 
 /**
  * Whether a Mac lane can run `job`, stated here rather than imported so
@@ -3611,24 +3606,13 @@ test("ordinary Node shards cover five Linux and seven macOS indices", () => {
     entries(before.jobs.test_node_shard!),
     Array.from({ length: 7 }, (_, index) => ({ shard: index + 1, total: 7 })),
   );
-  assert.deepEqual(
-    macosJobs()
-      .filter((job) => job.sourceId === "test_node_shard")
-      .map((job) => job.matrix),
-    Array.from({ length: 7 }, (_, index) => ({ shard: index + 1, total: 7 })),
-  );
-  const files = nodeShardInventory(process.cwd(), "darwin");
   const macJobs = macosJobs().filter(
     (job) => job.sourceId === "test_node_shard",
   );
-  for (const [index, job] of macJobs.entries()) {
-    const shard = selectNodeTestShard(
-      files,
-      { index: index + 1, total: macJobs.length },
-      "darwin",
-    );
-    assert.equal(job.seconds, modeledNodeShardSeconds(shard, "darwin") + 60);
-  }
+  assert.deepEqual(
+    macJobs.map((job) => job.matrix),
+    Array.from({ length: 7 }, (_, index) => ({ shard: index + 1, total: 7 })),
+  );
   for (const aggregate of ["native", "release_gate"]) {
     const needs = after.jobs[aggregate]!.needs;
     assert.ok(Array.isArray(needs));
