@@ -230,12 +230,7 @@ const mutations: readonly Mutation[] = [
   {
     check: "An inline type-only import in the owner is no request",
     file: preview,
-    edits: [
-      [
-        "return bound == null || ffi.packages?.erases(id, bound) === false;",
-        "return true;",
-      ],
-    ],
+    edits: [["if (bound == null) return true;", "return true;"]],
     test: "a type-only import builds without an approval",
   },
   {
@@ -265,8 +260,8 @@ const mutations: readonly Mutation[] = [
     file: packages,
     edits: [
       [
-        "entered != null &&\n          request.targetId !== bindingId &&",
-        "false &&",
+        "if (request.targetId !== bindingId && !enters(request)) {",
+        "if (false) {",
       ],
     ],
     test: instance,
@@ -278,10 +273,35 @@ const mutations: readonly Mutation[] = [
     test: instance,
   },
   {
-    check: "Only the owner drops a type-only import of a reserved module",
-    file: preview,
-    edits: [[" || ffi.packages?.erases(id, bound) === false", ""]],
+    check: "Only a module of the owner drops a type-only import",
+    file: packages,
+    edits: [
+      ["packageRoot(nodes.get(importerId)?.observation) === owner &&", ""],
+    ],
     test: names,
+  },
+  {
+    check: "A contested reserved module drops no type-only import",
+    file: packages,
+    edits: [["!contested.has(bindingId) &&", ""]],
+    test: instance,
+  },
+  {
+    check: "A module that drops a type-only import is entered by name",
+    file: packages,
+    edits: [
+      [
+        "requests.every((r) => r.targetId !== importerId || enters(r));",
+        "true;",
+      ],
+    ],
+    test: "a type-only import builds without an approval",
+  },
+  {
+    check: "A request enters through no export map but the instance's own",
+    file: packages,
+    edits: [["step.manifestUrl === selected.manifestUrl,", "true,"]],
+    test: instance,
   },
   {
     check: "Only the owner imports the reserved module",

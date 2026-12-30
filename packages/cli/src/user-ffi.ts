@@ -350,11 +350,16 @@ export interface PackageBindings {
    */
   observe(observation: ModuleFileObservation | undefined): Promise<void>;
   /**
-   * Whether a module may drop an import of a reserved module that names
-   * only types. Only a module of the declaring instance may, so that the
-   * order in which packages are observed never decides it.
+   * Record that the frontend dropped an import of a reserved module that
+   * names only types. It made no request, so the approval decides on the
+   * finished graph whether that importer could drop it. Only a module of
+   * the declaring instance can, whatever was known when it was parsed.
    */
-  erases(importerId: string, bindingId: string): boolean;
+  erased(
+    importerId: string,
+    bindingId: string,
+    specifier: SyntaxModuleSpecifier,
+  ): void;
   /** Why a request for a declared binding cannot be built, if it cannot. */
   problem(id: string, referrer?: ModuleLoadReferrer): Diagnostic | undefined;
   /** Why a request that found no module names an unobservable package. */
@@ -540,7 +545,9 @@ export function userFfiFrontend(
       const imports = module.imports.filter(({ specifier }) => {
         if (!typeOnly.has(specifier.byteRange.start)) return true;
         const bound = ffi.bindingId(id, specifier);
-        return bound == null || ffi.packages?.erases(id, bound) === false;
+        if (bound == null) return true;
+        ffi.packages?.erased(id, bound, specifier);
+        return false;
       });
       return { ...result, module: { ...module, imports } };
     },

@@ -39,6 +39,8 @@ import {
   type FfiApprovalDecision,
   type ModuleFileObservation,
   type ModuleGraph,
+  type ModuleRequestRecord,
+  type SyntaxModuleSpecifier,
   type ModuleRootObservation,
   type RuntimeInput,
   type SourceRange,
@@ -116,6 +118,13 @@ interface Observed {
   readonly kind: "observed";
   readonly request: PackageFfiRequest;
   readonly instance: PackageFfiInstance;
+}
+
+/** An import that made no request because it named only types. */
+interface Erased {
+  readonly importerId: string;
+  readonly bindingId: string;
+  readonly specifier: SyntaxModuleSpecifier;
 }
 
 /** One reserved module of an instance, whether or not it can be built. */
@@ -307,6 +316,8 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
   const declared = new Map<string, Declared>();
   /** Reserved modules that more than one observed package lists. */
   const contested = new Set<string>();
+  /** Type-only imports of reserved modules that the frontend dropped. */
+  const dropped: Erased[] = [];
   let nextIndex = ffi.modules.size;
 
   async function register(
@@ -387,10 +398,10 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
       roots.set(rootUrl, await register(rootUrl, manifestUrl, digest));
     },
 
-    erases(importerId, bindingId) {
-      const found = declared.get(bindingId);
-      if (found == null) return true;
-      return packageFfiFileDigest(found.owner.instance, importerId) != null;
+    erased(importerId, bindingId, specifier) {
+      if (declared.has(bindingId)) {
+        dropped.push({ importerId, bindingId, specifier });
+      }
     },
 
     problem(id, referrer) {
@@ -423,13 +434,57 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
     },
 
     async approve(graph, entryRoot, sdk) {
+      const requests = graph.requests ?? [];
+      const nodes = new Map(graph.modules.map((n) => [n.canonicalId, n]));
+      /**
+       * A request enters an instance by the package's name, through no
+       * export map but the instance's own, or from a module of that
+       * instance. For a file path into a package, the resolver names the
+       * instance only if it met the package before, so a path would make
+       * the answer depend on the order of requests.
+       */
+      const enters = (request: ModuleRequestRecord): boolean => {
+        const entered = packageRoot(nodes.get(request.targetId)?.observation);
+        const from = packageRoot(nodes.get(request.referrer.id)?.observation);
+        if (entered == null || from === entered) return true;
+        const selected = request.observation?.package;
+        return (
+          selected?.rootUrl === entered &&
+          selected.requestedName != null &&
+          (request.observation?.selection ?? []).every(
+            (step) =>
+              step.map !== "exports" ||
+              step.manifestUrl === selected.manifestUrl,
+          )
+        );
+      };
+      // An erased import made no request, and it was erased on what was
+      // known when its module was parsed. It holds only if the finished
+      // graph has one declaring package for the binding and the importer
+      // is a module of that package, however it was selected.
+      for (const { importerId, bindingId, specifier } of dropped) {
+        const owner = declared.get(bindingId)?.owner.instance.rootUrl;
+        const sound =
+          !contested.has(bindingId) &&
+          packageRoot(nodes.get(importerId)?.observation) === owner &&
+          requests.every((r) => r.targetId !== importerId || enters(r));
+        if (!sound) {
+          throw new RegistrationError(
+            at(
+              specifier,
+              importerId,
+              `The type-only import of ${quote(specifier.value)} names the ` +
+                `package binding ${quote(bindingId)}, which only a module ` +
+                "of the one package that declares it can name.",
+            ),
+          );
+        }
+      }
       const present = graph.modules
         .map((node) => node.canonicalId)
         .filter((id) => declared.get(id)?.module != null);
       if (present.length === 0) return undefined;
       const { edges } = ffiApprovalEdges(graph, present);
-      const requests = graph.requests ?? [];
-      const nodes = new Map(graph.modules.map((n) => [n.canonicalId, n]));
       // The one read that every decision of this build uses.
       const approval = readApproval(await readApprovalFile(ffi.root));
 
@@ -592,25 +647,16 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
       const decided = new Set<string>();
       for (const { request, bindingId } of edges) {
         const importerId = request.referrer.id;
-        // A request enters an instance by the package's name or from a
-        // module of that instance. The resolver gives a file path into a
-        // package the instance only if it met the package before, so a
-        // path would make the answer depend on the order of requests.
         const entered = packageRoot(nodes.get(request.targetId)?.observation);
-        const selected = request.observation?.package;
-        if (
-          entered != null &&
-          request.targetId !== bindingId &&
-          !(selected?.rootUrl === entered && selected.requestedName != null) &&
-          packageRoot(nodes.get(importerId)?.observation) !== entered
-        ) {
+        if (request.targetId !== bindingId && !enters(request)) {
           throw new RegistrationError(
             at(
               request,
               importerId,
               `The import of ${quote(request.specifier.value)} reaches the ` +
                 `package binding ${quote(bindingId)} through the package ` +
-                `at ${quote(entered)}, which it does not select by name.`,
+                `at ${quote(entered ?? "")}, which it does not select by ` +
+                "name.",
             ),
           );
         }

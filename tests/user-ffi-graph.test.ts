@@ -373,6 +373,31 @@ async function refuses(
   return result;
 }
 
+/**
+ * A module outside the one declaring package may not drop a type-only
+ * import of a reserved module. The approval refuses it when the package
+ * was seen before the module was parsed. The resolver does when it was
+ * not, because the import then asks for a file that does not exist.
+ */
+async function keepsTypes(
+  { app, cli }: Project,
+  importer: string,
+  cases: readonly (readonly [source: string, code: string])[],
+): Promise<void> {
+  for (const [source, code] of cases) {
+    await write(app, { "main.ts": source });
+    const before = started.length;
+    const result = await cli("run");
+    assert.equal(result.exitStatus, 1, source);
+    assert.equal(started.length, before, "a refusal started a process");
+    const place = `${pathToFileURL(importer).href}:1:27: error[${code}]: `;
+    assert.ok(result.stderr.startsWith(place), result.stderr);
+    if (code === "OSEO3003") {
+      assert.match(result.stderr, /The type-only import of .* can name\./u);
+    }
+  }
+}
+
 /** The build went on to its tools, so the approval of its graph passed. */
 async function passes(fixture: Project, start = "main.ts"): Promise<void> {
   const result = await fixture.from(join(fixture.app, ...start.split("/")));
@@ -530,6 +555,16 @@ test(
       await write(app, { "main.ts": 'import "typed";\n' });
       const erased = await cli("build", "--dump-mir");
       assert.equal(erased.stderr, "");
+      // Reached by its path as well, that module is not shown to be the
+      // owner's alone, and the import is refused.
+      await write(app, {
+        "main.ts": 'import "typed";\nimport "./ws/typed/index.ts";\n',
+      });
+      await refuses(
+        () => cli("run"),
+        join(app, "ws", "typed", "index.ts"),
+        /type-only import of/u,
+      );
 
       // Inline type modifiers leave the import itself, which evaluates
       // the wrapper. That request needs the approval like any other.
@@ -756,20 +791,13 @@ test(
           "import { type next } from " +
           '"./node_modules/counter/native/counter.ffi.js";\n' +
           "export const typed: typeof next | undefined = undefined;\n",
+        "deep.ts": 'import "counter";\n',
       });
-      for (const source of [
-        'import "counter";\nimport "./lib.ts";\n',
-        'import "./lib.ts";\nimport "counter";\n',
-      ]) {
-        await write(app, { "main.ts": source });
-        const before = started.length;
-        const result = await cli("run");
-        assert.equal(result.exitStatus, 1, source);
-        // The loader refuses a registered module, the resolver a file
-        // that does not exist yet.
-        assert.match(result.stderr, /lib\.ts:1:\d+: error\[OSEO[23]001\]/u);
-        assert.equal(started.length, before);
-      }
+      await keepsTypes(fixture, join(app, "lib.ts"), [
+        ['import "counter";\nimport "./lib.ts";\n', "OSEO3003"],
+        ['import "./deep.ts";\nimport "./lib.ts";\n', "OSEO3003"],
+        ['import "./lib.ts";\nimport "./deep.ts";\n', "OSEO3001"],
+      ]);
       // The owner may not hand the raw binding on either.
       await write(app, { "main.ts": 'import "counter";\n' });
       await write(join(modules, "counter"), {
@@ -822,6 +850,29 @@ test(
         assert.match(result.stderr, new RegExp(`main\\.ts:${line}:`, "u"));
       }
 
+      // The root project's own maps can lead into the linked package.
+      // That selects a file by its path under the root's name, and it
+      // is refused in either order like the path itself.
+      await write(app, {
+        "package.json": JSON.stringify({
+          name: "my-app",
+          type: "module",
+          exports: { "./lib": "./ws/lib/index.js" },
+          imports: { "#lib": "./ws/lib/index.js" },
+        }),
+      });
+      for (const [source, line] of [
+        ['import "my-app/lib";\nimport "lib";\n', 1],
+        ['import "lib";\nimport "my-app/lib";\n', 2],
+        ['import "#lib";\nimport "lib";\n', 1],
+        ['import "lib";\nimport "#lib";\n', 2],
+      ] as const) {
+        await write(app, { "main.ts": source });
+        const result = await refuses(run, main, /does not select by name/u);
+        assert.match(result.stderr, new RegExp(`main\\.ts:${line}:`, "u"));
+      }
+      await rm(join(app, "package.json"));
+
       // The entry of a build is a module like any other. Inside an
       // instance it needs that instance's approval, and the reserved
       // module is no entry at all.
@@ -853,6 +904,21 @@ test(
         join(sub, "index.js"),
         /Only a module of the package that declares a binding/u,
       );
+      // Its files lie in the owner's tree, but it is not the owner: it
+      // may not drop a type-only import of the reserved module either.
+      await write(sub, {
+        "package.json": manifest("sub", { exports: "./index.ts" }),
+        "index.ts":
+          'import { type next } from "../native/counter.ffi.js";\n' +
+          "export const typed: typeof next | undefined = undefined;\n",
+      });
+      await rm(join(sub, "index.js"));
+      await refuses(run, join(sub, "index.ts"), /type-only import of/u);
+      await write(app, { "deep.ts": 'import "counter";\n' });
+      await keepsTypes(fixture, join(sub, "index.ts"), [
+        ['import "./deep.ts";\nimport "sub";\n', "OSEO3003"],
+        ['import "sub";\nimport "./deep.ts";\n', "OSEO3001"],
+      ]);
       await rm(sub, { recursive: true });
       await rm(join(modules, "sub"));
 
@@ -886,6 +952,24 @@ test(
           /More than one installed package declares/u,
         );
       }
+      // Neither may drop a type-only import of it, in any order.
+      await write(outer, {
+        "package.json": manifest("outer", {
+          exports: "./index.ts",
+          oseo: { ffi: ["./sub/native/counter.ffi.d.ts"] },
+        }),
+        "index.ts":
+          'import { type next } from "./sub/native/counter.ffi.js";\n' +
+          "export const typed: typeof next | undefined = undefined;\n",
+        "sub/index.js": "export const ok = 1;\n",
+      });
+      await write(app, { "deep.ts": 'import "sub";\n' });
+      await keepsTypes(fixture, join(outer, "index.ts"), [
+        ['import "sub";\nimport "outer";\n', "OSEO3003"],
+        ['import "outer";\nimport "sub";\n', "OSEO3003"],
+        // The outer package is parsed before the nested one is seen.
+        ['import "outer";\nimport "./deep.ts";\n', "OSEO3003"],
+      ]);
 
       // A module of an approved wrapper changes after it was loaded and
       // before its instance is observed. The approval names the later
