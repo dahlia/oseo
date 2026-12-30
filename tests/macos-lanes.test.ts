@@ -557,12 +557,13 @@ test("every existing macOS job occurs once in five LPT chains", () => {
   // with a 2460-second allowance; see
   // docs/evidence/regexp-exhaustive-node/README.md. The seven-shard Node
   // placement with refreshed lane costs modeled at 19160 before the
-  // runtime sanitizer split.
+  // runtime sanitizer split and at 19682 before the residual evidence
+  // split accounted for its longer observations.
   assert.equal(
     Math.max(
       ...lanes.map((lane) => lane.reduce((sum, job) => sum + job.seconds, 0)),
     ),
-    19682,
+    20010,
   );
 });
 
@@ -1077,18 +1078,21 @@ test("Avrea opt-in keeps four starts and the existing chains", () => {
   ) as Workflow;
   const lanes = macosLanes(configuredSelfHostedLanes);
   const hosted = lanes.slice(0, 5).flat();
+  const nodeJobs = hosted
+    .filter((job) => job.sourceId === "test_node_shard")
+    .toSorted(
+      (a, b) =>
+        b.seconds - a.seconds ||
+        Number(a.matrix.shard) - Number(b.matrix.shard),
+    );
   const first = [
-    "test_node_shard_macos_1",
-    "test_node_shard_macos_6",
+    ...nodeJobs.slice(0, 2).map((job) => job.id),
     "test_regexp_exhaustive_macos_macos_node",
     "test_sanitizer_macos_macos_native_1",
-  ];
+  ].toSorted();
   const expanded = [
     ...first,
-    "test_node_shard_macos_2",
-    "test_node_shard_macos_3",
-    "test_node_shard_macos_4",
-    "test_node_shard_macos_5",
+    ...nodeJobs.slice(2, 6).map((job) => job.id),
   ].toSorted();
   const runner = "avrea-macos-26-8-vcpu";
   const selected = (mode?: string, github = candidatePush, overflow?: string) =>
@@ -1629,8 +1633,9 @@ test("own-key cases lead the Mac lane with measured Mac seconds", () => {
   // Heavier hosted lanes leave more work to the Mac lane. The refreshed
   // ordinary Node placement raised this from 12608 to 12992. Reserving
   // the native sanitizer lane before placing its shorter shards moves
-  // enough work to the Mac lane to raise the model to 13046.
-  assert.equal(Math.round(modeled), 13046);
+  // enough work to the Mac lane to raise the model to 13046. The replay
+  // of the split residual evidence raises the one-lane model to 13751.
+  assert.equal(Math.round(modeled), 13751);
 });
 
 test("hosted lanes take the jobs no Mac lane can run first", () => {
@@ -1673,9 +1678,10 @@ test("hosted lanes take the jobs no Mac lane can run first", () => {
   // dedicated sanitizer property job then chained a 1,812-second planning
   // allowance on the property lane, which modeled at 4,264 seconds; see
   // docs/evidence/regexp-literal-exhaustive/README.md. The lane with the
-  // two native and two runtime sanitizer shards now sets the maximum.
-  assert.equal(Math.round(Math.max(...macosLaneEnds(macosLanes(6)))), 6200);
-  assert.equal(Math.round(Math.max(...macosLaneEnds(lanes))), 6200);
+  // two native and two runtime sanitizer shards modeled at 6200. The
+  // refresh of the ordinary Node costs leaves one of their lanes longest.
+  assert.equal(Math.round(Math.max(...macosLaneEnds(macosLanes(6)))), 6468);
+  assert.equal(Math.round(Math.max(...macosLaneEnds(lanes))), 6468);
 });
 
 test("only a tested hosted entry reaches a hosted lane", () => {
@@ -3600,12 +3606,23 @@ test("ordinary Node shards cover five Linux and seven macOS indices", () => {
     entries(before.jobs.test_node_shard!),
     Array.from({ length: 7 }, (_, index) => ({ shard: index + 1, total: 7 })),
   );
+  const macJobs = macosJobs().filter(
+    (job) => job.sourceId === "test_node_shard",
+  );
   assert.deepEqual(
-    macosJobs()
-      .filter((job) => job.sourceId === "test_node_shard")
-      .map((job) => job.matrix),
+    macJobs.map((job) => job.matrix),
     Array.from({ length: 7 }, (_, index) => ({ shard: index + 1, total: 7 })),
   );
+  for (const aggregate of ["native", "release_gate"]) {
+    const needs = after.jobs[aggregate]!.needs;
+    assert.ok(Array.isArray(needs));
+    for (const id of [
+      "test_node_shard_linux",
+      ...macJobs.map((job) => job.id),
+    ]) {
+      assert.ok(needs.includes(id), `${aggregate} requires ${id}`);
+    }
+  }
 });
 
 test("correctness CI executes only on the existing hosted Mac Deno job", () => {

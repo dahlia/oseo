@@ -309,7 +309,7 @@ test("Linux weights match the three-run median case sums", async () => {
     [typescript]: placeholder,
     [processFile]: processPlaceholder,
     ["tests/property/internal-ffi.property.test.ts"]: ffiWeight,
-    // Provisional weights without an extended CI measurement either.
+    // One-run weights from the runtime migration candidate.
     ["tests/property/ffi-bigint-probe.property.test.ts"]: ffiBigintWeight,
     ["tests/property/ffi-bytes.property.test.ts"]: ffiBytesWeight,
     ["tests/property/ffi-completion.property.test.ts"]: ffiCompletionWeight,
@@ -323,22 +323,22 @@ test("Linux weights match the three-run median case sums", async () => {
     ...costs
   } = registeredCosts;
   assert.equal(ffiWeight, 1);
-  assert.equal(ffiBigintWeight, 90);
-  assert.equal(ffiBytesWeight, 206);
-  assert.equal(ffiCompletionWeight, 45);
-  assert.equal(ffiDecimalWeight, 90);
-  assert.equal(ffiDigestWeight, 45);
-  assert.equal(ffiReadAtWeight, 45);
-  assert.equal(ffiLeaseWeight, 90);
-  assert.equal(ffiRegexpWeight, 90);
-  assert.equal(ffiScalarsWeight, 60);
-  assert.equal(scalarEntryWeight, 103);
+  assert.equal(ffiBigintWeight, 62);
+  assert.equal(ffiBytesWeight, 297);
+  assert.equal(ffiCompletionWeight, 67);
+  assert.equal(ffiDecimalWeight, 62);
+  assert.equal(ffiDigestWeight, 72);
+  assert.equal(ffiReadAtWeight, 58);
+  assert.equal(ffiLeaseWeight, 69);
+  assert.equal(ffiRegexpWeight, 92);
+  assert.equal(ffiScalarsWeight, 61);
+  assert.equal(scalarEntryWeight, 68);
   const measured = Object.values(costs).toSorted((a, b) => a - b);
   assert.equal(placeholder, measured[Math.floor(measured.length / 2)]);
   assert.equal(placeholder, 423);
   assert.equal(processPlaceholder, placeholder);
-  // An unknown file weighs the median of the whole table. The provisional
-  // entries are light and move it below the measured median, so the two
+  // An unknown file weighs the median of the whole table. The later FFI
+  // entries are light and move it below the historical median, so the two
   // placeholders no longer equal it. No current file relies on it.
   assert.equal(
     Object.values(registeredCosts).toSorted((a, b) => a - b)[

@@ -729,9 +729,10 @@ A new test file that runs for minutes on CI must add its weight on both hosts
 in the same change, or the placement treats it as light. Add applicable native
 weights to *tools/native-shard-costs.ts* as well as the ordinary Node.js weights
 to *tools/node-shard-costs.ts*, using each table's measurement method. Node.js
-weights are the largest of three CI observations of a file's summed top-level
-test durations.
-Refresh them when the file set or relative costs change, as
+weights use the largest observed sum of a file's top-level test durations,
+rounded up to whole seconds. When only one comparable CI observation is
+available, record that sample and its run.
+Refresh weights when the file set or relative costs change, as
 [*Node shard evidence*](docs/evidence/node-shards/README.md) describes.
 
 The host C sanitizer property jobs exclude the files in

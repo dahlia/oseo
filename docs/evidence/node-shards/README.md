@@ -348,9 +348,9 @@ python3 docs/evidence/node-shards/model.py
 python3 docs/evidence/node-shards/model.py --emit
 ~~~~
 
-`--emit` prints the original weight tables. *model.py* discovers files
-from the checked-out tree and reproduces the original calibration and
-placement analysis. To replay the current guard and lane models, use the
+`--emit` prints the original weight tables. *model.py* uses the tracked
+inventory at `b8b2e3980` for the original calibration and placement
+analysis. To replay the current guard and lane models, use the
 checked-in TypeScript weights and lane generator:
 
 ~~~~ sh
@@ -375,3 +375,170 @@ for (const count of [0, 8]) {
 }
 JS
 ~~~~
+
+
+First runtime migration run
+---------------------------
+
+Run [52624984845] at `4dad95db` supplied one observation for each
+updated file. The [timing table](rtm-integration-52624984845.tsv) records
+the CI job, summed test milliseconds, and old and new weights. Read each
+ordinary Node result from the file's block in the spec reporter and sum its
+top-level test durations. For native support, the `native-shard` log record
+gives each job's file list. Sum the extended test durations for that list.
+The rounded-up maximum for Node and rounded-up median for the Linux native
+table are both the single observation. The macOS native table rounds up its
+single case sum. These figures measure one run's concurrent case durations.
+
+Use the original checkout and
+`mise run test:node:shard --shard 1/6` to replay the macOS Node shard. It
+ran the Node test step for 49.7 minutes and the enclosing job for 52.1.
+The original file weights predicted 38.8 minutes for the step and 39.8
+including a minute of setup. Feeding the logged durations to the same
+two-worker schedule gives a 49.6-minute test step. Two fully skipped files
+contributed effectively zero on this runner.
+
+| File                                                       | Original weight (s) | Observed sum (s) |
+| ---------------------------------------------------------- | ------------------: | ---------------: |
+| *tests/dynamic-source-residual-evidence.test.ts*           |               1,576 |          2,858.2 |
+| *tests/runtime-scalar-entry.test.ts*                       |                  18 |            139.2 |
+| *tests/runtime-ffi-inventory.test.ts*                      |                  90 |            202.3 |
+| *tests/runtime-ffi-scalars.test.ts*                        |                  90 |            137.7 |
+| *tests/property/m5-optional-chaining.property.test.ts*     |                  74 |            110.6 |
+| *tests/property/m5-annexb-proto-boundary.property.test.ts* |                  69 |             99.1 |
+| *tests/property/m5-promise-intrinsic.property.test.ts*     |                  76 |            104.4 |
+
+The residual evidence file took 47.6 minutes by itself, 21.4 minutes above
+its weight. The other files' summed time was about 99 seconds below their
+combined weights. The Linux run also spent 41.6 minutes in the residual
+evidence file. Both observations exceed the 40-minute model criterion
+before setup. The split below accounts for both observations.
+
+The first macOS inventory test run stopped while parsing the linker command.
+Its 202.3-second sum leaves the replay unmeasured. The macOS
+ordinary and extended completion tests stopped during C compilation,
+before running the property cases. The affected estimates stay provisional.
+The ordinary scalar entry file gained a resource test after the first run.
+The package resolution and first package trial files also came after it.
+Those estimates still need a run of the current workloads.
+
+The first run was still queued at the three-hour observation cutoff.
+macOS Node shard 6 and native support shards 3 and 7 had no complete
+logs by then. Their affected entries retain their old weights. The table
+holds 37 ordinary and 10 extended observations for Linux, and 29
+ordinary and seven extended observations for macOS.
+
+The placement models below use the same inventory before and after the
+refresh. Ordinary Node includes 60 seconds of setup. Extended native file
+shards report their modeled test time only. Every value is in seconds.
+
+| Host and suite        | Before                                                                 | After                                                                  |
+| --------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Linux Node            | 2223, 2223, 2227, 2225, 2225                                           | 2188, 2204, 2201, 2202, 2204                                           |
+| macOS Node            | 2092, 2091, 2092, 2087, 2100, 2087, 2094                               | 2060, 2061, 2060, 2060, 2060, 2060, 2062                               |
+| Linux extended native | 3255, 3229, 3234, 3222, 3227, 3228, 3230                               | 3223, 3229, 3234, 3257, 3232, 3230, 3233                               |
+| macOS extended native | 1467, 1408, 1387, 1410, 1429, 1451, 1452, 1455, 1408, 1399, 1379, 1421 | 1460, 1401, 1400, 1381, 1400, 1454, 1424, 1447, 1435, 1383, 1378, 1409 |
+
+[52624984845]: https://github.com/dahlia/oseo/actions/runs/52624984845
+
+
+Residual evidence file split
+----------------------------
+
+The [case durations](rtm-residual-cases.tsv) from run [52624984845]
+come from Linux job `162849285498` and macOS job `162849286428`. Sum the
+milliseconds from the 20 results named
+`… observes its bounded witness with forced GC`. The unsplit observations give
+2,497 seconds of Linux weight and 2,859 seconds of macOS weight after rounding
+up. Each is the largest available observation on its host. The historical
+three-run table keeps the measurements that supplied the older calibration.
+
+The three derived-realm witnesses have their own file, following the train C
+evidence split. The completion, class, and value witnesses keep their
+existing entry file. The two files use the same registration function.
+Each witness still runs the Node and Deno references and both native
+specialization policies with forced collection. The source test compares
+the pieces with the complete fixture list and checks the weights against
+the logged case durations.
+
+| File                                            | Cases | Linux weight (s) | macOS weight (s) |
+| ----------------------------------------------- | ----: | ---------------: | ---------------: |
+| *dynamic-source-derived-realm-evidence.test.ts* |     3 |              808 |              793 |
+| *dynamic-source-residual-evidence.test.ts*      |    17 |            1,690 |            2,067 |
+
+Round each piece's summed duration up to whole seconds. The combined
+weights are 2,498 seconds on Linux and 2,860 on macOS. Each weight uses
+the single observation at `4dad95db`. Across the original three runs
+and main run [52007093967], the largest corresponding sums were 563.0
+and 1,513.2 seconds on Linux, and 700.2 and 1,651.3 on macOS. A hosted
+run of the split is open.
+
+For comparison, main run [52007093967] at `ae470c90a` observed the same
+20 cases at 1,221.5 seconds on Linux and 2,351.5 on macOS. The fixture,
+compiler, and runtime sources used here are the same at `f2e811ae8`.
+In both runs the macOS archive action restored its exact key and the
+Linux archive action missed. The two runs had four and five Linux Node
+shards respectively, so the file shared its runners with different work.
+Both runs used the same runner image release on each host. The hosted
+logs record elapsed case durations.
+
+All shard times below include 60 seconds of setup. The unsplit replay
+varies only the residual file weight against the previous model. In the
+split, the residual and derived-realm files occupy shards 1 and 5 on
+both hosts. The largest modeled jobs take 36 minutes 30 seconds on
+Linux and 36 minutes 1 second on macOS. The existing Linux and macOS
+matrices still cover every file. The `native` and `release_gate`
+aggregates require all their existing shards. The macOS lane generator
+uses a snapshot of the seven Node job costs in *tools/macos-job-costs.ts*.
+Refresh that snapshot when changing the macOS Node placement. The two
+longest Node shards in the snapshot head separate lanes in four-job Avrea
+mode. The six longest are eligible in eight-job mode. Both use the same
+five hosted capacity lanes. With eight configured Mac lanes the longest
+hosted lane models at 6,468 seconds, up from 6,200.
+
+| Placement              | Linux (s)                    | macOS (s)                                |
+| ---------------------- | ---------------------------- | ---------------------------------------- |
+| Older weights          | 2188, 2204, 2201, 2202, 2204 | 2060, 2061, 2060, 2060, 2060, 2060, 2062 |
+| Updated unsplit weight | 2557, 2548, 2542, 2544, 2544 | 2919, 2260, 2255, 2255, 2253, 2259, 2259 |
+| Two pieces             | 2188, 2190, 2184, 2184, 2185 | 2152, 2160, 2161, 2155, 2154, 2153, 2160 |
+
+[52007093967]: https://github.com/dahlia/oseo/actions/runs/52007093967
+
+
+Local CPU comparison
+--------------------
+
+The [shared Linux CPU observations](rtm-residual-cpu.tsv) compare
+`f2e811ae8` and `9f7937181`. Run the 20 witnesses serially at each revision
+with Zig 0.17.1 and the checked build configuration. Warm each revision's
+runtime archive first. The probe sums user and system CPU from the Node.js
+test process and its awaited subprocesses, using `process.cpuUsage()` and
+GNU `time`. An `execve` trace counts processes and records the CPU time
+of the native executables. These measurements diagnose workload on a
+shared host. The hosted observations determine the shard weights.
+
+Each revision ran 20 cases, with 20 Node.js references, 20 Deno references,
+and 40 native builds and executions. In the warm runs, both requested
+40 Zig compiler identities and 40 `zig cc` compile-links. Each trace
+recorded 125 Clang processes and 40 LLD processes for those builds. The
+staged C sources and all translation-unit wrappers matched across the
+revisions. Allocation and collection counters matched in both policies
+for all eight cases that recorded them.
+
+The warm cases used 2,044.7 CPU seconds on main and 2,133.3 on the branch.
+Native execution accounts for 87.0 of the 88.6 additional CPU seconds.
+A cold build of the value oracle compiled 48 runtime sources on main
+and 54 on the branch. Each published one archive and reused it in
+later builds. The cold case used 64.1 and 66.0 CPU seconds respectively.
+
+In the warm comparison, `residual-completion-1` used 252.5 CPU seconds
+on main and 331.3 on the branch. A serial repeat pinned to the same
+logical CPU later on the shared host used 83.6 seconds on main, 81.0 on
+the branch, and 90.7 on main again. Each policy in every repeat recorded
+280 allocations and 94,829 collections. The same main revision took
+about three times as much CPU in the earlier measurement.
+
+The stable build counts, warm archive reuse, and same-revision CPU
+variation point to runner conditions and competing work as the main
+explanation for the hosted gap. A matched hosted replay is needed to
+separate those effects from native runtime costs on each host.

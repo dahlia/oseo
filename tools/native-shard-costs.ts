@@ -29,6 +29,10 @@
  *   122023722631, 122023722692, 122023722851, 122023722807,
  *   122023722742, 122023722630, 122023722816.
  *
+ * Runtime migration entries from CI run 52624984845 each have one
+ * observation. The sums and retained placement estimates are in
+ * *docs/evidence/node-shards/rtm-integration-52624984845.tsv*.
+ *
  * These are derived seconds from concurrent test-case durations, not file
  * or job wall times or CPU time. Array construction, own-key and Reflect
  * are excluded from these logs and retain their previous weights. The
@@ -195,26 +199,19 @@
  */
 export const nativeShardCosts = {
   "linux-x86_64-gnu": {
-    // One fixture build plus short command sequences, pending CI.
-    "tests/property/ffi-lease.property.test.ts": 90,
-    "tests/property/ffi-bigint-probe.property.test.ts": 90,
-    "tests/property/ffi-decimal-probe.property.test.ts": 90,
-    "tests/property/ffi-regexp.property.test.ts": 90,
-    // Provisional placement pending CI measurements.
-    "tests/property/ffi-scalars.property.test.ts": 60,
+    // Runtime migration files observed in CI run 52624984845.
+    "tests/property/ffi-lease.property.test.ts": 69,
+    "tests/property/ffi-bigint-probe.property.test.ts": 62,
+    "tests/property/ffi-decimal-probe.property.test.ts": 62,
+    "tests/property/ffi-regexp.property.test.ts": 92,
+    "tests/property/ffi-scalars.property.test.ts": 61,
+    "tests/property/scalar-entry.property.test.ts": 68,
+    "tests/property/ffi-bytes.property.test.ts": 297,
+    "tests/property/ffi-completion.property.test.ts": 67,
+    "tests/property/ffi-digest.property.test.ts": 72,
+    "tests/property/ffi-read-at.property.test.ts": 58,
     // Local extended run, tree 19dccac4: one registration, 81.403059 ms.
     "tests/property/internal-ffi.property.test.ts": 1,
-    // Provisional: one local extended run each at a load average of 82 and
-    // of 17 to 71, 102.391944 and 205.911773 seconds, pending CI
-    // measurements.
-    "tests/property/scalar-entry.property.test.ts": 103,
-    "tests/property/ffi-bytes.property.test.ts": 206,
-    // Provisional: one local extended run at a load average of 21,
-    // 44.444807 seconds, pending CI measurements.
-    "tests/property/ffi-completion.property.test.ts": 45,
-    // Provisional digest estimate pending CI measurements.
-    "tests/property/ffi-digest.property.test.ts": 45,
-    "tests/property/ffi-read-at.property.test.ts": 45,
     "tests/property/erasable-typescript.property.test.ts": 423,
     "tests/property/preview-process.property.test.ts": 423,
     "tests/property/es2026-array-from-async.property.test.ts": 470,
@@ -396,16 +393,16 @@ export const nativeShardCosts = {
     "tests/property/unicode-tables.property.test.ts": 1,
   },
   "macos-aarch64": {
-    // One fixture build plus short command sequences, pending CI.
-    "tests/property/ffi-lease.property.test.ts": 90,
-    "tests/property/ffi-bigint-probe.property.test.ts": 90,
-    "tests/property/ffi-decimal-probe.property.test.ts": 90,
-    "tests/property/ffi-regexp.property.test.ts": 90,
-    // Provisional placement pending CI measurements.
-    "tests/property/ffi-scalars.property.test.ts": 60,
+    // Runtime migration files observed in CI run 52624984845.
+    "tests/property/scalar-entry.property.test.ts": 105,
+    "tests/property/ffi-lease.property.test.ts": 42,
+    "tests/property/ffi-bigint-probe.property.test.ts": 83,
+    "tests/property/ffi-decimal-probe.property.test.ts": 48,
+    "tests/property/ffi-regexp.property.test.ts": 48,
+    "tests/property/ffi-scalars.property.test.ts": 51,
+    "tests/property/ffi-digest.property.test.ts": 71,
+    // Runtime migration files awaiting a complete observation.
     "tests/property/ffi-completion.property.test.ts": 45,
-    // Provisional digest estimate pending CI measurements.
-    "tests/property/ffi-digest.property.test.ts": 45,
     "tests/property/ffi-read-at.property.test.ts": 45,
     "tests/property/m4-async.property.test.ts": 266,
     "tests/property/m5-aggregate-error.property.test.ts": 183,

@@ -142,11 +142,12 @@ The [Avrea runner reference] lists the image and size, and
  -  `off`, unset, or an unrecognized value keeps the original routes.
  -  `four` selects four independent heads of the GitHub-hosted lanes.
     These are the first macOS native sanitizer shard, the dedicated
-    ordinary Node.js exhaustive RegExp job, and macOS Node.js shards
-    1/7 and 6/7.
- -  `eight` also selects Node.js shards 2/7, 3/7, 4/7, and 5/7. Their
-    existing predecessor chains limit the run to four simultaneous Avrea
-    jobs. Verify the provider's account-wide concurrency separately
+    ordinary Node.js exhaustive RegExp job, and the two macOS Node.js
+    shards with the longest modeled times. Ties go to the lower shard
+    index.
+ -  `eight` also selects the next four macOS Node.js shards by modeled
+    time. Their predecessor chains limit the run to four simultaneous
+    Avrea jobs. Verify the provider's account-wide concurrency separately
     before enabling the pilot. Multiple workflow runs can overlap.
  -  `auto` selects the same four heads as `four` when the readiness
     probe reports `avrea_overflow=true` on an eligible push.

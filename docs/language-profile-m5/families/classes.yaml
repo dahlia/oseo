@@ -29,6 +29,7 @@ evidence:
     references:
       - tests/native/fixtures/classes.ts
       - packages/parser-babel/tests/class-early-errors.test.ts
+      - tests/dynamic-source-derived-realm-evidence.test.ts
       - tests/dynamic-source-residual-evidence.test.ts
   forced-collection:
     status: covered

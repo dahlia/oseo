@@ -101,10 +101,11 @@
  *     is not a one-lane wall. See
  *     *docs/evidence/regexp-literal-exhaustive/README.md*.
  *  -  Seven entries marked `derived` are the weighted ordinary Node
- *     shards. Each replays the median per-file sums from
+ *     shards. Each replays the ordinary Node file placement from
  *     *docs/evidence/node-shards/*, using checked-in weights or the
  *     fallback for unmeasured files. Files run in Node's sorted order on
- *     two workers with one minute of setup. The seven-shard placement
+ *     two workers with one minute of setup. The lane costs record that
+ *     replay at the residual evidence split. The seven-shard placement
  *     has no hosted observations yet.
  *
  * The refreshed entries rose against their retained neighbours, so the
@@ -170,13 +171,13 @@ export const macosJobCosts: MacosJobCosts = {
   "RegExp literals exhaustive (macos-latest, node)": 2460,
   // Derived, not observed: modeled walls of the seven weighted shards; see
   // docs/evidence/node-shards/README.md.
-  "test (macos-latest, node, 1/7)": 1850, // derived
-  "test (macos-latest, node, 2/7)": 1812, // derived
-  "test (macos-latest, node, 3/7)": 1791, // derived
-  "test (macos-latest, node, 4/7)": 1751, // derived
-  "test (macos-latest, node, 5/7)": 1752, // derived
-  "test (macos-latest, node, 6/7)": 1848, // derived
-  "test (macos-latest, node, 7/7)": 1867, // derived
+  "test (macos-latest, node, 1/7)": 2152, // derived
+  "test (macos-latest, node, 2/7)": 2160, // derived
+  "test (macos-latest, node, 3/7)": 2161, // derived
+  "test (macos-latest, node, 4/7)": 2155, // derived
+  "test (macos-latest, node, 5/7)": 2154, // derived
+  "test (macos-latest, node, 6/7)": 2153, // derived
+  "test (macos-latest, node, 7/7)": 2160, // derived
   "native support (macos-aarch64, 3/12)": 1293, // 5 hosted since b59ac914
   "native (macos-aarch64, 1/3)": 1236, // 6 hosted since b59ac914
   "native (macos-aarch64, 2/3)": 1162, // 3 hosted since b59ac914

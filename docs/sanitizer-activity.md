@@ -156,8 +156,10 @@ mise run test:sanitizer:property:shard \
 ~~~~
 
 The macOS CI lane runs the native task as two file shards with `--shard N/2`.
-The first also carries the runtime fixtures, and the `native` aggregate
-requires both. See
+On both hosts, two separate jobs run the runtime task with
+`mise run test:sanitizer:runtime --shard N/2`, where `N` is 1 or 2. The
+`native` aggregate requires both macOS native shards and every runtime
+shard. See
 [*macOS native sanitizer split*](evidence/macos-sanitizer-split/README.md).
 
 The full property task remains unsharded. The Linux CI lane runs all three
@@ -333,16 +335,15 @@ the Linux CI lane and all existing default tasks unchanged.
 macOS CI configuration (2026-09-17)
 -----------------------------------
 
-The maintainer has chosen to run the complete self-check, runtime, native, and
-ordinary property tasks on every merge. The two macOS sanitizer jobs in the
-generated *.github/workflows/main.yaml* use `macos-15` and share the Linux
-lane's unfiltered `push`, `pull_request`, and `workflow_dispatch` triggers.
-Neither platform schedules sanitizer test262. Each macOS job runs
-`test:sanitizer:self` immediately after checkout and tool installation, before
-its other tests, so unsupported instrumentation fails at preflight. The native
-job then runs `test:sanitizer:runtime` and `test:sanitizer:native`; the
-property job runs `test:sanitizer:property`. Both require `clang`. There is no
-separate GCC check because the macOS `gcc` command is an Apple Clang alias.
+The maintainer chose to run the complete self-check, runtime, native, and
+ordinary property tasks on every merge. The original two macOS sanitizer
+jobs used `macos-15` with the same `push`, `pull_request`, and
+`workflow_dispatch` triggers as the Linux lane. Each job ran
+`test:sanitizer:self` before its other tests. The native job combined
+`test:sanitizer:runtime` and `test:sanitizer:native`, and the property job
+ran `test:sanitizer:property`. Both required `clang`. The macOS `gcc` command
+is an Apple Clang alias, so there was no separate GCC check. Neither
+platform scheduled sanitizer test262.
 
 The [GitHub runner specification] lists `macos-15` as arm64 with three M1 CPUs
 and 7 GB of RAM. The [macOS 15 arm64 image README], checked on 2026-09-17,

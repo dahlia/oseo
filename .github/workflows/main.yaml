@@ -1940,7 +1940,14 @@ jobs:
 
   test_node_shard_macos_7:
     name: test (macos-latest, node, 7/7)
-    runs-on: macos-latest
+    runs-on: >-
+      ${{ github.repository == 'dahlia/oseo' &&
+          github.ref_type == 'branch' &&
+          github.ref != 'refs/heads/release-rehearsal' &&
+          (github.event_name == 'push' ||
+           github.event_name == 'workflow_dispatch') &&
+          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
+          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
     if: >-
       !(github.event_name == 'push' &&
         github.repository == 'dahlia/oseo' &&
@@ -1949,6 +1956,14 @@ jobs:
     steps:
       - name: Record macOS host version
         run: sw_vers -productVersion
+      - name: Verify Avrea macOS image
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          printf "macOS %s (%s)\n" "$version" "$arch"
+          [[ "$version" == 26.* && "$arch" == arm64 ]]
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -2151,8 +2166,8 @@ jobs:
   # docs/evidence/node-shards/README.md.
 
   # macOS lane 4, longest jobs first.
-  test_node_shard_macos_1:
-    name: test (macos-latest, node, 1/7)
+  test_node_shard_macos_2:
+    name: test (macos-latest, node, 2/7)
     runs-on: >-
       ${{ github.repository == 'dahlia/oseo' &&
           github.ref_type == 'branch' &&
@@ -2191,13 +2206,13 @@ jobs:
       - uses: ./.github/actions/runtime-archive-cache
       - run: >-
           mise run test:node:shard
-          --shard=1/7
+          --shard=2/7
 
   # Hosted macos-latest, like the ordinary Node shards. No time scaling.
   # The generator places this on one of the same five hosted capacity lanes.
 
-  test_node_shard_macos_3:
-    name: test (macos-latest, node, 3/7)
+  test_node_shard_macos_4:
+    name: test (macos-latest, node, 4/7)
     runs-on: >-
       ${{ github.repository == 'dahlia/oseo' &&
           github.ref_type == 'branch' &&
@@ -2210,7 +2225,93 @@ jobs:
       !(github.event_name == 'push' &&
         github.repository == 'dahlia/oseo' &&
         github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_node_shard_macos_1
+    needs: test_node_shard_macos_2
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - name: Verify Avrea macOS image
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          printf "macOS %s (%s)\n" "$version" "$arch"
+          [[ "$version" == 26.* && "$arch" == arm64 ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+      - run: >-
+          mise run test:node:shard
+          --shard=4/7
+
+  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
+  # The generator places this on one of the same five hosted capacity lanes.
+
+  test_node_shard_macos_6:
+    name: test (macos-latest, node, 6/7)
+    runs-on: >-
+      ${{ github.repository == 'dahlia/oseo' &&
+          github.ref_type == 'branch' &&
+          github.ref != 'refs/heads/release-rehearsal' &&
+          (github.event_name == 'push' ||
+           github.event_name == 'workflow_dispatch') &&
+          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
+          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: test_node_shard_macos_4
+    steps:
+      - name: Record macOS host version
+        run: sw_vers -productVersion
+      - name: Verify Avrea macOS image
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          version="$(sw_vers -productVersion)"
+          arch="$(uname -m)"
+          printf "macOS %s (%s)\n" "$version" "$arch"
+          [[ "$version" == 26.* && "$arch" == arm64 ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install: true
+      - uses: ./.github/actions/runtime-archive-cache
+      - run: >-
+          mise run test:node:shard
+          --shard=6/7
+
+  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
+  # The generator places this on one of the same five hosted capacity lanes.
+
+  # macOS lane 5, longest jobs first.
+  test_node_shard_macos_3:
+    name: test (macos-latest, node, 3/7)
+    runs-on: >-
+      ${{ github.repository == 'dahlia/oseo' &&
+          github.ref_type == 'branch' &&
+          github.ref != 'refs/heads/release-rehearsal' &&
+          (github.event_name == 'push' ||
+           github.event_name == 'workflow_dispatch') &&
+          (vars.OSEO_AVREA_MAC_MODE == 'four' ||
+           vars.OSEO_AVREA_MAC_MODE == 'eight' ||
+           (vars.OSEO_AVREA_MAC_MODE == 'auto' &&
+            github.event_name == 'push' &&
+            needs.mac_ready.outputs.avrea_overflow ==
+              'true')) &&
+          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
+    if: >-
+      !(github.event_name == 'push' &&
+        github.repository == 'dahlia/oseo' &&
+        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
+    needs: mac_ready
     steps:
       - name: Record macOS host version
         run: sw_vers -productVersion
@@ -2276,38 +2377,17 @@ jobs:
   # Hosted macos-latest, like the ordinary Node shards. No time scaling.
   # The generator places this on one of the same five hosted capacity lanes.
 
-  # macOS lane 5, longest jobs first.
-  test_node_shard_macos_6:
-    name: test (macos-latest, node, 6/7)
-    runs-on: >-
-      ${{ github.repository == 'dahlia/oseo' &&
-          github.ref_type == 'branch' &&
-          github.ref != 'refs/heads/release-rehearsal' &&
-          (github.event_name == 'push' ||
-           github.event_name == 'workflow_dispatch') &&
-          (vars.OSEO_AVREA_MAC_MODE == 'four' ||
-           vars.OSEO_AVREA_MAC_MODE == 'eight' ||
-           (vars.OSEO_AVREA_MAC_MODE == 'auto' &&
-            github.event_name == 'push' &&
-            needs.mac_ready.outputs.avrea_overflow ==
-              'true')) &&
-          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
+  test_node_shard_macos_1:
+    name: test (macos-latest, node, 1/7)
+    runs-on: macos-latest
     if: >-
       !(github.event_name == 'push' &&
         github.repository == 'dahlia/oseo' &&
         github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: mac_ready
+    needs: test_node_shard_macos_5
     steps:
       - name: Record macOS host version
         run: sw_vers -productVersion
-      - name: Verify Avrea macOS image
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          version="$(sw_vers -productVersion)"
-          arch="$(uname -m)"
-          printf "macOS %s (%s)\n" "$version" "$arch"
-          [[ "$version" == 26.* && "$arch" == arm64 ]]
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -2317,87 +2397,7 @@ jobs:
       - uses: ./.github/actions/runtime-archive-cache
       - run: >-
           mise run test:node:shard
-          --shard=6/7
-
-  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
-  # The generator places this on one of the same five hosted capacity lanes.
-
-  test_node_shard_macos_2:
-    name: test (macos-latest, node, 2/7)
-    runs-on: >-
-      ${{ github.repository == 'dahlia/oseo' &&
-          github.ref_type == 'branch' &&
-          github.ref != 'refs/heads/release-rehearsal' &&
-          (github.event_name == 'push' ||
-           github.event_name == 'workflow_dispatch') &&
-          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
-          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_node_shard_macos_6
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - name: Verify Avrea macOS image
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          version="$(sw_vers -productVersion)"
-          arch="$(uname -m)"
-          printf "macOS %s (%s)\n" "$version" "$arch"
-          [[ "$version" == 26.* && "$arch" == arm64 ]]
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-      - run: >-
-          mise run test:node:shard
-          --shard=2/7
-
-  # Hosted macos-latest, like the ordinary Node shards. No time scaling.
-  # The generator places this on one of the same five hosted capacity lanes.
-
-  test_node_shard_macos_4:
-    name: test (macos-latest, node, 4/7)
-    runs-on: >-
-      ${{ github.repository == 'dahlia/oseo' &&
-          github.ref_type == 'branch' &&
-          github.ref != 'refs/heads/release-rehearsal' &&
-          (github.event_name == 'push' ||
-           github.event_name == 'workflow_dispatch') &&
-          vars.OSEO_AVREA_MAC_MODE == 'eight' &&
-          'avrea-macos-26-8-vcpu' || 'macos-latest' }}
-    if: >-
-      !(github.event_name == 'push' &&
-        github.repository == 'dahlia/oseo' &&
-        github.ref == 'refs/heads/release-rehearsal') && !cancelled()
-    needs: test_node_shard_macos_2
-    steps:
-      - name: Record macOS host version
-        run: sw_vers -productVersion
-      - name: Verify Avrea macOS image
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          version="$(sw_vers -productVersion)"
-          arch="$(uname -m)"
-          printf "macOS %s (%s)\n" "$version" "$arch"
-          [[ "$version" == 26.* && "$arch" == arm64 ]]
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-        with:
-          install: true
-      - uses: ./.github/actions/runtime-archive-cache
-      - run: >-
-          mise run test:node:shard
-          --shard=4/7
+          --shard=1/7
 
   # Hosted macos-latest, like the ordinary Node shards. No time scaling.
   # The generator places this on one of the same five hosted capacity lanes.

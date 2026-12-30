@@ -196,12 +196,22 @@ test("every weighted file exists and every shard keeps its margin", () => {
   assert.equal(nodeShardModel("linux").width, 3);
   assert.equal(nodeShardModel("darwin").width, 2);
   // Forty modeled minutes including the measured minute of job setup,
-  // from the largest of three CI observations of each weighted file.
+  // from the largest available CI observation or the documented estimate.
   for (const platform of ["linux", "darwin"]) {
     const inventory = nodeShardInventory(process.cwd(), platform);
-    for (const shard of shards(inventory, platform)) {
-      assert.ok(modeledNodeShardSeconds(shard, platform) + 60 <= 2400);
+    const partitions = shards(inventory, platform);
+    for (const [index, shard] of partitions.entries()) {
+      const seconds = modeledNodeShardSeconds(shard, platform) + 60;
+      assert.ok(seconds <= 2400, `${platform} shard ${index + 1}: ${seconds}s`);
     }
+    const realm = "tests/dynamic-source-derived-realm-evidence.test.ts";
+    const residual = "tests/dynamic-source-residual-evidence.test.ts";
+    const realmShard = partitions.findIndex((shard) => shard.includes(realm));
+    const residualShard = partitions.findIndex((shard) =>
+      shard.includes(residual),
+    );
+    assert.ok(realmShard >= 0 && residualShard >= 0, platform);
+    assert.notEqual(realmShard, residualShard, platform);
   }
 });
 
