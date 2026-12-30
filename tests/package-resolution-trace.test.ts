@@ -29,7 +29,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, normalize, relative, sep } from "node:path";
 import { chdir, cwd, platform } from "node:process";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -129,8 +129,8 @@ test("a build traces its entry and files by real path", async () => {
     },
     async (root) => {
       const app = join(root, "app");
-      await symlink("lib/value.js", join(app, "link.js"), "file");
-      await symlink("app/main.mjs", join(root, "start.js"), "file");
+      await symlink(normalize("lib/value.js"), join(app, "link.js"), "file");
+      await symlink(normalize("app/main.mjs"), join(root, "start.js"), "file");
       const entry = join(root, "start.js");
       const printed: string[] = [];
       for (const each of hosts) {
@@ -187,7 +187,7 @@ test("a Script referrer is traced by its real path", async () => {
       "scripts/run.js": script,
     },
     async (root) => {
-      await symlink("scripts/run.js", join(root, "run.js"), "file");
+      await symlink(normalize("scripts/run.js"), join(root, "run.js"), "file");
       const { exitStatus, stderr, traces } = await build(join(root, "run.js"));
       assert.equal(exitStatus, 0, stderr);
       const [trace] = traces;
@@ -210,22 +210,24 @@ test("an entry path is followed as the filesystem follows it", async () => {
       "actual/nested/keep.txt": "",
       "dependency.js": "throw 1;\n",
       "actual/dependency.js": "export {};\n",
-      "main.mjs": "throw 1;\n",
+      "main.mjs": 'import "./dependency.js";\nthrow 1;\n',
     },
     async (root) => {
-      await symlink("actual/nested", join(root, "link"), "dir");
-      // Normalizing the text would open main.mjs beside the link instead.
+      await symlink(normalize("actual/nested"), join(root, "link"), "dir");
+      // Normalizing the text would open main.mjs beside the link instead,
+      // which is what Windows itself does before it follows a link.
       const written = `${root}/link/../main.mjs`;
+      const opened = platform === "win32" ? root : join(root, "actual");
       for (const each of hosts) {
         const { stderr, traces } = await build(written, { host: each });
         assert.equal(stderr, "");
         assert.equal(
           traces[0]?.roots[0]?.canonicalId,
-          fileId(root, "actual/main.mjs"),
+          fileId(opened, "main.mjs"),
         );
         assert.equal(traces[0]?.roots[0]?.writtenPath, written);
         assert.deepEqual(targets(traces[0]), [
-          ["./dependency.js", fileId(root, "actual/dependency.js")],
+          ["./dependency.js", fileId(opened, "dependency.js")],
         ]);
       }
       const before = cwd();
@@ -247,14 +249,19 @@ test("an entry path is followed as the filesystem follows it", async () => {
 
 test("an entry path that opens nothing is refused", async () => {
   await tree({ "main.mjs": "export {};\n" }, async (root) => {
-    // Each names main.mjs once its text is normalized.
-    for (const written of [
-      `${root}/absent/../main.mjs`,
-      `${root}/main.mjs/../main.mjs`,
-      `${root}/main.mjs/`,
-      // A colon does not make this name a URL.
-      `absent:${"/..".repeat(cwd().split(sep).length)}${root}/main.mjs`,
-    ]) {
+    // Each names main.mjs once its text is normalized. Windows normalizes
+    // a path before it opens one, so there only an absent name opens nothing.
+    const paths =
+      platform === "win32"
+        ? [join(root, "absent.mjs"), join(root, "absent", "main.mjs")]
+        : [
+            `${root}/absent/../main.mjs`,
+            `${root}/main.mjs/../main.mjs`,
+            `${root}/main.mjs/`,
+            // A colon does not make this name a URL.
+            `absent:${"/..".repeat(cwd().split(sep).length)}${root}/main.mjs`,
+          ];
+    for (const written of paths) {
       for (const each of hosts) {
         const { exitStatus, stderr, traces } = await build(written, {
           host: each,
@@ -394,7 +401,10 @@ test("supplied text keeps the path that it was written with", async () => {
       assert.deepEqual(targets(aliased.traces[0]), [
         ["../alias/absent.mjs", fileId(root, "actual/absent.mjs")],
       ]);
-      await symlink("actual/nested", join(root, "link"), "dir");
+      // Windows drops the link and the ".." after it, and has no file name
+      // that ends in a control character.
+      if (platform === "win32") return;
+      await symlink(normalize("actual/nested"), join(root, "link"), "dir");
       const linked = await build(`${root}/link/../absent.mjs`, {
         source: 'import "./value.js";\n',
       });
@@ -403,7 +413,6 @@ test("supplied text keeps the path that it was written with", async () => {
         linked.traces[0]?.roots[0]?.canonicalId,
         fileId(root, "actual/absent.mjs"),
       );
-      if (platform === "win32") return;
       // A URL would trim the last character and name the file beside it.
       const similar = await build(`${root}/main.mjs\u0001`, {
         source: 'import "./main.mjs";\n',
