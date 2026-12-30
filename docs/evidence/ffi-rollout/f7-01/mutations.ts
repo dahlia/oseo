@@ -132,7 +132,7 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "Duplicate entry",
-    find: "if (declarations.includes(entry))",
+    find: "if (exact.has(entry))",
     replace: never,
     test: "a duplicate entry",
   },
@@ -554,8 +554,8 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "Directory opened without following a link (`O_NOFOLLOW`)",
-    find: "constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW",
-    replace: "constants.O_RDONLY | constants.O_DIRECTORY",
+    find: "          constants.O_NOFOLLOW |\n",
+    replace: "",
     test: "becomes a link before its listing is refused on this host",
   },
   {
@@ -644,7 +644,7 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "Trailing dots and spaces ignored when names are compared",
-    find: '.map((part) => part.replace(/[. ]+$/u, ""))',
+    find: '.map((part) => withoutTrailing(part, ". "))',
     replace: "",
     test: "an entry at the reserved module path",
   },
@@ -659,6 +659,68 @@ const mutations: readonly Mutation[] = [
     find: "[0xe0000, 0xe0fff],",
     replace: "[0xe0000, 0xe007f],",
     test: "every hidden character",
+  },
+  {
+    check: "Directory opened as a directory (`O_DIRECTORY`)",
+    find: "          constants.O_DIRECTORY |\n",
+    replace: "",
+    test: "becomes a pipe before its listing is refused on this host",
+  },
+  {
+    check: "Instance larger than the limit",
+    find: "if (total > packageSizeLimit)",
+    replace: "if (false)",
+    test: "an instance larger than the limit",
+  },
+  {
+    check: "Wide directory appended without a spread",
+    find: "for (const entry of listing.entries) listed.push(entry);",
+    replace: "listed.push(...listing.entries);",
+    test: "a very wide directory",
+  },
+  {
+    check: "Trailing run dropped in linear time",
+    find:
+      "while (end > 0 && dropped.includes(text[end - 1]!)) end--;\n" +
+      "  return text.slice(0, end);",
+    replace: 'return text.replace(new RegExp(`[${dropped}]+$`, "u"), "");',
+    test: "a long run of dots or spaces",
+  },
+  {
+    check: "Repeated entry found in linear time",
+    find: "if (exact.has(entry))",
+    replace: "if (declarations.includes(entry))",
+    test: "many entries are compared in linear time",
+  },
+  {
+    check: "Colon in a later directory name on Windows",
+    find: '(style === "windows" && part.includes(":")),',
+    replace: "false,",
+    test: "approval paths have one spelling",
+  },
+  {
+    check: "Device name with a space before its extension",
+    find: '"").trimEnd())',
+    replace: '""))',
+    test: "a name that Windows resolves to another file",
+  },
+  {
+    check: "Refusal text escapes a lone surrogate",
+    find: "lone || isMisleading(codePoint)",
+    replace: "isMisleading(codePoint)",
+    test: "bidirectional control",
+  },
+  {
+    check: "Refusal text escapes a replacement character",
+    find: " || codePoint === 0xfffd",
+    replace: "",
+    test: "bidirectional control",
+  },
+  {
+    check: "Refusal text escapes quotation marks and backslashes",
+    find: "codePoint === 0x22 || codePoint === 0x5c",
+    replace: "false",
+    test: "a refusal escapes quotation marks",
   },
   {
     check: "Refusal text repeats a bounded part of a value",
@@ -819,8 +881,13 @@ function failures(): readonly Failure[] {
   const run = spawnSync(
     process.execPath,
     ["--test", "--test-reporter=tap", tests],
-    { encoding: "utf8", maxBuffer: 1 << 28 },
+    { encoding: "utf8", maxBuffer: 1 << 28, timeout: 600_000 },
   );
+  // A run that was stopped names no test, so its mutation counts as one
+  // that survived.
+  if (run.error != null || run.signal != null) {
+    return [{ name: "(the test run did not finish)" }];
+  }
   const blocks = run.stdout.matchAll(
     /^not ok \d+ - (.+)\n {2}---\n([\s\S]*?)\n {2}\.\.\.$/gmu,
   );
@@ -856,7 +923,11 @@ try {
       exitStatus = 1;
       continue;
     }
-    writeFileSync(source, original.replace(mutation.find, mutation.replace));
+    // A function, so that no `$` in the replacement is read as a pattern.
+    writeFileSync(
+      source,
+      original.replace(mutation.find, () => mutation.replace),
+    );
     const failed = failures();
     restore();
     const named = failed.find(({ name }) => name.includes(mutation.test));

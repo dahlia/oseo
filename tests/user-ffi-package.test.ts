@@ -176,6 +176,8 @@ function refused(
   if (message != null) assert.match(result.message, message);
   // Nothing quoted in a refusal may reorder or hide the surrounding text.
   assert.doesNotMatch(result.message, hidden);
+  assert.ok(result.message.isWellFormed(), "a lone surrogate in a message");
+  assert.doesNotMatch(result.message, /\uFFFD/u);
   return result;
 }
 
@@ -717,6 +719,7 @@ const manifestCases: readonly (readonly [
       listed("./COM1.ffi.d.ts"),
       listed("./lpt\u00b9/a.ffi.d.ts"),
       listed("./conin$/a.ffi.d.ts"),
+      listed("./con .ffi.d.ts"),
       listed("./native./a.ffi.d.ts"),
       listed("./native /a.ffi.d.ts"),
       listed("./native/a.ffi.d.ts:stream.ffi.d.ts"),
@@ -1255,6 +1258,87 @@ test("a large file that is not a declaration is hashed in pieces", async () => {
   });
 });
 
+test("an instance larger than the limit is refused unread", async () => {
+  await workspace(async (_scratch, app) => {
+    const root = join(app, "node_modules", "counter");
+    await write(root, { ...counter, "native/data.bin": "" });
+    // Sparse: the limit must hold before a byte of it is read.
+    await truncate(join(root, "native", "data.bin"), 1024 * mebibyte);
+    const opened: string[] = [];
+    const access: PackageTreeAccess = {
+      ...hostPackageTreeAccess,
+      open(path) {
+        opened.push(path);
+        return hostPackageTreeAccess.open(path);
+      },
+    };
+    const message = /hold 1073742\d+ bytes, more than 1073741824\./u;
+    refused(await observe(app, root, access), "package-too-large", message);
+    assert.deepEqual(opened, []);
+  });
+});
+
+test("a very wide directory is listed without a limit", async () => {
+  await workspace(async (_scratch, app) => {
+    const root = join(app, "node_modules", "counter");
+    await write(root, { ...counter, "wide/0": "" });
+    await rm(file(root));
+    // More entries than an argument list holds. Each name reports the
+    // status of the one real file, and the snapshot stops at the missing
+    // declaration before it would open any of them.
+    const names = Array.from({ length: 200_000 }, (_, index) => String(index));
+    const status = await hostPackageTreeAccess.lstat(join(root, "wide", "0"));
+    const access: PackageTreeAccess = {
+      ...unpinned,
+      readdir: (path) =>
+        path === join(root, "wide")
+          ? Promise.resolve(names)
+          : unpinned.readdir(path),
+      lstat: (path) =>
+        dirname(path) === join(root, "wide")
+          ? Promise.resolve(status)
+          : unpinned.lstat(path),
+    };
+    refused(await observe(app, root, access), "declaration-missing");
+  });
+});
+
+// The two tests below bound a duration, which the shared hosts make
+// noisy. Each bound lies far from both sides: the work takes about a
+// second at most, and the quadratic code it guards against took four
+// seconds for half of the first input and thirteen for half of the
+// second. A bound that is missed means quadratic work, not a slow host.
+
+test("a long run of dots or spaces is folded in linear time", () => {
+  const started = performance.now();
+  for (const run of [".", " "]) {
+    const path = "./" + run.repeat(100_000) + "a/b.ffi.d.ts";
+    assert.equal(read(listed(path)).kind, "manifest");
+  }
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 8000, `${Math.round(elapsed)} ms`);
+});
+
+test("many entries are compared in linear time", () => {
+  const started = performance.now();
+  const many = Array.from(
+    { length: 200_000 },
+    (_, index) => `./${index}.ffi.d.ts`,
+  );
+  const result = read({ oseo: { ffi: many } });
+  assert.equal(result.kind, "manifest");
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 15_000, `${Math.round(elapsed)} ms`);
+});
+
+test("a refusal escapes quotation marks and backslashes", () => {
+  const result = refused(
+    read(listed('./a"b\\c.ffi.d.ts')),
+    "declaration-backslash",
+  );
+  assert.ok(result.message.includes('"./a\\"b\\\\c.ffi.d.ts"'), result.message);
+});
+
 test("a deep and a wide tree are walked without a limit", async () => {
   await workspace(async (_scratch, app) => {
     const root = join(app, "node_modules", "counter");
@@ -1553,6 +1637,30 @@ for (const [name, base] of accesses) {
             : /package directory "native" is no longer a directory/u,
         );
       }
+    },
+  );
+
+  test(
+    `a directory that becomes a pipe before its listing is refused on ${name}`,
+    { skip: !posixHost },
+    async () => {
+      // Opening a pipe for reading waits for a writer unless the open asks
+      // for a directory or does not block.
+      await raced(
+        base.openDirectory == null ? "unreadable-entry" : "directory-changed",
+        (root) =>
+          after(
+            join(root, "native"),
+            async () => {
+              await rm(join(root, "native"), { recursive: true });
+              execFileSync("mkfifo", [join(root, "native")]);
+            },
+            base,
+          ),
+        base.openDirectory == null
+          ? /package directory "native" could not be read/u
+          : /package directory "native" is no longer a directory/u,
+      );
     },
   );
 
@@ -1973,6 +2081,12 @@ test("approval paths have one spelling on each kind of host", () => {
     ["\\\\srv\\one\\app", "\\\\srv\\two\\pkg", "different-path-root"],
     ["C:\\team\\app", "\\\\srv\\share\\pkg", "different-path-root"],
     ["C:\\team\\app", "C:\\team\\app\\a:b", "unrepresentable-instance-path"],
+    [
+      "C:\\team\\app",
+      "C:\\team\\app\\sub\\a:b",
+      "unrepresentable-instance-path",
+    ],
+    ["C:\\team\\app", "C:\\team\\app\\ab:c", "unrepresentable-instance-path"],
     ["C:\\team\\app", "C:\\team", "package-encloses-project"],
     ["C:\\team\\app", "\\\\?\\C:\\team\\app\\pkg", "invalid-native-path"],
     ["C:\\team\\app", "\\\\.\\C:\\pkg", "invalid-native-path"],

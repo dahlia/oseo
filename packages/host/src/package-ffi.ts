@@ -77,6 +77,7 @@ export type PackageFfiRefusalReason =
   | "unreadable-entry"
   | "unrepresentable-path"
   | "unportable-name"
+  | "package-too-large"
   | "moved-entry"
   | "ambiguous-node-modules"
   | "file-changed"
@@ -252,6 +253,17 @@ function withoutMisleading(value: string): string {
 }
 
 /**
+ * Drop the characters of a set from the end of a text. A pattern with a
+ * repetition before the end of the text takes quadratic time on a long run
+ * that does not reach the end, and these texts come from a package.
+ */
+function withoutTrailing(text: string, dropped: string): string {
+  let end = text.length;
+  while (end > 0 && dropped.includes(text[end - 1]!)) end--;
+  return text.slice(0, end);
+}
+
+/**
  * One compatibility form without ignorable characters. {@link fold} applies
  * it twice: dropping a character can bring two others together, and a
  * compatibility form can hold a character to drop.
@@ -270,7 +282,7 @@ function plain(text: string): string {
 function fold(value: string): string {
   return plain(plain(value).toUpperCase().toLowerCase())
     .split("/")
-    .map((part) => part.replace(/[. ]+$/u, ""))
+    .map((part) => withoutTrailing(part, ". "))
     .join("/");
 }
 
@@ -654,6 +666,7 @@ export function readPackageFfiManifest(
     return refuse("invalid-ffi-field", "The oseo.ffi field is not an array.");
   }
   const declarations: string[] = [];
+  const exact = new Set<string>();
   const folded = new Set<string>();
   for (const entry of list) {
     if (!isText(entry)) {
@@ -661,7 +674,7 @@ export function readPackageFfiManifest(
     }
     const problem = declarationPathProblem(entry);
     if (problem != null) return problem;
-    if (declarations.includes(entry)) {
+    if (exact.has(entry)) {
       return refuse(
         "declaration-duplicate",
         `The oseo.ffi entry ${quote(entry)} is listed twice.`,
@@ -675,6 +688,7 @@ export function readPackageFfiManifest(
           "only in case or Unicode form.",
       );
     }
+    exact.add(entry);
     folded.add(key);
     declarations.push(entry);
   }
@@ -846,7 +860,11 @@ function hostAccess(descriptors: string | undefined): PackageTreeAccess {
     async openDirectory(path) {
       const directory = await open(
         path,
-        constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+        // A pipe that took the directory's place must not block the open.
+        constants.O_RDONLY |
+          constants.O_DIRECTORY |
+          constants.O_NOFOLLOW |
+          constants.O_NONBLOCK,
       );
       const pinned = descriptors + directory.fd;
       return {
@@ -1040,10 +1058,18 @@ async function listTree(
     const listing = await listDirectory(access, directory);
     if ("kind" in listing) return listing;
     listed[next] = { ...directory, names: listing.names };
-    listed.push(...listing.entries);
+    // A spread would put every entry of a wide directory on the stack.
+    for (const entry of listing.entries) listed.push(entry);
   }
   return listed;
 }
+
+/**
+ * The most bytes of regular files in one instance. Every byte is hashed,
+ * and a sparse file costs its author nothing, so without a limit one file
+ * could keep a build reading for years.
+ */
+const packageSizeLimit = 1024n * 1024n * 1024n;
 
 /** The most bytes of a file whose contents the snapshot keeps in memory. */
 const keptFileLimit = 16n * 1024n * 1024n;
@@ -1281,7 +1307,7 @@ function directoryPath(
   }
   try {
     const path = fileURLToPath(url);
-    const trimmed = path.replace(/[\\/]+$/u, "");
+    const trimmed = withoutTrailing(path, "\\/");
     // The filesystem root is its own spelling.
     const isRoot = trimmed === "" || /^[A-Za-z]:$/u.test(trimmed);
     return { path: isRoot ? path : trimmed };
@@ -1320,7 +1346,9 @@ export function snapshotPackageFfi(
  *
  * A file is hashed in pieces, so only the manifest and the listed
  * declarations are held in memory, and each of those has a size limit.
- * Nothing limits the number of entries or the depth of the tree.
+ * The listed sizes of all files have a limit as well, checked before any
+ * file is read. Nothing limits the number of entries or the depth of the
+ * tree.
  *
  * This opens nothing. A result is an observation that an approval can be
  * compared with. It registers no binding and grants no native access.
@@ -1375,6 +1403,17 @@ export async function snapshotPackageFfiWithAccess(
   if ("kind" in tree) return tree;
   // The instance directory itself has no record.
   const listed = tree.slice(1);
+  let total = 0n;
+  for (const entry of listed) {
+    if (entry.kind === "file") total += entry.status.size;
+  }
+  if (total > packageSizeLimit) {
+    return refuse(
+      "package-too-large",
+      `The files of the package hold ${total} bytes, more than ` +
+        `${packageSizeLimit}.`,
+    );
+  }
   const entries = new Map(listed.map((entry) => [entry.path, entry]));
 
   const manifestEntry = entries.get("package.json");
