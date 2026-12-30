@@ -569,6 +569,29 @@ function privateVirtualPaths(runtime: RuntimeInput): ReadonlySet<string> {
 }
 
 /**
+ * Add the spelling that a user module's request has when a registered path
+ * goes through a directory link. Requests start from an importer's real path,
+ * while a registration keeps the path that its provider wrote.
+ */
+async function withRealPaths(
+  host: CompilerHost,
+  paths: ReadonlySet<string>,
+): Promise<ReadonlySet<string>> {
+  const real = await Promise.all(
+    Array.from(paths, async (path) => {
+      try {
+        const url = await filelessUrl(host, path, pathToFileURL(path).href);
+        return fileUrlPath(new URL(url));
+      } catch {
+        // The registered spelling still applies.
+        return path;
+      }
+    }),
+  );
+  return new Set([...paths, ...real]);
+}
+
+/**
  * Resolve requests for modules that have no file before a resolver looks for
  * one: registered bindings, private bindings that the loader then refuses,
  * and an entry whose supplied text belongs to no file. Each is recognized by
@@ -581,14 +604,15 @@ function resolveVirtualModules(
   entry: EntryIdentity,
   ffi?: UserFfi,
 ): ModuleResolver {
-  const privatePaths = privateVirtualPaths(runtime);
+  const registeredPaths = privateVirtualPaths(runtime);
+  const privatePaths = withRealPaths(host, registeredPaths);
   const virtualId = async (
     importerId: string,
     specifier: SyntaxModuleSpecifier,
   ): Promise<string | undefined> => {
     const binding = ffi?.bindingId(importerId, specifier);
     if (binding != null) return binding;
-    if (!entry.fileless && privatePaths.size === 0) return undefined;
+    if (!entry.fileless && registeredPaths.size === 0) return undefined;
     const { canonicalId } = resolveFileModule(importerId, specifier);
     if (canonicalId == null) return undefined;
     if (entry.fileless && canonicalId === entry.canonicalId) return canonicalId;
@@ -602,7 +626,8 @@ function resolveVirtualModules(
       ) {
         return entry.canonicalId;
       }
-      return url.protocol === "file:" && privatePaths.has(fileUrlPath(url))
+      return url.protocol === "file:" &&
+        (await privatePaths).has(fileUrlPath(url))
         ? canonicalId
         : undefined;
     } catch {
@@ -656,7 +681,7 @@ function guardPrivateRuntimeEntries(
 ): ModuleLoader {
   const registered = runtime.generatedInputs ?? [];
   if (registered.length === 0) return loader;
-  const virtualPaths = privateVirtualPaths(runtime);
+  const realVirtualPaths = withRealPaths(host, privateVirtualPaths(runtime));
   // An entry whose URL names no local path, such as a file URL with a
   // remote host, cannot be identified; it stays undefined here, which makes
   // every file import refused, and generation reports the entry itself.
@@ -697,6 +722,7 @@ function guardPrivateRuntimeEntries(
       // Built-in modules and other non-file IDs read no file.
       const readPath = primary?.path ?? path;
       if (readPath == null) return await loader.load(canonicalId, referrer);
+      const virtualPaths = await realVirtualPaths;
       if (
         virtualPaths.has(readPath) ||
         (path != null && virtualPaths.has(path))

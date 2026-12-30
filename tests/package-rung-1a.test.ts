@@ -28,6 +28,7 @@ import {
   readdir,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -393,3 +394,50 @@ test(
     });
   },
 );
+
+test("a private FFI binding stays private through a link", async () => {
+  await workspace(async (_root, directory) => {
+    const real = join(directory, "real");
+    const link = join(directory, "link");
+    const main = join(real, "main.mjs");
+    await mkdir(real);
+    await symlink(real, link, "junction");
+    await writeFile(join(real, "bytes.ffi.d.ts"), "export {};\n");
+    // The binding has no file, so only its path can identify a request.
+    await writeFile(main, 'import "./bytes.ffi.js";\n');
+    for (const registered of [real, link]) {
+      const runtime: RuntimeInputProvider = {
+        getRuntimeInput: () => ({
+          ...defaultComponents.runtime.getRuntimeInput(),
+          generatedInputs: [
+            {
+              kind: "ffi-adapter",
+              name: "internal_ffi_0.c",
+              moduleIndex: 0,
+              url: pathToFileURL(join(registered, "bytes.ffi.d.ts")),
+              logicalHeader: "string.h",
+              header: "string.h",
+              trustedEntries: [],
+            },
+          ],
+        }),
+      };
+      for (const entry of [main, join(link, "main.mjs")]) {
+        // eslint-disable-next-line no-await-in-loop -- Compare each spelling.
+        const denied = await runNativeCli(
+          { args: ["build", "--emit-c", entry], version: "test" },
+          host,
+          undefined,
+          undefined,
+          { runtime },
+        );
+        assert.equal(denied.exitStatus, 1);
+        assert.equal(denied.stdout, "");
+        assert.match(
+          denied.stderr,
+          /A private FFI binding cannot be imported by a user module/u,
+        );
+      }
+    }
+  });
+});
