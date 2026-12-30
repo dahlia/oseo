@@ -397,6 +397,7 @@ test("supplied text keeps the path that it was written with", async () => {
       "actual/nested/keep.txt": "",
       "actual/value.js": "export {};\n",
       "main.mjs": "export {};\n",
+      "value.js": "export {};\n",
     },
     async (root) => {
       await symlink("actual", join(root, "alias"), "dir");
@@ -407,18 +408,21 @@ test("supplied text keeps the path that it was written with", async () => {
       assert.deepEqual(targets(aliased.traces[0]), [
         ["../alias/absent.mjs", fileId(root, "actual/absent.mjs")],
       ]);
-      // Windows drops the link and the ".." after it, and has no file name
-      // that ends in a control character.
-      if (platform === "win32") return;
       await symlink(normalize("actual/nested"), join(root, "link"), "dir");
       const linked = await build(`${root}/link/../absent.mjs`, {
         source: 'import "./value.js";\n',
       });
       assert.equal(linked.stderr, "");
+      // Windows drops the link and the ".." after it from the text.
+      const directory = platform === "win32" ? root : join(root, "actual");
       assert.equal(
         linked.traces[0]?.roots[0]?.canonicalId,
-        fileId(root, "actual/absent.mjs"),
+        fileId(directory, "absent.mjs"),
       );
+      assert.deepEqual(targets(linked.traces[0]), [
+        ["./value.js", fileId(directory, "value.js")],
+      ]);
+      if (platform === "win32") return;
       // A URL would trim the last character and name the file beside it.
       const similar = await build(`${root}/main.mjs\u0001`, {
         source: 'import "./main.mjs";\n',
