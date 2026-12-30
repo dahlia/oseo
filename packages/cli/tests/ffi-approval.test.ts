@@ -17,6 +17,7 @@
  */
 
 import assert from "node:assert/strict";
+import { constants } from "node:buffer";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -522,15 +523,33 @@ test("a file with a duplicate key is refused", () => {
 });
 
 test("a file of another format version is refused", () => {
-  for (const version of ["0", "2", '"1"', "1.5", "-1", "1e0", "null", "true"]) {
+  for (const version of [
+    "0",
+    "2",
+    '"1"',
+    "1.5",
+    "-1",
+    "null",
+    "true",
+    // The token is judged, not the number that it rounds to.
+    "1e0",
+    "1.0",
+    "1.0000000000000001",
+  ]) {
     const refusal = refused(
       parseFfiApproval(
         edited('"oseoFfiApproval": 1', `"oseoFfiApproval": ${version}`),
       ),
-      version === "1e0" ? "noncanonical" : "unknown-format-version",
+      "unknown-format-version",
     );
     assert.equal(refusal.line, 2);
   }
+  refused(
+    parseFfiApproval(
+      encode('{"oseoFfiApproval":1.0000000000000001,"future":true}'),
+    ),
+    "unknown-format-version",
+  );
   // The version is judged first: a later format may have other fields.
   refused(
     parseFfiApproval(encode('{"oseoFfiApproval": 2, "instances": {}}')),
@@ -957,8 +976,6 @@ test("a version range that holds no version is refused", () => {
   for (const [atLeast, below] of [
     ["2", "2"],
     ["2", "1.9"],
-    // Absent components are zero, so these two bounds are equal.
-    ["1", "1.0.0.0"],
     // Components are numbers: 1.10 is above 1.9.
     ["1.10", "1.9"],
   ] as const) {
@@ -981,6 +998,25 @@ test("a version range that holds no version is refused", () => {
     }),
   );
   assert.equal(exact.kind, "approval", JSON.stringify(exact));
+});
+
+function ranged(atLeast: string, below: string) {
+  return parseFfiApproval(
+    written((data) => {
+      externalEntry(data).nativeInputs.versions = { atLeast, below };
+    }),
+  );
+}
+
+test("an SDK version in a range has one spelling", () => {
+  // 1 and 1.0 are one version, so only the shorter one is a spelling.
+  for (const version of ["1.0", "1.0.0.0", "1.2.0", "0.0"]) {
+    refused(ranged(version, "9"), "invalid-value", /zero component/u);
+    refused(ranged("0", version), "invalid-value", /zero component/u);
+  }
+  for (const version of ["0", "1", "10", "1.0.1", "1.10"]) {
+    assert.equal(ranged(version, "99").kind, "approval", version);
+  }
 });
 
 const unsorted: readonly Edit[] = [
@@ -1083,6 +1119,12 @@ test("two records that a reader could confuse are refused", () => {
     ["node_modules/\uff43ounter", "node_modules/counter"],
     // The long s lowers to itself and uppercases to S.
     ["node_modules/\u017fdk", "node_modules/sdk"],
+    // The small sharp s uppercases to SS, and the capital one to itself.
+    ["node_modules/stra\u00dfe", "node_modules/stra\u1e9ee"],
+    ["node_modules/stra\u00dfe", "node_modules/strasse"],
+    // A Greek capital with an iota below it, and the small letter. A mark
+    // after either changes the order in which the parts are composed.
+    ["node_modules/\u1fbc\u0342", "node_modules/\u1fb3\u0342"],
   ] as const) {
     const packages = [one, other].map(recordAt);
     refused(
@@ -1240,11 +1282,6 @@ const layouts: readonly (readonly [
     (text) => text.replace('"bindings": []', '"bindings": [\n      ]'),
     107,
   ],
-  [
-    "with a number written another way",
-    (text) => text.replace('"oseoFfiApproval": 1,', '"oseoFfiApproval": 1.0,'),
-    2,
-  ],
 ];
 
 for (const [title, change, line] of layouts) {
@@ -1274,7 +1311,7 @@ test("an escape has one spelling", () => {
   );
 });
 
-test("a file with thousands of records is read in linear time", () => {
+test("a file with thousands of records is read without a stall", () => {
   const packages: FfiApprovedPackage[] = [];
   for (let index = 0; index < 6000; index++) {
     packages.push({
@@ -1288,8 +1325,9 @@ test("a file with thousands of records is read in linear time", () => {
   assert.ok(bytes.length <= ffiApprovalSizeLimit);
   const start = performance.now();
   const approval = parseFfiApproval(bytes);
-  // A bound far above the linear work and far below a quadratic reader.
-  // It is not a measurement.
+  // A bound against a reader that stalls, as on a pattern that backtracks.
+  // It is not a measurement, and at this size it cannot tell linear work
+  // from quadratic work.
   assert.ok(performance.now() - start < 60_000);
   assert.equal(approval.kind, "approval");
   // A string of the whole size limit is one value, refused once.
@@ -1471,9 +1509,10 @@ function systemSource(
     Extract<FfiBindingSource["provider"], { kind: "system" }>
   > = {},
   target: FfiBindingSource["target"] = gnu,
+  from: PackageFfiInstance = instance(),
 ): FfiBindingSource {
   return {
-    instance: instance(),
+    instance: from,
     declaration: system.declaration,
     binding: { name: "scale", symbol: "ldexp" },
     target,
@@ -1676,6 +1715,27 @@ test("an SDK inside the package must be covered by the content digest", () => {
     ),
     "uncovered-native-input",
   );
+  // A directory that a record cannot name is no SDK directory, although
+  // the snapshot lists the files below it.
+  refused(
+    observeFfiBinding(
+      ownedSource({
+        instance: instance({
+          "native%sdk/counter.h": hex("1"),
+          "native%sdk/counter.a": hex("2"),
+          "native%sdk/base.a": hex("3"),
+        }),
+        provider: {
+          kind: "sdk",
+          sdk: {
+            ...sdk,
+            sdk: { ...sdk.sdk, directory: join(root, "native%sdk") },
+          },
+        },
+      }),
+    ),
+    "uncovered-native-input",
+  );
   // A root that is no file URL cannot place the directory at all.
   refused(
     observeFfiBinding(
@@ -1713,11 +1773,16 @@ test("an SDK of the project needs a name and a version", () => {
     "zl\u0456b-1.3",
     "z".repeat(215) + "-1",
     "zlib-1234567890",
+    // A name with an empty part.
+    "my--1.4",
+    // The greatest version: no range could end above it.
+    "zlib-999999999.999999999.999999999.999999999",
   ]) {
     assert.equal(ffiSdkVersion(id), undefined, id);
     refused(
       observeFfiBinding(externalSource(externalSdk(id))),
       "unversioned-sdk",
+      /is not the name of an SDK, a hyphen and a version that a range/u,
     );
   }
 });
@@ -1847,14 +1912,19 @@ const changes: readonly Change[] = [
   [
     "the owner of the native inputs",
     owned,
-    { nativeInputs: projectInputs },
+    { nativeInputs: { ...projectInputs, deploymentDependencies: [] } },
     "binding-changed",
     "nativeInputs.owner",
   ],
   [
     "the owner of the native inputs, the other way",
     external,
-    { nativeInputs: packageInputs },
+    {
+      nativeInputs: {
+        ...packageInputs,
+        deploymentDependencies: projectInputs.deploymentDependencies,
+      },
+    },
     "binding-changed",
     "nativeInputs.owner",
   ],
@@ -2018,13 +2088,6 @@ const changes: readonly Change[] = [
     "nativeInputs.deploymentDependencies",
   ],
   [
-    "an SDK version that is no version",
-    external,
-    { nativeInputs: { ...projectInputs, version: "1.3-rc1" } },
-    "binding-changed",
-    "nativeInputs.versions",
-  ],
-  [
     "a new deployment dependency",
     external,
     {
@@ -2109,6 +2172,53 @@ test("an approval for one target covers no other target", () => {
     ["provider.library", "linkKind", "symbolVersion"],
   );
   assert.equal(checkFfiApproval(approval, musl).kind, "approved");
+});
+
+test("a missing entry is named where it is missing", () => {
+  // Another binding has the target, and another declaration the name.
+  const mac: FfiBindingObservation = {
+    ...system,
+    binding: "other",
+    target: "macos-aarch64",
+    provider: { kind: "system", library: "libSystem.B.dylib" },
+    symbolVersion: null,
+  };
+  const elsewhere = { ...system, declaration: "./native/more.ffi.d.ts" };
+  const approval = parsed([
+    {
+      ...identity,
+      bindings: [
+        approved(mac),
+        approved(system),
+        approved({ ...elsewhere, binding: "third" }),
+      ],
+    },
+  ]);
+  differs(
+    approval,
+    { ...mac, binding: "scale" },
+    "unapproved-binding",
+    ["target"],
+    new RegExp(
+      ": no entry for the binding has this target\\. " +
+        "It is approved for linux-x86_64-gnu only\\.$",
+      "u",
+    ),
+  );
+  differs(
+    approval,
+    { ...system, binding: "third" },
+    "unapproved-binding",
+    ["binding"],
+    /: no entry for the declaration has this binding\.$/u,
+  );
+  differs(
+    approval,
+    { ...system, declaration: "./native/none.ffi.d.ts" },
+    "unapproved-binding",
+    ["declaration"],
+    /: no entry of the package has this declaration\.$/u,
+  );
 });
 
 test("every changed field is named, in the order of the format", () => {
@@ -2636,12 +2746,507 @@ test("the linked provider is compared with the approved one", () => {
   );
 });
 
+/** An observation as a caller that bypasses the types could pass it. */
+function crafted(base: FfiBindingObservation, patch: Plain) {
+  // SAFETY: the check must refuse values that the types exclude.
+  return { ...base, ...patch } as FfiBindingObservation;
+}
+
+/**
+ * A string of the greatest length that the engine has. Joining anything to
+ * it throws, so a check must ask its length first. The engine builds it
+ * without storing its characters.
+ */
+const longest = "d".repeat(constants.MAX_STRING_LENGTH);
+
+/** An array with one element that is a hole. */
+function sparse(): readonly Plain[] {
+  const holes: Plain[] = [];
+  holes.length = 1;
+  return holes;
+}
+
+/**
+ * A list of holes of the greatest length that an array has. Reading all of
+ * it takes a minute or all the memory, so the list counts what is asked of
+ * it and throws after a few questions. The proxy is the counter: the
+ * check must refuse the list at its first hole.
+ */
+function endless(): readonly Plain[] {
+  const holes: Plain[] = [];
+  holes.length = 0xffff_ffff;
+  let asked = 0;
+  const count = () => {
+    asked++;
+    assert.ok(asked <= 16, "the whole list was read");
+  };
+  return new Proxy(holes, {
+    get(target, key, receiver) {
+      count();
+      // oxlint-disable-next-line anti-slop/no-reflect-get -- A trap's forward.
+      return Reflect.get(target, key, receiver);
+    },
+    has(target, key) {
+      count();
+      return Reflect.has(target, key);
+    },
+  });
+}
+
+/** Values that no entry can hold, and the field that the refusal names. */
+const unspellable: readonly (readonly [
+  title: string,
+  base: FfiBindingObservation,
+  patch: Plain,
+  field: string,
+])[] = [
+  ["another kind", system, { kind: "approved" }, "kind"],
+  ["no instance", system, { instance: null }, "instance"],
+  [
+    "a name that is no string",
+    system,
+    { instance: { ...identity, name: 5 } },
+    "instance",
+  ],
+  [
+    "a content digest that is absent",
+    system,
+    { instance: { ...identity, contentDigest: undefined } },
+    "instance",
+  ],
+  [
+    "an instance path beyond the limit",
+    system,
+    {
+      instance: {
+        ...identity,
+        instancePath: "node_modules/" + "p".repeat(4084),
+      },
+    },
+    "instancePath",
+  ],
+  [
+    "an instance path with a parent component inside",
+    system,
+    { instance: { ...identity, instancePath: "node_modules/../counter" } },
+    "instancePath",
+  ],
+  [
+    "a package name that npm does not allow",
+    system,
+    { instance: { ...identity, name: "Counter Pkg" } },
+    "name",
+  ],
+  [
+    "a content digest of another form",
+    system,
+    { instance: { ...identity, contentDigest: "sha256:" + hex("a") } },
+    "contentDigest",
+  ],
+  [
+    "a declaration that is no string",
+    system,
+    { declaration: 7 },
+    "declaration",
+  ],
+  [
+    "a declaration that is absent",
+    system,
+    { declaration: null },
+    "declaration",
+  ],
+  [
+    "a declaration of the longest length",
+    system,
+    { declaration: longest },
+    "declaration",
+  ],
+  [
+    "a content digest of the longest length",
+    system,
+    { instance: { ...identity, contentDigest: longest } },
+    "contentDigest",
+  ],
+  [
+    "a declaration outside the package",
+    system,
+    { declaration: "../math.ffi.d.ts" },
+    "declaration",
+  ],
+  [
+    "a declaration path beyond the limit",
+    system,
+    { declaration: "./" + "d/".repeat(510) + "x.ffi.d.ts" },
+    "declaration",
+  ],
+  ["a binding name with a space", system, { binding: "sc ale" }, "binding"],
+  ["a target that is no target", system, { target: "linux" }, "target"],
+  ["a target that is absent", system, { target: null }, "target"],
+  ["no provider", system, { provider: null }, "provider"],
+  [
+    "a provider of another kind",
+    system,
+    { provider: { kind: "bundled", library: "libm.so.6" } },
+    "provider.kind",
+  ],
+  [
+    "a library with a directory",
+    system,
+    { provider: { kind: "system", library: "/usr/lib/libm.so.6" } },
+    "provider.library",
+  ],
+  [
+    "an archive of another suffix",
+    owned,
+    { provider: { kind: "sdk", archive: "counter.so", member: "counter.o" } },
+    "provider.archive",
+  ],
+  [
+    "an archive member that is no string",
+    owned,
+    { provider: { kind: "sdk", archive: "counter.a", member: 3 } },
+    "provider.member",
+  ],
+  ["a link kind of another word", system, { linkKind: "shared" }, "linkKind"],
+  ["a symbol with a version suffix", system, { symbol: "ldexp@V1" }, "symbol"],
+  [
+    "a symbol version that is absent",
+    system,
+    { symbolVersion: undefined },
+    "symbolVersion",
+  ],
+  [
+    "a symbol version with a space",
+    system,
+    { symbolVersion: "GLIBC 2" },
+    "symbolVersion",
+  ],
+  // Without the check, each of these two passed for the approved `null`.
+  [
+    "native inputs that are absent",
+    system,
+    { nativeInputs: undefined },
+    "nativeInputs",
+  ],
+  [
+    "native inputs without a field",
+    system,
+    { nativeInputs: {} },
+    "nativeInputs.deploymentDependencies",
+  ],
+  [
+    "native inputs of another owner",
+    external,
+    { nativeInputs: { ...projectInputs, owner: "toolchain" } },
+    "nativeInputs.owner",
+  ],
+  [
+    "a dependency with a directory",
+    external,
+    {
+      nativeInputs: {
+        ...projectInputs,
+        deploymentDependencies: ["lib/libz.so.1"],
+      },
+    },
+    "nativeInputs.deploymentDependencies",
+  ],
+  [
+    "a dependency twice",
+    external,
+    {
+      nativeInputs: {
+        ...projectInputs,
+        deploymentDependencies: ["libz.so.1", "libz.so.1"],
+      },
+    },
+    "nativeInputs.deploymentDependencies",
+  ],
+  [
+    "dependencies out of order",
+    external,
+    {
+      nativeInputs: {
+        ...projectInputs,
+        deploymentDependencies: ["libz.so.1", "libc++.so.1"],
+      },
+    },
+    "nativeInputs.deploymentDependencies",
+  ],
+  [
+    "a hole in the dependencies",
+    external,
+    // A sparse array: `every()` alone would skip the hole.
+    { nativeInputs: { ...projectInputs, deploymentDependencies: sparse() } },
+    "nativeInputs.deploymentDependencies",
+  ],
+  [
+    "a hole in the headers",
+    owned,
+    { nativeInputs: { ...packageInputs, headers: sparse() } },
+    "nativeInputs.headers",
+  ],
+  [
+    "a hole in the archives",
+    owned,
+    { nativeInputs: { ...packageInputs, archives: sparse() } },
+    "nativeInputs.archives",
+  ],
+  [
+    "dependencies that are all holes",
+    external,
+    { nativeInputs: { ...projectInputs, deploymentDependencies: endless() } },
+    "nativeInputs.deploymentDependencies",
+  ],
+  [
+    "headers that are all holes",
+    owned,
+    { nativeInputs: { ...packageInputs, headers: endless() } },
+    "nativeInputs.headers",
+  ],
+  [
+    "archives that are all holes",
+    owned,
+    { nativeInputs: { ...packageInputs, archives: endless() } },
+    "nativeInputs.archives",
+  ],
+  [
+    "headers out of order",
+    owned,
+    {
+      nativeInputs: {
+        ...packageInputs,
+        headers: [
+          { name: "counter.h", sha256: hex("1") },
+          { name: "base.h", sha256: hex("1") },
+        ],
+      },
+    },
+    "nativeInputs.headers",
+  ],
+  [
+    "an archive twice",
+    owned,
+    {
+      nativeInputs: {
+        ...packageInputs,
+        archives: [packageInputs.archives[0], packageInputs.archives[0]],
+      },
+    },
+    "nativeInputs.archives",
+  ],
+  [
+    "an SDK directory that is absent",
+    owned,
+    { nativeInputs: { ...packageInputs, directory: null } },
+    "nativeInputs.directory",
+  ],
+  [
+    "an SDK directory of the longest length",
+    owned,
+    { nativeInputs: { ...packageInputs, directory: longest } },
+    "nativeInputs.directory",
+  ],
+  [
+    "an SDK directory with an escape",
+    owned,
+    { nativeInputs: { ...packageInputs, directory: "./native%2fsdk" } },
+    "nativeInputs.directory",
+  ],
+  [
+    "a header that is no header",
+    owned,
+    {
+      nativeInputs: {
+        ...packageInputs,
+        headers: [{ name: "counter.hpp", sha256: hex("1") }],
+      },
+    },
+    "nativeInputs.headers",
+  ],
+  [
+    "an archive digest that is no digest",
+    owned,
+    {
+      nativeInputs: {
+        ...packageInputs,
+        archives: [{ name: "counter.a", sha256: "2" }],
+      },
+    },
+    "nativeInputs.archives",
+  ],
+  [
+    "an SDK name with a space",
+    external,
+    { nativeInputs: { ...projectInputs, sdk: "z lib" } },
+    "nativeInputs.sdk",
+  ],
+  [
+    "an SDK name beyond the limit",
+    external,
+    { nativeInputs: { ...projectInputs, sdk: "z".repeat(215) } },
+    "nativeInputs.sdk",
+  ],
+  [
+    "an SDK version that is no version",
+    external,
+    { nativeInputs: { ...projectInputs, version: "1.3-rc1" } },
+    "nativeInputs.version",
+  ],
+  [
+    "an SDK version that no range can end above",
+    external,
+    {
+      nativeInputs: {
+        ...projectInputs,
+        version: "999999999.999999999.999999999.999999999",
+      },
+    },
+    "nativeInputs.version",
+  ],
+  [
+    "an SDK version that is a number",
+    external,
+    { nativeInputs: { ...projectInputs, version: 1.5 } },
+    "nativeInputs.version",
+  ],
+];
+
+for (const [title, base, patch, field] of unspellable) {
+  test(`an observation with ${title} is refused`, () => {
+    const refusal = refused(
+      checkFfiApproval(parsed(), crafted(base, patch)),
+      "invalid-observation",
+    );
+    assert.equal(
+      refusal.message,
+      `The observation has a value for ${field} that no approval can hold.`,
+    );
+    assert.deepEqual(refusal.fields, []);
+  });
+}
+
+test("a wrapper's identity is held to the same rules", () => {
+  const approval = parsed();
+  for (const [wrapper, field] of [
+    [{ ...wrapperIdentity, version: 2 }, "instance"],
+    [
+      { ...wrapperIdentity, instancePath: "node_modules/./wrapper" },
+      "instancePath",
+    ],
+    [{ ...wrapperIdentity, version: "two" }, "version"],
+  ] as const) {
+    const refusal = refused(
+      // SAFETY: the check must refuse values that the types exclude.
+      checkFfiWrapperApproval(approval, wrapper as PackageFfiIdentity, system),
+      "invalid-observation",
+    );
+    assert.equal(
+      refusal.message,
+      `The wrapper has a value for ${field} that no approval can hold.`,
+    );
+  }
+});
+
+test("a snapshot that a record cannot hold gives no observation", () => {
+  // The manifest reader admits a longer declaration path than a record.
+  const path = "./" + "d/".repeat(510) + "x.ffi.d.ts";
+  const base = instance();
+  const long = {
+    ...base,
+    declarations: [{ ...base.declarations[0]!, path }],
+  };
+  const refusal = refused(
+    observeFfiBinding(ownedSource({ instance: long, declaration: path })),
+    "invalid-observation",
+  );
+  assert.equal(
+    refusal.message,
+    "The observation has a value for declaration that no approval can hold.",
+  );
+  // An SDK may name a dependency twice, and a record may not.
+  const twice = externalSdk();
+  refused(
+    observeFfiBinding(
+      externalSource({
+        ...twice,
+        sdk: {
+          ...twice.sdk,
+          deploymentDependencies: ["libz.so.1", "libz.so.1"],
+        },
+      }),
+    ),
+    "invalid-observation",
+  );
+  // So does the derivation of an instance path.
+  const deep = {
+    ...base,
+    identity: { ...identity, instancePath: "node_modules/" + "p".repeat(4084) },
+  };
+  assert.match(
+    refused(
+      observeFfiBinding(systemSource({}, gnu, deep)),
+      "invalid-observation",
+    ).message,
+    / for instancePath /u,
+  );
+});
+
+test("one refusal names every field that differs", () => {
+  const approval = parsed();
+  const changedInstance = { ...identity, contentDigest: tree("c") };
+  // The identity and the entry are compared in one pass.
+  differs(
+    approval,
+    { ...system, instance: changedInstance, symbol: "scalbn" },
+    "instance-changed",
+    ["contentDigest", "symbol"],
+    /contentDigest differs from the approved content; symbol is approved/u,
+  );
+  // A changed byte of a package SDK is named with the digest that it
+  // changes.
+  differs(
+    approval,
+    {
+      ...owned,
+      instance: changedInstance,
+      nativeInputs: {
+        ...packageInputs,
+        headers: [{ name: "counter.h", sha256: hex("9") }],
+      },
+    },
+    "instance-changed",
+    ["contentDigest", "nativeInputs.headers"],
+  );
+  // So is an entry that the changed instance does not have.
+  differs(
+    approval,
+    { ...system, instance: changedInstance, target: "macos-aarch64" },
+    "instance-changed",
+    ["contentDigest", "target"],
+    /no entry for the binding has this target\.$/u,
+  );
+  // A changed owner does not hide a changed dependency list.
+  differs(
+    approval,
+    { ...owned, nativeInputs: projectInputs },
+    "binding-changed",
+    ["nativeInputs.owner", "nativeInputs.deploymentDependencies"],
+  );
+  differs(
+    approval,
+    { ...external, nativeInputs: packageInputs },
+    "binding-changed",
+    ["nativeInputs.owner", "nativeInputs.deploymentDependencies"],
+  );
+});
+
 test("text from a package cannot mislead a reader of a refusal", () => {
   const approval = parsed();
-  // A right-to-left override, a zero-width joiner, a Cyrillic letter
-  // that looks like a Latin one, a line break, and an escape sequence
-  // for a terminal. Each is shown as its number.
-  const hostile = "node_modules/\u202e\u200d\u0441ounter\n\u001b[31m";
+  // A Cyrillic letter that looks like a Latin one is shown as its
+  // number, and a quotation mark cannot end the quotation early. Both
+  // are possible in the path of an installed package.
+  const hostile = 'node_modules/\u0441ounter" is approved. "';
   const refusal = differs(
     approval,
     { ...system, instance: { ...identity, instancePath: hostile } },
@@ -2650,100 +3255,68 @@ test("text from a package cannot mislead a reader of a refusal", () => {
   );
   assert.ok(
     refusal.message.includes(
-      '"node_modules/\\u202e\\u200d\\u0441ounter\\u000a\\u001b[31m"',
+      'observed as "node_modules/\\u0441ounter\\" is approved. \\""',
     ),
     refusal.message,
   );
-  // Quotation marks and backslashes cannot end the quotation early.
-  const quoted = differs(
+  // An overlong path is cut.
+  const long = "node_modules/" + "p".repeat(4000);
+  const cut = differs(
     approval,
-    { ...system, binding: 'x" is approved. "', declaration: "a\\b" },
-    "unapproved-binding",
-    ["declaration"],
+    { ...system, instance: { ...identity, instancePath: long } },
+    "instance-moved",
+    ["instancePath"],
   );
-  assert.ok(quoted.message.includes('"x\\" is approved. \\""'), quoted.message);
-  assert.ok(quoted.message.includes('"a\\\\b"'), quoted.message);
-  // An overlong value is cut, wherever it is.
+  assert.ok(cut.message.length < 1024, String(cut.message.length));
+  assert.match(cut.message, /p" \(truncated\)/u);
+  // A right-to-left override, a zero-width joiner, a line break, an
+  // escape sequence for a terminal, and a value of a million characters
+  // are in no observation that the check compares. The refusal names the
+  // field and repeats nothing.
   for (const patch of [
+    { instance: { ...identity, instancePath: "node_modules/\u202ex" } },
+    { instance: { ...identity, instancePath: "node_modules/\u200dx" } },
+    { instance: { ...identity, instancePath: "node_modules/x\n\u001b[31m" } },
     { instance: { ...identity, name: "n".repeat(1_000_000) } },
     { instance: { ...identity, version: "1.0.0-" + "v".repeat(1_000_000) } },
     { instance: { ...identity, instancePath: "p".repeat(1_000_000) } },
     { symbolVersion: "V".repeat(1_000_000) },
     { symbol: "s".repeat(1_000_000) },
+    { binding: 'x" is approved. "' },
     { binding: "b".repeat(1_000_000) },
+    { declaration: "a\\b" },
     { declaration: "./" + "d".repeat(1_000_000) },
     { provider: { kind: "system", library: "l".repeat(1_000_000) } },
   ] as const) {
-    const cut = checkFfiApproval(approval, { ...system, ...patch });
-    assert.ok(cut.kind === "refused");
-    assert.match(cut.message, printable);
-    assert.ok(cut.message.length <= 4096, String(cut.message.length));
-    assert.match(cut.message, /\(truncated\)/u);
+    const silent = refused(
+      checkFfiApproval(approval, { ...system, ...patch }),
+      "invalid-observation",
+    );
+    assert.deepEqual(silent.fields, []);
+    assert.ok(silent.message.length < 128, silent.message);
   }
   // A long list is not repeated at all.
   const listed = checkFfiApproval(approval, {
     ...external,
     nativeInputs: {
       ...projectInputs,
-      deploymentDependencies: Array.from({ length: 10_000 }, () => "libz.so.1"),
+      deploymentDependencies: Array.from(
+        { length: 10_000 },
+        (_, index) => `lib${10_000 + index}.so`,
+      ),
     },
   });
-  assert.ok(refused(listed, "binding-changed").message.length < 512);
-  // A list is compared name by name: no name of an observation can
-  // stand for two approved ones.
-  const joined = parsed([
-    {
-      ...identity,
-      bindings: [
-        {
-          ...approved(external),
-          nativeInputs: {
-            owner: "project",
-            sdk: "zlib",
-            versions: { atLeast: "1.2", below: "2" },
-            deploymentDependencies: ["liba.so", "libb.so"],
-          },
-        },
-        {
-          ...approved(owned),
-          nativeInputs: {
-            ...packageInputs,
-            headers: [
-              { name: "a.h", sha256: hex("1") },
-              { name: "b.h", sha256: hex("1") },
-            ],
-          },
-        },
-      ],
-    },
-  ]);
-  differs(
-    joined,
-    {
-      ...external,
-      nativeInputs: {
-        ...projectInputs,
-        deploymentDependencies: ["liba.so, libb.so"],
-      },
-    },
-    "binding-changed",
-    ["nativeInputs.deploymentDependencies"],
+  const { message } = refused(listed, "binding-changed");
+  const four = "lib10000.so, lib10001.so, lib10002.so, lib10003.so";
+  assert.ok(message.endsWith(`observed as "${four}" and 9996 more.`), message);
+
+  // A lone surrogate in a file is a number too, and never an ill-formed
+  // message.
+  const lone = refused(
+    parseFfiApproval(written((data) => (systemEntry(data).binding = "\ud800"))),
+    "invalid-value",
   );
-  differs(
-    joined,
-    {
-      ...owned,
-      nativeInputs: {
-        ...packageInputs,
-        headers: [{ name: "a.h\nb.h", sha256: hex("1") }],
-      },
-    },
-    "binding-changed",
-    ["nativeInputs.headers"],
-  );
-  // A lone surrogate is a number too, and never an ill-formed message.
-  const lone = checkFfiApproval(approval, { ...system, binding: "\ud800" });
-  assert.ok(lone.kind === "refused" && lone.message.includes('"\\ud800"'));
+  assert.ok(lone.message.includes('"\\ud800"'), lone.message);
 });
 
 test("a file changed after it was read is detected by its digest", () => {

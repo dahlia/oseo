@@ -18,15 +18,16 @@
 
 /**
  * The mutation check of F7-02. Each mutation removes or weakens one check
- * in packages/cli/src/ffi-approval.ts. The package tests in
+ * in packages/cli/src/ffi-approval.ts, or one check of the composition in
+ * tests/user-ffi-approval.test.ts. The package tests in
  * packages/cli/tests/ffi-approval.test.ts must then fail in the test named
  * for that check. A mutation that also names a native test must fail that
  * test in tests/user-ffi-approval.test.ts as well, where the same check
  * stops a composed build.
  *
- * The script edits the source file in place, one mutation at a time, and
- * writes the original back after every run and when it is interrupted. Run
- * it from the repository root on a tree where that file is committed, so
+ * The script edits those two files in place, one mutation at a time, and
+ * writes the originals back after every run and when it is interrupted. Run
+ * it from the repository root on a tree where both are committed, so
  * `git checkout` can recover it whatever happens:
  *
  *     node docs/evidence/ffi-rollout/f7-02/mutations.ts
@@ -64,6 +65,21 @@ const never = "if (false) {";
 const builds = "each change stops the build";
 const range = "reused inside the approved range only";
 const cross = "links for that target";
+
+/** Remove one rule from the check of an observation's own values. */
+function unspelled(
+  what: string,
+  find: string,
+  replace: string,
+  test: string,
+): Mutation {
+  return {
+    check: "Observation " + what,
+    find,
+    replace,
+    test: `an observation with ${test.replace(/^with /u, "")} is refused`,
+  };
+}
 
 /** Remove one `...changed(...)` line from the comparison of a binding. */
 function field(
@@ -163,6 +179,12 @@ const mutations: readonly Mutation[] = [
     test: "another format version",
   },
   {
+    check: "Format version in another spelling of the number",
+    find: "String(value) === digits ? value : Number.NaN",
+    replace: "value",
+    test: "another format version",
+  },
+  {
     check: "Unknown field",
     find: "if (!keys.includes(key)) {",
     replace: never,
@@ -242,8 +264,8 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "SDK directory that is the package itself",
-    find: 'return path.length > 2 && isDeclarationPath(path + "/x.ffi.d.ts");',
-    replace: 'return isDeclarationPath(path + "/x.ffi.d.ts");',
+    find: "    path.length > 2 &&\n",
+    replace: "",
     test: "an SDK directory that is the package",
   },
   {
@@ -304,7 +326,7 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "Overlong declaration path",
-    find: "path.length <= 1024 &&",
+    find: "if (path.length > declarationPathLimit) return false;",
     replace: "",
     test: "a declaration with an overlong path",
   },
@@ -347,9 +369,21 @@ const mutations: readonly Mutation[] = [
   {
     check: "Unicode form in the comparison of two paths",
     find:
-      'return path.normalize("NFKC").toUpperCase().toLowerCase()' +
-      '.normalize("NFKC");',
+      'return caseless(caseless(path.normalize("NFD")).normalize("NFKD"))' +
+      '.normalize(\n    "NFKD",\n  );',
     replace: "return path.toLowerCase();",
+    test: "a reader could confuse",
+  },
+  {
+    check: "Capital sharp s in the comparison of two paths",
+    find: 'caseless(caseless(path.normalize("NFD")).normalize("NFKD"))',
+    replace: 'caseless(path.normalize("NFD")).normalize("NFKD")',
+    test: "a reader could confuse",
+  },
+  {
+    check: "Order of marks in the comparison of two paths",
+    find: 'caseless(path.normalize("NFD"))',
+    replace: 'caseless(path.normalize("NFKC"))',
     test: "a reader could confuse",
   },
   {
@@ -511,8 +545,14 @@ const mutations: readonly Mutation[] = [
     test: "needs a name and a version",
   },
   {
+    check: "SDK version that no range can end above",
+    find: "sdkVersion.test(version) && version !== greatestVersion",
+    replace: "sdkVersion.test(version)",
+    test: "needs a name and a version",
+  },
+  {
     check: "Grammar of an SDK version",
-    find: "sdkName.test(name) && sdkVersion.test(version)",
+    find: "sdkName.test(name) && isSdkVersion(version)",
     replace: "sdkName.test(name)",
     test: "needs a name and a version",
   },
@@ -553,8 +593,8 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "Changed package content, name or version",
-    find: "const differences = identityChanged(entry, observed);",
-    replace: "const differences: readonly Difference[] = [];",
+    find: "differences: identityChanged(entry, observed),",
+    replace: "differences: [],",
     test: "a change to package content names contentDigest",
     native: builds,
   },
@@ -634,17 +674,57 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "Native inputs that appear or are gone",
-    find: "return approved == null && observed == null\n",
+    find: "return approved === null && observed === null\n",
     replace: "return true\n",
     test: "native inputs that are gone",
   },
   {
     check: "Changed owner of the native inputs",
-    find:
-      'return changed("nativeInputs.owner", approved.owner, ' +
-      "observed.owner);",
-    replace: "return [];",
+    find: '...changed("nativeInputs.owner", approved.owner, observed.owner),',
+    replace: "",
     test: "a change to the owner of the native inputs names",
+  },
+  {
+    check: "Changed dependencies beside a changed owner",
+    find: "observed.owner),\n    ...dependencyChange,\n  ];",
+    replace: "observed.owner),\n  ];",
+    test: "one refusal names every field",
+  },
+  {
+    check: "Entry compared when the instance changed",
+    find: "      ...found.differences,\n      ...differences,\n",
+    replace: "      ...found.differences,\n",
+    test: "one refusal names every field",
+  },
+  {
+    check: "Place of a missing entry in a message",
+    find:
+      '? "for the binding"\n        : field === "binding"\n' +
+      '          ? "for the declaration"\n          : "of the package";',
+    replace: '? "of the package"\n        : "of the package";',
+    test: "named where it is missing",
+  },
+  {
+    check: "Missing entry named with a changed instance",
+    find:
+      "    if (found.differences.length > 0) {\n" +
+      "      // A changed instance is named first",
+    replace: "    if (false) {\n      // A changed instance is named first",
+    test: "one refusal names every field",
+  },
+  {
+    check: "Wrapper whose identity changed",
+    find:
+      "  if (found.differences.length > 0) {\n" +
+      '    return differing("wrapper-changed"',
+    replace: '  if (false) {\n    return differing("wrapper-changed"',
+    test: "a wrapper needs its own record",
+  },
+  {
+    check: "Bound on the names of one list in a message",
+    find: 'quote(names.slice(0, listLimit).join(", ")) +',
+    replace: 'quote(names.join(", ")) +',
+    test: "cannot mislead a reader",
   },
   {
     check: "Changed SDK directory",
@@ -708,12 +788,6 @@ const mutations: readonly Mutation[] = [
     "a change to the SDK name names nativeInputs.sdk",
     range,
   ),
-  {
-    check: "SDK version that is no version",
-    find: "sdkVersion.test(observed.version) &&",
-    replace: "",
-    test: "an SDK version that is no version",
-  },
   {
     check: "SDK update below the range",
     find: "compareVersions(observed.version, atLeast) >= 0 &&",
@@ -832,6 +906,266 @@ const mutations: readonly Mutation[] = [
     test: "cannot mislead a reader",
   },
   {
+    check: "Version in a range with a trailing zero component",
+    find: 'if (text(range.get(end)!, "The SDK version").endsWith(".0")) {',
+    replace: never,
+    test: "has one spelling",
+  },
+  {
+    check: "SDK directory that a record cannot name",
+    find: "    !isPackageDirectory(directory) ||\n",
+    replace: "",
+    test: "must be covered by the content digest",
+  },
+  {
+    check: "Snapshot that a record cannot hold",
+    find:
+      'return unspellable(unspellableField(observed), "observation") ?? ' +
+      "observed;",
+    replace: "return observed;",
+    test: "a snapshot that a record cannot hold",
+  },
+  {
+    check: "Observation checked before it is compared",
+    find:
+      "  const malformed = unspellable(unspellableField(observed), " +
+      '"observation");\n  if (malformed != null) return malformed;\n',
+    replace: "",
+    test: "native inputs without a field",
+  },
+  {
+    check: "Wrapper's identity checked before it is compared",
+    find: 'unspellable(unspellableIdentity(wrapper), "wrapper");',
+    replace: "undefined;",
+    test: "a wrapper's identity is held",
+  },
+  unspelled(
+    "of another kind",
+    'if (!isObject(observed) || observed.kind !== "observed") return "kind";',
+    'if (!isObject(observed)) return "kind";',
+    "with another kind",
+  ),
+  unspelled(
+    "whose identity has a value of another type",
+    "!identityNames.every((field) => isString(identity[field]))",
+    "false",
+    "a name that is no string",
+  ),
+  unspelled(
+    "with an instance path beyond the limit",
+    "(field) => identity[field].length > instancePathLimit,",
+    "() => false,",
+    "an instance path beyond the limit",
+  ),
+  unspelled(
+    "with an identity that no build can observe",
+    "  const problem = storedPackageFfiIdentityProblem(identity)?.reason;",
+    "  const problem = undefined;",
+    "an instance path with a parent component inside",
+  ),
+  unspelled(
+    "with a declaration that is no `oseo.ffi` entry",
+    "    !isDeclarationPath(observed.declaration)\n  )\n    return " +
+      '"declaration";',
+    '    false\n  )\n    return "declaration";',
+    "a declaration outside the package",
+  ),
+  unspelled(
+    "with a declaration that is no string",
+    "    !isString(observed.declaration) ||\n",
+    "",
+    "a declaration that is absent",
+  ),
+  unspelled(
+    "with a binding name outside the format",
+    'if (!isNamed(observed.binding, bindingName)) return "binding";',
+    "",
+    "a binding name with a space",
+  ),
+  unspelled(
+    "with a target outside the closed set",
+    "if (!targets.some((name) => name === observed.target)) return " +
+      '"target";',
+    "",
+    "a target that is no target",
+  ),
+  unspelled(
+    "without a provider",
+    'if (!isObject(source)) return "provider";',
+    "",
+    "with no provider",
+  ),
+  unspelled(
+    "with a provider of another kind",
+    'if (source.kind !== "sdk") return "provider.kind";',
+    "",
+    "a provider of another kind",
+  ),
+  unspelled(
+    "with a library name outside the format",
+    "return isNamed(source.library, fileName) ? undefined : " +
+      '"provider.library";',
+    "return undefined;",
+    "a library with a directory",
+  ),
+  unspelled(
+    "with an archive name outside the format",
+    'if (!isNamed(source.archive, archiveName)) return "provider.archive";',
+    "",
+    "an archive of another suffix",
+  ),
+  unspelled(
+    "with an archive member outside the format",
+    "return isNamed(source.member, fileName) ? undefined : " +
+      '"provider.member";',
+    "return undefined;",
+    "an archive member that is no string",
+  ),
+  unspelled(
+    "with a link kind other than dynamic or static",
+    'if (observed.linkKind !== "dynamic" && observed.linkKind !== ' +
+      '"static")\n    return "linkKind";',
+    "",
+    "a link kind of another word",
+  ),
+  unspelled(
+    "with a symbol outside the format",
+    'if (!isNamed(observed.symbol, symbolName)) return "symbol";',
+    "",
+    "a symbol with a version suffix",
+  ),
+  unspelled(
+    "with a symbol version outside the format",
+    "    !isNamed(observed.symbolVersion, symbolVersionName)\n",
+    "    false\n",
+    "a symbol version with a space",
+  ),
+  unspelled(
+    "whose native inputs are no object",
+    'if (!isObject(inputs)) return "nativeInputs";',
+    "",
+    "native inputs that are absent",
+  ),
+  unspelled(
+    "with a deployment dependency outside the format",
+    "if (!isNames(inputs.deploymentDependencies, fileName))\n" +
+      '    return "nativeInputs.deploymentDependencies";',
+    "",
+    "a dependency with a directory",
+  ),
+  unspelled(
+    "with native inputs of an unknown owner",
+    'if (inputs.owner !== "project") return "nativeInputs.owner";',
+    "",
+    "native inputs of another owner",
+  ),
+  unspelled(
+    "with an SDK directory that a record cannot name",
+    "if (!isString(inputs.directory) || " +
+      "!isPackageDirectory(inputs.directory))\n" +
+      '      return "nativeInputs.directory";',
+    "",
+    "an SDK directory with an escape",
+  ),
+  unspelled(
+    "with an SDK directory that is no string",
+    "!isString(inputs.directory) || ",
+    "",
+    "an SDK directory that is absent",
+  ),
+  unspelled(
+    "with an SDK directory too long to be joined",
+    "    path.length <= declarationPathLimit &&\n",
+    "",
+    "an SDK directory of the longest length",
+  ),
+  unspelled(
+    "with a hole in a list of files",
+    "    if (!isObject(file)) return false;\n",
+    "",
+    "a hole in the headers",
+  ),
+  unspelled(
+    "with a dependency twice or out of order",
+    "if (last !== undefined && compareText(last, name) >= 0) return false;",
+    "",
+    "a dependency twice",
+  ),
+  unspelled(
+    "with a list read past its first hole",
+    "    if (!isNamed(name, pattern)) return false;\n",
+    "    if (index in value && !isNamed(name, pattern)) return false;\n",
+    "dependencies that are all holes",
+  ),
+  unspelled(
+    "with a list of files read past its first hole",
+    "    if (!isObject(file)) return false;\n",
+    "    if (!(index in value)) continue;\n" +
+      "    if (!isObject(file)) return false;\n",
+    "headers that are all holes",
+  ),
+  unspelled(
+    "with headers out of order",
+    "!isAscending(fileNames(inputs.headers))",
+    "false",
+    "headers out of order",
+  ),
+  unspelled(
+    "with an archive twice",
+    "new Set(fileNames(inputs.archives)).size !== inputs.archives.length",
+    "false",
+    "an archive twice",
+  ),
+  unspelled(
+    "with a header name outside the format",
+    "!isFiles(inputs.headers, headerName) ||",
+    "false ||",
+    "a header that is no header",
+  ),
+  unspelled(
+    "with an archive entry outside the format",
+    "!isFiles(inputs.archives, archiveName) ||",
+    "false ||",
+    "an archive digest that is no digest",
+  ),
+  unspelled(
+    "with a file digest outside the format",
+    "!isNamed(name, pattern) || !isNamed(sha256, sha256Digest)",
+    "!isNamed(name, pattern)",
+    "an archive digest that is no digest",
+  ),
+  unspelled(
+    "with a file name outside the format",
+    "!isNamed(name, pattern) || !isNamed(sha256, sha256Digest)",
+    "!isNamed(sha256, sha256Digest)",
+    "a header that is no header",
+  ),
+  unspelled(
+    "with an SDK name outside the format",
+    "if (!isNamed(inputs.sdk, sdkName) || inputs.sdk.length > 214)\n" +
+      '    return "nativeInputs.sdk";',
+    "",
+    "an SDK name with a space",
+  ),
+  unspelled(
+    "with an overlong SDK name",
+    "if (!isNamed(inputs.sdk, sdkName) || inputs.sdk.length > 214)",
+    "if (!isNamed(inputs.sdk, sdkName))",
+    "an SDK name beyond the limit",
+  ),
+  unspelled(
+    "with an SDK version outside the format",
+    "return isString(inputs.version) && isSdkVersion(inputs.version)",
+    "return isString(inputs.version)",
+    "an SDK version that is no version",
+  ),
+  unspelled(
+    "with an SDK version that is no string",
+    "return isString(inputs.version) && isSdkVersion(inputs.version)",
+    "return isSdkVersion(inputs.version)",
+    "an SDK version that is a number",
+  ),
+  {
     check: "Digest of the approval file",
     find:
       'return "sha256:" + createHash("sha256").update(bytes)' +
@@ -842,10 +1176,51 @@ const mutations: readonly Mutation[] = [
   },
 ];
 
+/**
+ * One check of the composition in the native test. The test file itself
+ * is changed, because the checks that stop a build between the approval
+ * check and the first C tool belong to the caller and not to the module.
+ */
+interface CompositionMutation {
+  readonly check: string;
+  /** Text that occurs exactly once in the native test file. */
+  readonly find: string;
+  readonly replace: string;
+  /** Part of the name of the native test that must fail. */
+  readonly native: string;
+}
+
+const compositionMutations: readonly CompositionMutation[] = [
+  {
+    check: "Second read of the approval file",
+    find:
+      "if (ffiApprovalDigest((await approvalFile(app)).bytes) !== " +
+      "approval.digest) {",
+    replace: never,
+    native: builds,
+  },
+  {
+    check: "Second snapshot of the package",
+    find:
+      "packageFfiIdentityDifference(instance.identity, again.identity)" +
+      ".length > 0",
+    replace: "false",
+    native: builds,
+  },
+  {
+    check: "Verification of the SDK before the build",
+    find: "    await prepared.verify();\n",
+    replace: "",
+    native: range,
+  },
+];
+
 const original = readFileSync(source, "utf8");
+const originalTests = readFileSync(nativeTests, "utf8");
 
 function restore(): void {
   writeFileSync(source, original);
+  writeFileSync(nativeTests, originalTests);
 }
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
@@ -942,6 +1317,33 @@ try {
           : native == null
             ? "**survived**"
             : `“${native.name}”`) +
+        " |",
+    );
+  }
+  console.log("");
+  console.log(
+    "| Check removed from the composition | Native test that failed |",
+  );
+  console.log("| --- | --- |");
+  for (const mutation of compositionMutations) {
+    if (!mutation.check.includes(only)) continue;
+    if (originalTests.split(mutation.find).length !== 2) {
+      console.log(`| ${mutation.check} | **does not apply** |`);
+      exitStatus = 1;
+      continue;
+    }
+    writeFileSync(
+      nativeTests,
+      originalTests.replace(mutation.find, () => mutation.replace),
+    );
+    const native = failures(nativeTests).find(({ name }) =>
+      name.includes(mutation.native),
+    );
+    restore();
+    if (native == null) exitStatus = 1;
+    console.log(
+      `| ${mutation.check} | ` +
+        (native == null ? "**survived**" : `“${native.name}”`) +
         " |",
     );
   }

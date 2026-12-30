@@ -324,6 +324,14 @@ async function approvalFile(app: string) {
  * of them are approved, build the verified bytes through the root preview.
  */
 async function compose(composition: Composition): Promise<Built | Refused> {
+  const before = processes;
+  const outcome = await composed(composition);
+  // Whatever stops a build stops it before any compiler, linker or probe.
+  if (outcome.kind !== "built") assert.equal(processes, before);
+  return outcome;
+}
+
+async function composed(composition: Composition): Promise<Built | Refused> {
   const { app, staged } = composition;
   const before = processes;
   const { request, instance, prepared, observations } =
@@ -338,11 +346,7 @@ async function compose(composition: Composition): Promise<Built | Refused> {
   for (const seen of observations) {
     if (seen.kind === "refused") return seen;
     const grant = checkFfiApproval(approval, seen);
-    if (grant.kind === "refused") {
-      // A refusal comes before any compiler, linker or probe.
-      assert.equal(processes, before);
-      return grant;
-    }
+    if (grant.kind === "refused") return grant;
     grants.push(grant);
   }
   await composition.afterCheck?.();
@@ -448,7 +452,7 @@ async function approve(
             ? {
                 owner: "project",
                 sdk: nativeInputs.sdk,
-                versions: { atLeast: "1.0", below: "2" },
+                versions: { atLeast: "1", below: "2" },
                 deploymentDependencies: nativeInputs.deploymentDependencies,
               }
             : nativeInputs,
@@ -499,8 +503,14 @@ function builds(result: Built | Refused, stdout = "42\n"): Built {
   const built = ran(result);
   assert.equal(built.result.exitStatus, 0, built.result.stderr);
   assert.equal(built.result.stdout, stdout);
-  // The program that printed it was compiled and linked by this build.
+  linkedAsApproved(built);
+  return built;
+}
+
+/** The build compiled and linked, and the linker chose what was approved. */
+function linkedAsApproved(built: Built): void {
   assert.ok(built.started.length > 0, "the build started no process");
+  assert.ok(built.grants.length > 0);
   for (const grant of built.grants) {
     const linked = built.result.nativeSymbols?.find(
       (entry) => entry.symbol === grant.binding.symbol,
@@ -508,7 +518,6 @@ function builds(result: Built | Refused, stdout = "42\n"): Built {
     assert.equal(linked?.kind, "sdk");
     assert.deepEqual(linkedFfiApprovalDifference(grant.binding, linked), []);
   }
-  return built;
 }
 
 test(
@@ -701,6 +710,23 @@ test(
       });
       await writeFile(join(app, ffiApprovalFileName), approvalText);
 
+      // Nor is a package that changes after the check the package that
+      // was checked.
+      const patchedLate = await compose(
+        composition({
+          afterCheck: () =>
+            writeFile(
+              join(root, "index.js"),
+              packageFiles["index.js"] + "// late\n",
+            ),
+        }),
+      );
+      assert.deepEqual(patchedLate, {
+        kind: "stopped",
+        message: "The package changed.",
+      });
+      await writeFile(join(root, "index.js"), packageFiles["index.js"]);
+
       // The approval file may not lie inside a package that it approves.
       const inside = ffiApprovalLocationProblem(
         await readApproval(app),
@@ -813,13 +839,13 @@ test(
         version: "1.0",
         deploymentDependencies: [],
       });
-      // The range is 1.0 to below 2.
+      // The range is 1 to below 2.
       await approve(app, [binding!]);
       const approvalText = await readFile(
         join(app, ffiApprovalFileName),
         "utf8",
       );
-      assert.match(approvalText, /"atLeast": "1\.0",\n\s+"below": "2"/u);
+      assert.match(approvalText, /"atLeast": "1",\n\s+"below": "2"/u);
       // Neither the SDK directory nor a digest of its files is recorded.
       assert.ok(!approvalText.includes(sha256(bytes)));
       assert.ok(!approvalText.includes("sdk-1.0"));
@@ -839,6 +865,19 @@ test(
       assert.notEqual(sha256(newer), sha256(bytes));
       const v15 = await sdkCopy(app, "sdk-1.5", newer);
       builds(await compose(composition("counter-1.5", v15.directory, newer)));
+
+      // An SDK that changes after the check is not the SDK that was
+      // checked, inside the range or not.
+      const lateSdk = await compose({
+        ...composition("counter-1.5", v15.directory, newer),
+        afterCheck: () =>
+          writeFile(join(v15.directory, "counter.h"), header + "// late\n"),
+      });
+      assert.deepEqual(lateSdk, {
+        kind: "stopped",
+        message: "The SDK changed.",
+      });
+      await writeFile(join(v15.directory, "counter.h"), header);
 
       // The same bytes outside the range are refused.
       for (const id of ["counter-2.0", "counter-0.9", "counter-10"]) {
@@ -942,6 +981,7 @@ test(
       await approve(app, [binding!]);
       const built = ran(await compose(composition()));
       assert.equal(built.result.exitStatus, 0, built.result.stderr);
+      linkedAsApproved(built);
       const image = readNativeImage(target, await readFile(output));
       assert.deepEqual(image.libraries, []);
       assert.ok(image.defined.has("counter_next"));

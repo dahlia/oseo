@@ -92,6 +92,7 @@ export type FfiApprovalRefusalReason =
   | "unrepresentable-provider"
   | "uncovered-native-input"
   | "unversioned-sdk"
+  | "invalid-observation"
   | "unapproved-instance"
   | "instance-moved"
   | "instance-changed"
@@ -365,6 +366,14 @@ const sha256Digest = /^[0-9a-f]{64}$/u;
 const sdkName = /^[A-Za-z0-9][A-Za-z0-9_.+]*(?:-[A-Za-z0-9_.+]+)*$/u;
 const sdkVersion = /^(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){0,3}$/u;
 
+/** The one version that no range holds: nothing is above it. */
+const greatestVersion = Array.from({ length: 4 }, () => "999999999").join(".");
+
+/** Whether a text is the version of an SDK that a range can hold. */
+function isSdkVersion(version: string): boolean {
+  return sdkVersion.test(version) && version !== greatestVersion;
+}
+
 /** The four components of an SDK version, with absent ones as zero. */
 function versionComponents(version: string): readonly number[] | undefined {
   if (!sdkVersion.test(version)) return undefined;
@@ -385,9 +394,10 @@ function compareVersions(left: string, right: string): number {
 /**
  * Split the `id` of an SDK registration into the SDK's name and version at
  * its last hyphen, as in `openssl-3.2.1`. A version has one to four decimal
- * components. No host supplies a version for a directory of headers and
- * archives, so this label, which the project writes in its registration,
- * is the only source there is.
+ * components and is below the greatest that the format can write, so that
+ * a range can end above it. No host supplies a version for a directory of
+ * headers and archives, so this label, which the project writes in its
+ * registration, is the only source there is.
  */
 export function ffiSdkVersion(
   id: string,
@@ -396,26 +406,30 @@ export function ffiSdkVersion(
   if (at < 0) return undefined;
   const name = id.slice(0, at);
   const version = id.slice(at + 1);
-  return name.length <= 214 && sdkName.test(name) && sdkVersion.test(version)
+  return name.length <= 214 && sdkName.test(name) && isSdkVersion(version)
     ? { name, version }
     : undefined;
 }
 
+/** The longest declaration path that a record holds, in code units. */
+const declarationPathLimit = 1024;
+
 /**
  * Whether a package-relative path is one that an `oseo.ffi` entry may
  * have. The rules are those of the manifest reader, asked through a
- * manifest with this one entry, so the two can never disagree.
+ * manifest with this one entry, so the two can never disagree. The length
+ * is asked first, so a longer path is never joined or parsed.
  */
 function isDeclarationPath(path: string): boolean {
+  if (path.length > declarationPathLimit) return false;
   const manifest = JSON.stringify({
     name: "x",
     version: "0.0.0",
     oseo: { ffi: [path] },
   });
   return (
-    path.length <= 1024 &&
     readPackageFfiManifest(new TextEncoder().encode(manifest)).kind ===
-      "manifest"
+    "manifest"
   );
 }
 
@@ -425,15 +439,34 @@ function isDeclarationPath(path: string): boolean {
  * which is neither a header nor an archive.
  */
 function isPackageDirectory(path: string): boolean {
-  return path.length > 2 && isDeclarationPath(path + "/x.ffi.d.ts");
+  return (
+    path.length > 2 &&
+    path.length <= declarationPathLimit &&
+    isDeclarationPath(path + "/x.ffi.d.ts")
+  );
+}
+
+/**
+ * One step of case folding, as far as the two case conversions give it.
+ * {@link fold} takes two: the capital sharp s has no uppercase mapping of
+ * its own, so the first step only makes it small and the second makes it
+ * two letters.
+ */
+function caseless(letters: string): string {
+  return letters.toUpperCase().toLowerCase();
 }
 
 /**
  * What a case-insensitive volume or a hurried reader might take a path
- * for. It is used only to refuse two records that could be confused.
+ * for. It is used only to refuse two records that could be confused. The
+ * steps are those of Unicode's compatibility caseless match: decompose,
+ * fold, decompose for compatibility, fold again, and decompose once more,
+ * so that a mark which a case conversion moves or adds is put in order.
  */
 function fold(path: string): string {
-  return path.normalize("NFKC").toUpperCase().toLowerCase().normalize("NFKC");
+  return caseless(caseless(path.normalize("NFD")).normalize("NFKD")).normalize(
+    "NFKD",
+  );
 }
 
 interface Node {
@@ -578,7 +611,10 @@ class Reader {
     const digits = number.exec(this.#text)?.[0];
     if (digits == null) this.#fail("Expected a JSON value.");
     this.#index += digits.length;
-    return { line, value: Number(digits) };
+    // A number has one spelling. Any other, such as 1.0 or a decimal that
+    // only rounds to an integer, is no number that the format has.
+    const value = Number(digits);
+    return { line, value: String(value) === digits ? value : Number.NaN };
   }
 
   read(): Node {
@@ -789,6 +825,12 @@ function nativeInputs(node: Node, kind: string): FfiApprovedNativeInputs {
     "The SDK version",
   );
   const below = matching(range.get("below")!, sdkVersion, "The SDK version");
+  for (const end of ["atLeast", "below"]) {
+    // One bound has one spelling: 1 and 1.0 are the same version.
+    if (text(range.get(end)!, "The SDK version").endsWith(".0")) {
+      invalid(range.get(end)!, "An SDK version ends in a zero component.");
+    }
+  }
   if (compareVersions(atLeast, below) >= 0) {
     throw new Problem(
       "invalid-version-range",
@@ -1076,8 +1118,10 @@ function parse(bytes: Uint8Array): FfiApproval {
       root.line,
     );
   }
-  // The version is read before anything else, so that a file of another
-  // version is never judged by this version's rules.
+  // The version is read before any other field, so that a file of another
+  // version is never judged by this version's fields. The size limit, the
+  // rule about bytes and the JSON itself come first, and a later format
+  // that changes them is refused for those.
   if (version.value !== ffiApprovalFormatVersion) {
     throw new Problem(
       "unknown-format-version",
@@ -1296,6 +1340,15 @@ function placeSdk(rootUrl: string, directory: string): SdkPlace {
 export function observeFfiBinding(
   source: FfiBindingSource,
 ): FfiBindingObservation | FfiApprovalRefusal {
+  const observed = observe(source);
+  if (observed.kind === "refused") return observed;
+  // The snapshots admit longer paths than a record may hold.
+  return unspellable(unspellableField(observed), "observation") ?? observed;
+}
+
+function observe(
+  source: FfiBindingSource,
+): FfiBindingObservation | FfiApprovalRefusal {
   const { instance, binding, target } = source;
   if (!instance.declarations.some((d) => d.path === source.declaration)) {
     return refuse(
@@ -1402,8 +1455,8 @@ export function observeFfiBinding(
     if (label == null) {
       return refuse(
         "unversioned-sdk",
-        `The SDK ID ${quote(sdk.id)} does not end in a hyphen and a ` +
-          "version of one to four decimal components.",
+        `The SDK ID ${quote(sdk.id)} is not the name of an SDK, a ` +
+          "hyphen and a version that a range can hold.",
       );
     }
     return {
@@ -1454,9 +1507,212 @@ export function observeFfiBinding(
   };
 }
 
+/** A part of an observation that is an object. */
+type ObservedPart =
+  | FfiBindingObservation
+  | PackageFfiIdentity
+  | FfiApprovedProvider
+  | NonNullable<FfiObservedNativeInputs>
+  | FfiApprovedFile;
+
+/**
+ * A value as a caller may pass it. The types of this module do not hold a
+ * caller to them, so a check of an observation asks each value what it is.
+ */
+type Loose =
+  | ObservedPart
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly Loose[];
+
+function isObject(value: Loose): value is ObservedPart {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: Loose): value is string {
+  return typeof value === "string";
+}
+
+function isNamed(value: Loose, pattern: RegExp): value is string {
+  return isString(value) && pattern.test(value);
+}
+
+/** Whether names are in the format's order, each once. */
+function isAscending(names: readonly string[]): boolean {
+  return names.every(
+    (name, index) => index === 0 || compareText(names[index - 1]!, name) < 0,
+  );
+}
+
+/**
+ * Whether a value is a list of names in the format's order, each once.
+ * The list is read by index and no further than its first element that is
+ * no such name. A hole is one, so a list of holes costs one read whatever
+ * its length, where `filter()` or `Array.from()` would visit all of it.
+ */
+function isNames(value: Loose, pattern: RegExp): boolean {
+  if (!Array.isArray(value)) return false;
+  let last: string | undefined;
+  for (let index = 0; index < value.length; index++) {
+    const name: Loose = value[index];
+    if (!isNamed(name, pattern)) return false;
+    if (last !== undefined && compareText(last, name) >= 0) return false;
+    last = name;
+  }
+  return true;
+}
+
+/**
+ * Whether a value is a list of files, each with a name and a digest. It
+ * is read like a list of names, and stops at its first hole.
+ */
+function isFiles(value: Loose, pattern: RegExp): boolean {
+  if (!Array.isArray(value)) return false;
+  for (let index = 0; index < value.length; index++) {
+    const file: Loose = value[index];
+    if (!isObject(file)) return false;
+    // SAFETY: the two fields are asked what they are on the next lines.
+    const { name, sha256 } = file as FfiApprovedFile;
+    if (!isNamed(name, pattern) || !isNamed(sha256, sha256Digest)) return false;
+  }
+  return true;
+}
+
+/** The names of a list of files that {@link isFiles} admitted. */
+function fileNames(files: readonly FfiApprovedFile[]): readonly string[] {
+  return files.map((file) => file.name);
+}
+
+/** The longest instance path that a record holds, in code units. */
+const instancePathLimit = 4096;
+
+const identityNames = [
+  "instancePath",
+  "name",
+  "version",
+  "contentDigest",
+] as const;
+
+/** The field of an identity that no package record could hold. */
+function unspellableIdentity(identity: PackageFfiIdentity): string | undefined {
+  if (
+    !isObject(identity) ||
+    !identityNames.every((field) => isString(identity[field]))
+  )
+    return "instance";
+  // No longer value is handed on, to be compared or put into a message.
+  const long = identityNames.find(
+    (field) => identity[field].length > instancePathLimit,
+  );
+  if (long != null) return long;
+  const problem = storedPackageFfiIdentityProblem(identity)?.reason;
+  return problem == null ? undefined : identityFields.get(problem);
+}
+
+/** The field of an observation's native inputs that no entry could hold. */
+function unspellableInputs(
+  inputs: FfiObservedNativeInputs,
+): string | undefined {
+  if (inputs === null) return undefined;
+  if (!isObject(inputs)) return "nativeInputs";
+  if (!isNames(inputs.deploymentDependencies, fileName))
+    return "nativeInputs.deploymentDependencies";
+  if (inputs.owner === "package") {
+    if (!isString(inputs.directory) || !isPackageDirectory(inputs.directory))
+      return "nativeInputs.directory";
+    if (
+      !isFiles(inputs.headers, headerName) ||
+      !isAscending(fileNames(inputs.headers))
+    )
+      return "nativeInputs.headers";
+    if (
+      !isFiles(inputs.archives, archiveName) ||
+      new Set(fileNames(inputs.archives)).size !== inputs.archives.length
+    )
+      return "nativeInputs.archives";
+    return undefined;
+  }
+  if (inputs.owner !== "project") return "nativeInputs.owner";
+  if (!isNamed(inputs.sdk, sdkName) || inputs.sdk.length > 214)
+    return "nativeInputs.sdk";
+  return isString(inputs.version) && isSdkVersion(inputs.version)
+    ? undefined
+    : "nativeInputs.version";
+}
+
+/** The field of an observation's provider that no entry could hold. */
+function unspellableProvider(source: FfiApprovedProvider): string | undefined {
+  if (!isObject(source)) return "provider";
+  if (source.kind === "system") {
+    return isNamed(source.library, fileName) ? undefined : "provider.library";
+  }
+  if (source.kind !== "sdk") return "provider.kind";
+  if (!isNamed(source.archive, archiveName)) return "provider.archive";
+  return isNamed(source.member, fileName) ? undefined : "provider.member";
+}
+
+/** The field of an observation that no entry could hold. */
+function unspellableField(observed: FfiBindingObservation): string | undefined {
+  if (!isObject(observed) || observed.kind !== "observed") return "kind";
+  const identity = unspellableIdentity(observed.instance);
+  if (identity != null) return identity;
+  if (
+    !isString(observed.declaration) ||
+    !isDeclarationPath(observed.declaration)
+  )
+    return "declaration";
+  if (!isNamed(observed.binding, bindingName)) return "binding";
+  if (!targets.some((name) => name === observed.target)) return "target";
+  const source = unspellableProvider(observed.provider);
+  if (source != null) return source;
+  if (observed.linkKind !== "dynamic" && observed.linkKind !== "static")
+    return "linkKind";
+  if (!isNamed(observed.symbol, symbolName)) return "symbol";
+  if (
+    observed.symbolVersion !== null &&
+    !isNamed(observed.symbolVersion, symbolVersionName)
+  )
+    return "symbolVersion";
+  return unspellableInputs(observed.nativeInputs);
+}
+
+/**
+ * Refuse an observation that the format cannot spell, before any of its
+ * values is compared or shown. The types do not hold a caller to them, and
+ * a value of another type could otherwise pass for an approved one, as
+ * `undefined` passes for `null` in a loose comparison. The refusal names
+ * the field and repeats no value.
+ */
+function unspellable(
+  field: string | undefined,
+  whose: string,
+): FfiApprovalRefusal | undefined {
+  return field == null
+    ? undefined
+    : refuse(
+        "invalid-observation",
+        `The ${whose} has a value for ${field} that no approval can hold.`,
+      );
+}
+
 interface Difference {
   readonly field: FfiApprovalField;
   readonly text: string;
+}
+
+/** The most names of one list that a message shows. */
+const listLimit = 4;
+
+/** A list as a message shows it: its first names and how many follow. */
+function listed(names: readonly string[]): string {
+  const rest = names.length - listLimit;
+  return (
+    quote(names.slice(0, listLimit).join(", ")) +
+    (rest > 0 ? ` and ${rest} more` : "")
+  );
 }
 
 function show(value: string | null): string {
@@ -1503,8 +1759,8 @@ function inputsChanged(
   approved: FfiApprovedNativeInputs,
   observed: FfiObservedNativeInputs,
 ): readonly Difference[] {
-  if (approved == null || observed == null) {
-    return approved == null && observed == null
+  if (approved === null || observed === null) {
+    return approved === null && observed === null
       ? []
       : changed(
           "nativeInputs.owner",
@@ -1524,8 +1780,8 @@ function inputsChanged(
           {
             field,
             text:
-              `${field} are approved as ${quote(wanted.join(", "))} and ` +
-              `observed as ${quote(found.join(", "))}`,
+              `${field} are approved as ${listed(wanted)} and ` +
+              `observed as ${listed(found)}`,
           },
         ];
   if (approved.owner === "package" && observed.owner === "package") {
@@ -1550,9 +1806,7 @@ function inputsChanged(
   }
   if (approved.owner === "project" && observed.owner === "project") {
     const { atLeast, below } = approved.versions;
-    // A version that the format cannot spell is inside no range.
     const inside =
-      sdkVersion.test(observed.version) &&
       compareVersions(observed.version, atLeast) >= 0 &&
       compareVersions(observed.version, below) < 0;
     return [
@@ -1571,7 +1825,10 @@ function inputsChanged(
       ...dependencyChange,
     ];
   }
-  return changed("nativeInputs.owner", approved.owner, observed.owner);
+  return [
+    ...changed("nativeInputs.owner", approved.owner, observed.owner),
+    ...dependencyChange,
+  ];
 }
 
 function providerChanged(
@@ -1613,10 +1870,11 @@ function identityChanged(
   );
 }
 
-/** A package record has no `kind`, so a found one is wrapped. */
+/** The record at an observed path, and how its identity differs. */
 interface FoundPackage {
   readonly kind: "found";
   readonly entry: FfiApprovedPackage;
+  readonly differences: readonly Difference[];
 }
 
 /** The most other paths that one message lists. */
@@ -1658,15 +1916,23 @@ function findPackage(
       ["instancePath"],
     );
   }
-  const differences = identityChanged(entry, observed);
-  if (differences.length > 0) {
-    return refuse(
-      "instance-changed",
-      `The approval does not cover ${what}: ${sentence(differences)}`,
-      differences.map((difference) => difference.field),
-    );
-  }
-  return { kind: "found", entry };
+  return {
+    kind: "found",
+    entry,
+    differences: identityChanged(entry, observed),
+  };
+}
+
+function differing(
+  reason: FfiApprovalRefusalReason,
+  what: string,
+  differences: readonly Difference[],
+): FfiApprovalRefusal {
+  return refuse(
+    reason,
+    `The approval does not cover ${what}: ${sentence(differences)}`,
+    differences.map((difference) => difference.field),
+  );
 }
 
 /**
@@ -1678,11 +1944,19 @@ function findPackage(
  *
  * A refusal names every field that differs. It never repeats an observed
  * digest and never says how to approve.
+ *
+ * An observation is plain data, as {@link observeFfiBinding} returns it.
+ * The check refuses a value that the format cannot hold. It does not
+ * defend against an object that runs code when it is read or that
+ * replaces a method of its own type: code that can build one can as well
+ * not call the check.
  */
 export function checkFfiApproval(
   approval: FfiApproval,
   observed: FfiBindingObservation,
 ): FfiApprovalGrant | FfiApprovalRefusal {
+  const malformed = unspellable(unspellableField(observed), "observation");
+  if (malformed != null) return malformed;
   const what = subject(observed);
   const found = findPackage(approval, observed.instance, what);
   if (found.kind === "refused") return found;
@@ -1703,16 +1977,31 @@ export function checkFfiApproval(
     );
     const field: FfiApprovalField =
       sameName.length > 0 ? "target" : sameFile ? "binding" : "declaration";
+    // Another binding may have the target, and another declaration the
+    // name, so the sentence says where the part is missing.
+    const scope =
+      field === "target"
+        ? "for the binding"
+        : field === "binding"
+          ? "for the declaration"
+          : "of the package";
+    const missing = `no entry ${scope} has this ${field}`;
     const others =
       field === "target"
         ? " It is approved for " +
           sameName.map((candidate) => candidate.target).join(" and ") +
           " only."
         : "";
+    if (found.differences.length > 0) {
+      // A changed instance is named first, and the missing entry with it.
+      return differing("instance-changed", what, [
+        ...found.differences,
+        { field, text: missing },
+      ]);
+    }
     return refuse(
       "unapproved-binding",
-      `No approval names ${what}: no entry of the package has this ` +
-        `${field}.${others}`,
+      `No approval names ${what}: ${missing}.${others}`,
       [field],
     );
   }
@@ -1723,12 +2012,15 @@ export function checkFfiApproval(
     ...changed("symbolVersion", binding.symbolVersion, observed.symbolVersion),
     ...inputsChanged(binding.nativeInputs, observed.nativeInputs),
   ];
+  if (found.differences.length > 0) {
+    // Every field is named in one refusal, the identity first.
+    return differing("instance-changed", what, [
+      ...found.differences,
+      ...differences,
+    ]);
+  }
   if (differences.length > 0) {
-    return refuse(
-      "binding-changed",
-      `The approval does not cover ${what}: ${sentence(differences)}`,
-      differences.map((difference) => difference.field),
-    );
+    return differing("binding-changed", what, differences);
   }
   return { kind: "approved", package: entry, binding };
 }
@@ -1740,7 +2032,6 @@ const wrapperReasons = new Map<
 >([
   ["unapproved-instance", "unapproved-wrapper-instance"],
   ["instance-moved", "wrapper-moved"],
-  ["instance-changed", "wrapper-changed"],
 ]);
 
 /**
@@ -1756,14 +2047,19 @@ export function checkFfiWrapperApproval(
 ): FfiApprovalGrant | FfiApprovalRefusal {
   const granted = checkFfiApproval(approval, observed);
   if (granted.kind === "refused") return granted;
+  const malformed = unspellable(unspellableIdentity(wrapper), "wrapper");
+  if (malformed != null) return malformed;
   const what = `the wrapper at ${quote(wrapper.instancePath)}`;
   const found = findPackage(approval, wrapper, what);
   if (found.kind === "refused") {
-    // The same three findings, named for the wrapper and not the owner.
+    // The same findings, named for the wrapper and not the owner.
     return {
       ...found,
       reason: wrapperReasons.get(found.reason) ?? found.reason,
     };
+  }
+  if (found.differences.length > 0) {
+    return differing("wrapper-changed", what, found.differences);
   }
   const { entry } = found;
   if (!granted.binding.wrappers.includes(entry.instancePath)) {
