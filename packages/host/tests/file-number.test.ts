@@ -63,6 +63,17 @@ test("two files that share a double keep distinct numbers", async () => {
   }
 });
 
+test("a number that Node.js reports as negative is unsigned", async () => {
+  const ino = 0x8000_0000_0001_2345n;
+  const query = async () => ({
+    ...exact(BigInt.asIntN(64, ino)),
+    dev: BigInt.asIntN(64, 0xffff_ffff_0000_0000n),
+  });
+  const status = await exactFileStatus(ordinary(Number(ino)), query, true);
+  assert.equal(status.ino, ino);
+  assert.equal(status.dev, 0xffff_ffff_0000_0000);
+});
+
 test("a host without exact numbers keeps the inexact one", async () => {
   const status = ordinary(Number(large));
   assert.equal(await exactFileStatus(status, unexpected, false), status);

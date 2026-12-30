@@ -45,6 +45,9 @@ function milliseconds(nanoseconds: bigint): number {
  * Every fact then comes from that one answer, so a file replaced between the
  * two queries is described as a whole and never mixed with the old one.
  *
+ * Node.js passes a bigint through a signed 64-bit integer, so a number with
+ * the highest bit set arrives negative and is read as unsigned again.
+ *
  * Deno's status passes through a double, and its Node.js layer may turn that
  * double into a bigint. Such a value looks exact, so `mayQuery` is false
  * there, and the inexact number identifies no file.
@@ -58,8 +61,8 @@ export async function exactFileStatus<Status extends FileStatus>(
   const exact = await query();
   return {
     ctimeMs: milliseconds(exact.ctimeNs),
-    dev: Number(exact.dev),
-    ino: exact.ino,
+    dev: Number(BigInt.asUintN(64, exact.dev)),
+    ino: BigInt.asUintN(64, exact.ino),
     mtimeMs: milliseconds(exact.mtimeNs),
     size: Number(exact.size),
   };
