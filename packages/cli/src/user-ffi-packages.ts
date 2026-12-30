@@ -460,14 +460,20 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
       };
       // An erased import made no request, and it was erased on what was
       // known when its module was parsed. It holds only if the finished
-      // graph has one declaring package for the binding and the importer
-      // is a module of that package, however it was selected.
+      // graph has one declaring package for the binding, the importer is
+      // a module of it, and nothing comes into that package but by its
+      // name. Then every module of the package is parsed after the
+      // package was observed, in any order of discovery.
       for (const { importerId, bindingId, specifier } of dropped) {
         const owner = declared.get(bindingId)?.owner.instance.rootUrl;
+        const within = (id: string) =>
+          packageRoot(nodes.get(id)?.observation) === owner;
         const sound =
           !contested.has(bindingId) &&
-          packageRoot(nodes.get(importerId)?.observation) === owner &&
-          requests.every((r) => r.targetId !== importerId || enters(r));
+          within(importerId) &&
+          (!within(graph.entryId) ||
+            packageRoot(entryRoot?.observation) === owner) &&
+          requests.every((r) => !within(r.targetId) || enters(r));
         if (!sound) {
           throw new RegistrationError(
             at(

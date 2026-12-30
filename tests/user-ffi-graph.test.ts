@@ -522,7 +522,8 @@ test(
   "a type-only import builds without an approval and grants nothing",
   { skip },
   async () => {
-    await project(async ({ app, modules, cli }) => {
+    await project(async (fixture) => {
+      const { app, modules, cli } = fixture;
       await write(app, {
         "main.ts":
           'import type { double } from "second";\n' +
@@ -555,16 +556,59 @@ test(
       await write(app, { "main.ts": 'import "typed";\n' });
       const erased = await cli("build", "--dump-mir");
       assert.equal(erased.stderr, "");
-      // Reached by its path as well, that module is not shown to be the
-      // owner's alone, and the import is refused.
+      // A path that leads into the package as well would let the order
+      // of discovery decide whether the package was known when that
+      // module was parsed. The import is refused, also when the path
+      // leads to another module of the package or is the entry's own.
+      const inner = join(app, "ws", "typed");
       await write(app, {
         "main.ts": 'import "typed";\nimport "./ws/typed/index.ts";\n',
       });
-      await refuses(
-        () => cli("run"),
-        join(app, "ws", "typed", "index.ts"),
-        /type-only import of/u,
-      );
+      await refuses(() => cli("run"), join(inner, "index.ts"), /type-only/u);
+      await write(inner, {
+        "index.ts": 'import "./types.ts";\n',
+        "types.ts":
+          'import { type next } from "./native/counter.ffi.js";\n' +
+          "export const typed: typeof next | undefined = undefined;\n",
+        "start.ts": 'import "via";\nimport "./types.ts";\n',
+        "late.ts": 'import "./types.ts";\nimport "via";\n',
+      });
+      await write(join(modules, "via"), {
+        "package.json": manifest("via"),
+        "index.js": 'import "typed";\n',
+      });
+      await write(app, {
+        "named.ts": 'import "typed";\n',
+        "path.ts": 'import "./ws/typed/index.ts";\n',
+      });
+      const place = `${pathToFileURL(join(inner, "types.ts")).href}:1:27`;
+      for (const [source, code] of [
+        ['import "./named.ts";\nimport "./path.ts";\n', "OSEO3003"],
+        ['import "./path.ts";\nimport "./named.ts";\n', "OSEO3001"],
+      ] as const) {
+        await write(app, { "main.ts": source });
+        const result = await cli("run");
+        assert.equal(result.exitStatus, 1, source);
+        assert.ok(
+          result.stderr.startsWith(`${place}: error[${code}]`),
+          result.stderr,
+        );
+      }
+      // An entry inside the package was not observed as the package's.
+      for (const [entry, code] of [
+        ["start.ts", "OSEO3003"],
+        ["late.ts", "OSEO3001"],
+      ] as const) {
+        const result = await fixture.from(join(inner, entry));
+        assert.equal(result.exitStatus, 1, entry);
+        assert.ok(
+          result.stderr.startsWith(`${place}: error[${code}]`),
+          result.stderr,
+        );
+      }
+      await write(app, { "main.ts": 'import "typed";\n' });
+      const again = await cli("build", "--dump-mir");
+      assert.equal(again.stderr, "");
 
       // Inline type modifiers leave the import itself, which evaluates
       // the wrapper. That request needs the approval like any other.

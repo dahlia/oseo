@@ -275,9 +275,7 @@ const mutations: readonly Mutation[] = [
   {
     check: "Only a module of the owner drops a type-only import",
     file: packages,
-    edits: [
-      ["packageRoot(nodes.get(importerId)?.observation) === owner &&", ""],
-    ],
+    edits: [["within(importerId) &&", ""]],
     test: names,
   },
   {
@@ -287,14 +285,17 @@ const mutations: readonly Mutation[] = [
     test: instance,
   },
   {
-    check: "A module that drops a type-only import is entered by name",
+    check: "Nothing enters the owner of a dropped type-only import by path",
     file: packages,
     edits: [
-      [
-        "requests.every((r) => r.targetId !== importerId || enters(r));",
-        "true;",
-      ],
+      ["requests.every((r) => !within(r.targetId) || enters(r));", "true;"],
     ],
+    test: "a type-only import builds without an approval",
+  },
+  {
+    check: "An entry in the owner of a dropped type-only import is observed",
+    file: packages,
+    edits: [["(!within(graph.entryId) ||", "(true ||"]],
     test: "a type-only import builds without an approval",
   },
   {
