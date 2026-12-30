@@ -128,5 +128,14 @@ the pre-split runtime step. Hosted CI still needs to measure the new job
 walls on both hosts and confirm that every job finishes within its existing
 limit.
 
+The [original macOS job] finished in 53.7 minutes in the same run.
+Its runtime step took 23.1 minutes and its native step took 28.7 minutes.
+Applying the Linux partition to that job's individual runtime test sums
+gives 663 and 679 seconds. This is one observation from the old jobs.
+It excludes each new job's setup and instrumentation preflight. The
+generator keeps the planning allowances until the split jobs have hosted
+measurements.
+
+[original macOS job]: https://github.com/dahlia/oseo/actions/runs/52624984845/job/162849286989
 [52007093967]: https://github.com/dahlia/oseo/actions/runs/52007093967
 [52624984845]: https://github.com/dahlia/oseo/actions/runs/52624984845

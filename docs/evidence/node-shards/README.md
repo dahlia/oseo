@@ -375,3 +375,70 @@ for (const count of [0, 8]) {
 }
 JS
 ~~~~
+
+
+First runtime migration run
+---------------------------
+
+Run [52624984845] at `4dad95db` supplied one observation for each
+updated file. The [timing table](rtm-integration-52624984845.tsv) records
+the CI job, summed test milliseconds, and old and new weights. Read each
+ordinary Node result from the file's block in the spec reporter and sum its
+top-level test durations. For native support, the `native-shard` log record
+gives each job's file list. Sum the extended test durations for that list.
+The rounded-up maximum for Node and rounded-up median for the Linux native
+table are both the single observation. The macOS native table rounds up its
+single case sum. These figures measure one run's concurrent case durations.
+
+Use the original checkout and
+`mise run test:node:shard --shard 1/6` to replay the macOS Node shard. It
+ran the Node test step for 49.7 minutes and the enclosing job for 52.1.
+The original file weights predicted 38.8 minutes for the step and 39.8
+including a minute of setup. Feeding the logged durations to the same
+two-worker schedule gives a 49.6-minute test step. Two fully skipped files
+contributed effectively zero on this runner.
+
+| File                                                       | Original weight (s) | Observed sum (s) |
+| ---------------------------------------------------------- | ------------------: | ---------------: |
+| *tests/dynamic-source-residual-evidence.test.ts*           |               1,576 |          2,858.2 |
+| *tests/runtime-scalar-entry.test.ts*                       |                  18 |            139.2 |
+| *tests/runtime-ffi-inventory.test.ts*                      |                  90 |            202.3 |
+| *tests/runtime-ffi-scalars.test.ts*                        |                  90 |            137.7 |
+| *tests/property/m5-optional-chaining.property.test.ts*     |                  74 |            110.6 |
+| *tests/property/m5-annexb-proto-boundary.property.test.ts* |                  69 |             99.1 |
+| *tests/property/m5-promise-intrinsic.property.test.ts*     |                  76 |            104.4 |
+
+The residual evidence file took 47.6 minutes by itself, 21.4 minutes above
+its weight. The other files' summed time was about 99 seconds below their
+combined weights. The Linux run also spent 41.6 minutes in the residual
+evidence file. Both observations exceed the 40-minute model criterion
+before setup. This refresh covers provisional weights. Reassess the
+residual file with a matching hosted run before changing its established
+weight or placement.
+
+The first macOS inventory test run stopped while parsing the linker command.
+Its 202.3-second sum leaves the replay unmeasured. The macOS
+ordinary and extended completion tests stopped during C compilation,
+before running the property cases. The affected estimates stay provisional.
+The ordinary scalar entry file gained a resource test after the first run.
+The package resolution and first package trial files also came after it.
+Those estimates still need a run of the current workloads.
+
+The first run was still queued at the three-hour observation cutoff.
+macOS Node shard 6 and native support shards 3 and 7 had no complete
+logs by then. Their affected entries retain their old weights. The table
+holds 37 ordinary and 10 extended observations for Linux, and 29
+ordinary and seven extended observations for macOS.
+
+The placement models below use the same inventory before and after the
+refresh. Ordinary Node includes 60 seconds of setup. Extended native file
+shards report their modeled test time only. Every value is in seconds.
+
+| Host and suite        | Before                                                                 | After                                                                  |
+| --------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Linux Node            | 2223, 2223, 2227, 2225, 2225                                           | 2188, 2204, 2201, 2202, 2204                                           |
+| macOS Node            | 2092, 2091, 2092, 2087, 2100, 2087, 2094                               | 2060, 2061, 2060, 2060, 2060, 2060, 2062                               |
+| Linux extended native | 3255, 3229, 3234, 3222, 3227, 3228, 3230                               | 3223, 3229, 3234, 3257, 3232, 3230, 3233                               |
+| macOS extended native | 1467, 1408, 1387, 1410, 1429, 1451, 1452, 1455, 1408, 1399, 1379, 1421 | 1460, 1401, 1400, 1381, 1400, 1454, 1424, 1447, 1435, 1383, 1378, 1409 |
+
+[52624984845]: https://github.com/dahlia/oseo/actions/runs/52624984845

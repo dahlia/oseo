@@ -1,0 +1,95 @@
+lane	host	file	job	sum_ms	previous_weight_s	new_weight_s	status
+node	linux	tests/ffi-combinations.test.ts	162849285554	274718.516	330	275	observed
+node	linux	tests/ffi-symbol-provenance.test.ts	162849285554	203183.100	231	204	observed
+node	linux	tests/property/ffi-bigint-probe.property.test.ts	162849285569	37752.522	60	38	observed
+node	linux	tests/property/ffi-bytes.property.test.ts	162849285536	80251.394	41	81	observed
+node	linux	tests/property/ffi-completion.property.test.ts	162849285569	38743.208	40	39	observed
+node	linux	tests/property/ffi-decimal-probe.property.test.ts	162849285536	53383.958	60	54	observed
+node	linux	tests/property/ffi-digest.property.test.ts	162849285569	47537.649	45	48	observed
+node	linux	tests/property/ffi-lease.property.test.ts	162849285648	35076.187	45	36	observed
+node	linux	tests/property/ffi-read-at.property.test.ts	162849285536	50684.598	45	51	observed
+node	linux	tests/property/ffi-regexp.property.test.ts	162849285569	62215.729	90	63	observed
+node	linux	tests/property/ffi-scalars.property.test.ts	162849285498	48414.895	30	49	observed
+node	linux	tests/runtime-ffi-arena.test.ts	162849285648	70161.818	90	71	observed
+node	linux	tests/runtime-ffi-bigint-probe.test.ts	162849285536	95826.943	120	96	observed
+node	linux	tests/runtime-ffi-bytes.test.ts	162849285536	107556.694	155	108	observed
+node	linux	tests/runtime-ffi-capabilities.test.ts	162849285648	36534.798	90	37	observed
+node	linux	tests/runtime-ffi-completion.test.ts	162849285536	196960.784	120	197	observed
+node	linux	tests/runtime-ffi-cstring.test.ts	162849285569	78811.841	90	79	observed
+node	linux	tests/runtime-ffi-decimal-probe.test.ts	162849285536	80023.688	120	81	observed
+node	linux	tests/runtime-ffi-digest-probe.test.ts	162849285536	59367.332	120	60	observed
+node	linux	tests/runtime-ffi-format.test.ts	162849285536	72786.104	90	73	observed
+node	linux	tests/runtime-ffi-handles.test.ts	162849285648	66107.208	223	67	observed
+node	linux	tests/runtime-ffi-hook.test.ts	162849285536	121092.235	120	122	observed
+node	linux	tests/runtime-ffi-inventory.test.ts	162849285554	75383.283	90	76	observed
+node	linux	tests/runtime-ffi-lease.test.ts	162849285569	69908.505	90	70	observed
+node	linux	tests/runtime-ffi-limbs.test.ts	162849285536	44335.767	90	45	observed
+node	linux	tests/runtime-ffi-outputs.test.ts	162849285569	78037.605	217	79	observed
+node	linux	tests/runtime-ffi-read-at-probe.test.ts	162849285569	73790.247	120	74	observed
+node	linux	tests/runtime-ffi-record.test.ts	162849285648	98987.377	120	99	observed
+node	linux	tests/runtime-ffi-reentrant-probe.test.ts	162849285536	124681.362	150	125	observed
+node	linux	tests/runtime-ffi-regexp-probe.test.ts	162849285536	159860.061	120	160	observed
+node	linux	tests/runtime-ffi-scalars.test.ts	162849285536	126147.267	90	127	observed
+node	linux	tests/runtime-ffi-table.test.ts	162849285648	34949.463	90	35	observed
+node	linux	tests/runtime-ffi-unicode-probe.test.ts	162849285536	97626.656	150	98	observed
+node	linux	tests/runtime-ffi-utf16.test.ts	162849285648	57529.020	90	58	observed
+node	linux	tests/runtime-private-realm.test.ts	162849285569	77429.221	90	78	observed
+node	linux	tests/user-ffi-root.test.ts	162849285554	81334.544	180	82	observed
+node	linux	tests/verified-native-inputs.test.ts	162849285554	45292.314	90	46	observed
+node	macos	tests/ffi-combinations.test.ts			330	330	missing observation
+node	macos	tests/ffi-symbol-provenance.test.ts			231	231	missing observation
+node	macos	tests/property/ffi-bigint-probe.property.test.ts	162871045333	42342.960	60	43	observed
+node	macos	tests/property/ffi-bytes.property.test.ts	162849286023	47351.748	fallback (18)	48	observed
+node	macos	tests/property/ffi-completion.property.test.ts	162871045333	39750.628	40	40	failed before completion
+node	macos	tests/property/ffi-decimal-probe.property.test.ts	162883674278	47209.483	60	48	observed
+node	macos	tests/property/ffi-digest.property.test.ts	162849286428	51537.627	45	52	observed
+node	macos	tests/property/ffi-lease.property.test.ts	162883674278	41640.454	45	42	observed
+node	macos	tests/property/ffi-read-at.property.test.ts	162849286023	34056.306	45	35	observed
+node	macos	tests/property/ffi-regexp.property.test.ts	162871045333	49649.302	90	50	observed
+node	macos	tests/property/ffi-scalars.property.test.ts	162849286023	35698.563	30	36	observed
+node	macos	tests/runtime-ffi-arena.test.ts			90	90	missing observation
+node	macos	tests/runtime-ffi-bigint-probe.test.ts	162857174039	72627.927	120	73	observed
+node	macos	tests/runtime-ffi-bytes.test.ts	162871045333	161567.083	fallback (18)	162	observed
+node	macos	tests/runtime-ffi-capabilities.test.ts	162871045333	40420.543	90	41	observed
+node	macos	tests/runtime-ffi-completion.test.ts			120	120	missing observation
+node	macos	tests/runtime-ffi-cstring.test.ts	162849286023	79508.822	90	80	observed
+node	macos	tests/runtime-ffi-decimal-probe.test.ts	162883674278	88117.904	120	89	observed
+node	macos	tests/runtime-ffi-digest-probe.test.ts			120	120	missing observation
+node	macos	tests/runtime-ffi-format.test.ts	162883674278	83230.809	90	84	observed
+node	macos	tests/runtime-ffi-handles.test.ts			90	90	missing observation
+node	macos	tests/runtime-ffi-hook.test.ts	162883674278	153431.577	120	154	observed
+node	macos	tests/runtime-ffi-inventory.test.ts	162849286428	202250.846	90	90	failed before completion
+node	macos	tests/runtime-ffi-lease.test.ts	162849286428	98465.134	90	99	observed
+node	macos	tests/runtime-ffi-limbs.test.ts	162849286428	49398.894	90	50	observed
+node	macos	tests/runtime-ffi-outputs.test.ts	162849286428	87624.933	90	88	observed
+node	macos	tests/runtime-ffi-read-at-probe.test.ts	162849286023	75312.662	120	76	observed
+node	macos	tests/runtime-ffi-record.test.ts	162857174039	110029.262	120	111	observed
+node	macos	tests/runtime-ffi-reentrant-probe.test.ts	162883674278	146963.294	150	147	observed
+node	macos	tests/runtime-ffi-regexp-probe.test.ts	162849286023	114905.392	120	115	observed
+node	macos	tests/runtime-ffi-scalars.test.ts	162849286428	137749.963	90	138	observed
+node	macos	tests/runtime-ffi-table.test.ts	162849286428	48150.718	90	49	observed
+node	macos	tests/runtime-ffi-unicode-probe.test.ts	162849286023	70688.746	150	71	observed
+node	macos	tests/runtime-ffi-utf16.test.ts	162849286023	67166.261	90	68	observed
+node	macos	tests/runtime-private-realm.test.ts	162857174039	93458.234	90	94	observed
+node	macos	tests/user-ffi-root.test.ts	162871045333	109158.731	180	110	observed
+node	macos	tests/verified-native-inputs.test.ts	162871045333	67752.153	90	68	observed
+native	linux	tests/property/ffi-bigint-probe.property.test.ts	162849286815	61458.200	90	62	observed
+native	linux	tests/property/ffi-bytes.property.test.ts	162849287066	296954.116	206	297	observed
+native	linux	tests/property/ffi-completion.property.test.ts	162849286815	66803.116	45	67	observed
+native	linux	tests/property/ffi-decimal-probe.property.test.ts	162849286815	61838.996	90	62	observed
+native	linux	tests/property/ffi-digest.property.test.ts	162849286815	71794.959	45	72	observed
+native	linux	tests/property/ffi-lease.property.test.ts	162849286800	68560.297	90	69	observed
+native	linux	tests/property/ffi-read-at.property.test.ts	162849286815	57874.791	45	58	observed
+native	linux	tests/property/ffi-regexp.property.test.ts	162849286800	91997.373	90	92	observed
+native	linux	tests/property/ffi-scalars.property.test.ts	162849287046	60932.220	60	61	observed
+native	linux	tests/property/scalar-entry.property.test.ts	162849287305	67611.816	103	68	observed
+native	macos	tests/property/ffi-bigint-probe.property.test.ts	162849287013	82721.403	90	83	observed
+native	macos	tests/property/ffi-bytes.property.test.ts			fallback (286)	fallback (286)	missing observation
+native	macos	tests/property/ffi-completion.property.test.ts	162849285952	42582.698	45	45	failed before completion
+native	macos	tests/property/ffi-decimal-probe.property.test.ts	162849286662	47364.000	90	48	observed
+native	macos	tests/property/ffi-digest.property.test.ts	162849285952	70591.629	45	71	observed
+native	macos	tests/property/ffi-lease.property.test.ts	162849286662	41474.219	90	42	observed
+native	macos	tests/property/ffi-read-at.property.test.ts			45	45	missing observation
+native	macos	tests/property/ffi-regexp.property.test.ts	162849286662	47804.304	90	48	observed
+native	macos	tests/property/ffi-scalars.property.test.ts	162849285952	50452.670	60	51	observed
+native	macos	tests/property/scalar-entry.property.test.ts	162849287235	104444.869	fallback (286)	105	observed
