@@ -22,7 +22,7 @@ import { parseTestShardArguments } from "./shard.ts";
 
 const { help, shard } = parseTestShardArguments(process.argv.slice(2));
 if (help) {
-  console.log("Usage: mise run test:sanitizer:runtime [--shard INDEX/TOTAL]");
+  console.log("Usage: mise run TASK [--shard INDEX/TOTAL]");
 } else {
   for (const args of sanitizerRuntimeCommands(process.cwd(), shard)) {
     const child = spawnSync(process.execPath, args, { stdio: "inherit" });

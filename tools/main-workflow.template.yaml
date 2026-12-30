@@ -430,6 +430,10 @@ jobs:
       - run: mise run test:native:optimized --shard ${{ matrix.shard }}/3
         env:
           TMPDIR: ${{ runner.temp }}
+      # The FFI fixtures reach an optimized build on macOS only here.
+      - run: mise run test:runtime:optimized --shard ${{ matrix.shard }}/3
+        env:
+          TMPDIR: ${{ runner.temp }}
       - if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:

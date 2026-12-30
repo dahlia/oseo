@@ -757,7 +757,9 @@ On Linux and macOS, two runtime shards partition _tests/runtime-\*.test.ts_,
 the composed private FFI case, and the root-project FFI tests. The
 partition uses summed sanitizer durations and keeps the runtime files
 serial within each shard. Each job runs the instrumentation preflight.
-Unsharded `mise run test:sanitizer:runtime` runs the whole suite locally.
+Unsharded `mise run test:sanitizer:runtime` runs the whole suite locally. The
+same files run in optimized builds through `mise run test:runtime:optimized`,
+as a step of the `native optimized` jobs on both hosts.
 
 
 Package manifests and versions

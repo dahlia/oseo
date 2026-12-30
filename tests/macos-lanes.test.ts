@@ -970,6 +970,13 @@ test("native aggregate requires all Node, native, and test262 shards", () => {
   assert.ok(needs.includes("test_native_optimized"));
   for (let shard = 1; shard <= 3; shard++) {
     assert.ok(needs.includes(`test_native_optimized_macos_${shard}`));
+    // Only these jobs run the FFI fixtures in an optimized macOS build.
+    assert.ok(
+      after.jobs[`test_native_optimized_macos_${shard}`]!.steps.some(
+        ({ run }) =>
+          run === `mise run test:runtime:optimized --shard ${shard}/3`,
+      ),
+    );
   }
   assert.ok(needs.includes("test_sanitizer_property"));
   assert.ok(needs.includes("test_array_constructor"));
