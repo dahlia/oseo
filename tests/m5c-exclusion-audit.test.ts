@@ -1046,6 +1046,39 @@ test("a refused literal specifier is only an exclusion", () => {
   }
 });
 
+test("a missing package at a literal call is only an exclusion", () => {
+  const detail = callDiagnostic("OSEO3001", "Package not found: foo.");
+  for (const specifier of ["foo", "foo/bar.js"]) {
+    const { audit, inputs } = importFixture({
+      detail,
+      sourceText: `// a\nimport('${specifier}');\n`,
+    });
+    assert.deepEqual(validateM5cExclusionAudit(stringifyYaml(audit), inputs), {
+      exclusions: 1,
+      remediation: 0,
+      deferrals: 0,
+      missingDynamicTags: 1,
+    });
+  }
+  const sourceText = "// a\nimport('foo');\n";
+  for (const options of [
+    { detail, sourceText: "// a\nimport('food');\n" },
+    { detail: detail.replace(":2:8:", ":1:1:"), sourceText },
+    { detail: detail.replace("OSEO3001", "OSEO3002"), sourceText },
+    { detail, sourceText, capability: "module-resolution-profile" },
+    { detail: `${detail}\n`, sourceText },
+    { detail, sourceText, disposition: "deferral" as const },
+    { detail, sourceText, disposition: "remediation" as const },
+  ]) {
+    const { audit, inputs } = importFixture(options);
+    assert.throws(
+      () => validateM5cExclusionAudit(stringifyYaml(audit), inputs),
+      /outside the record surface/u,
+      JSON.stringify(options),
+    );
+  }
+});
+
 test("near-miss specifier refusals stay off the build surface", () => {
   const cases: readonly Parameters<typeof importFixture>[0][] = [
     // The quoted specifier must be the literal at the reported call.

@@ -606,8 +606,9 @@ assessments:
       docs/m5c-graph/dynamic-source-importcall-residual-accounting.md. No
       independent non-source subject needs replacement and no pass is counted.
       ADR 0016, as amended on 2026-11-03, admits this string-literal ImportCall.
-      import-admission re-observed the path, and its bare specifier 'foo' now
-      stops at the build-time OSEO3001 resolution diagnostic, so the path is an
+      import-admission re-observed the path. Its bare specifier 'foo' stops
+      at the build-time OSEO3001 resolution diagnostic, which names the missing
+      package since ADR 0033 package resolution, so the path is an
       ADR 0016 exclusion under literal-import-resolution-refusal and this
       assessment covers no path. ADR 0019 reopening remains in force.
   literal-import-resolution-refusal:
@@ -621,17 +622,18 @@ assessments:
       target. ADR 0016, as amended on 2026-11-03, requires each such request to
       resolve during the build: "a failure is a build diagnostic, not a language
       result", and build-time refusals of the subset are reported as subset
-      boundaries. The resolution profile refuses both specifiers with OSEO3001,
-      so the build stops before any assertion runs. No pass and no rejected
+      boundaries. Resolution refuses both with OSEO3001: '' as an unsupported
+      specifier, and 'foo' as a package that is not installed. In both cases
+      the build stops before any assertion runs. No pass and no rejected
       promise is inferred from that diagnostic. In
       tests/import-requests.test.ts, "the empty specifier fails the build"
       witnesses the refusal of '', and "an unresolvable or unreadable target
       fails the build" witnesses it for a bare specifier. The maintainer default
       of 2026-11-06 (option A) makes the paths ADR 0016 exclusions, because ADR
       0032 lets the ADR 0031 deferral list gain no entry. The audit accepts this
-      exclusion only over the OSEO3001 refusal of the quoted specifier at a
-      literal ImportCall in the path itself. Rejecting a refused literal
-      specifier at run time would reopen ADR 0016.
+      exclusion only over the OSEO3001 refusal of the quoted specifier, or of
+      the missing package it names, at a literal ImportCall in the path itself.
+      Rejecting a refused literal specifier at run time would reopen ADR 0016.
   ds8-import-call-intrinsic-promise:
     disposition: exclusion
     normativeDependency: source-evaluation-only
@@ -32787,8 +32789,8 @@ paths:
     priorCohort: "incidental-scaffolding"
     sourceDigest: "8e9d4ba922a9e4a13a0f44326611742a1a8709f2b3e02bae9ea433ec301d\
       3122"
-    observationDigest: "5405fa9f588fa8fd551094be6f8337072f5eb6dcc8b80b2a746bad9\
-      4ea70ec0a"
+    observationDigest: "8b9aa9a629c6e2277a325354f4025074375f5fa93264c21b5b28133\
+      72d3bce09"
     missingDynamicTag: false
     section: "prod-AwaitExpression"
     subject: "Valid syntax for top level await. AwaitExpression ImportCall"

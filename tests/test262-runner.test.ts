@@ -3684,6 +3684,56 @@ import "./dep_FIXTURE.js";
   }
 });
 
+test("omits package locations from recorded build diagnostics", async () => {
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), "oseo-test262-notes-")),
+  );
+  try {
+    const source =
+      '/*---\nflags: [module]\n---*/\nimport "./dep_FIXTURE.js";\n';
+    const path = "test/module-case.js";
+    const parsed = parseTest262Case(source, path, revision);
+    const sourcePath = join(root, "module-case.js");
+    await writeFile(sourcePath, source);
+    await writeFile(join(root, "dep_FIXTURE.js"), "export {};\n");
+    const dependency = canonicalizeFileModuleUrl(
+      pathToFileURL(join(root, "dep_FIXTURE.js")),
+    );
+    const primary = ":7:1: error[OSEO1001]: Unsupported syntax.\n";
+    const notes =
+      "  note: language finding: compile\n" +
+      `  note: package test262@5.0.0 at ${pathToFileURL(root).href}/\n`;
+    const observe = (observed: CliResult) =>
+      executeTest262Case(
+        source,
+        parsed,
+        new Set<string>(),
+        harnesses,
+        { execute: async () => observed },
+        ["module-linking"],
+        { rootPath: root, sourcePath },
+      );
+    const failed = {
+      exitStatus: 1,
+      // Every failing module prints its own diagnostic and notes.
+      stderr: (dependency + primary + notes).repeat(2),
+      stdout: "",
+    };
+    const built = await observe(failed);
+    assert.equal(built.classification, "unsupported-profile-feature");
+    assert.equal(
+      built.observation.detail,
+      `${path} strict disabled failed (1): stdout="" stderr=` +
+        JSON.stringify("dep_FIXTURE.js" + primary + dependency + primary),
+    );
+    // Text that a running program wrote is its own output.
+    const ran = await observe({ ...failed, executed: true });
+    assert.ok(ran.observation.detail?.includes("  note: package test262"));
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
 test("runs a module case's harness as one Script before its graph", () => {
   const testCase: Test262Case = {
     async: true,
