@@ -6120,11 +6120,14 @@ assessments:
         "1057312731b08615826a72e6d4e131eaa45ab8fc3674afef\
         21dc724e86bd7f78"
       tests/dynamic-source-residual-evidence.test.ts:
-        "b60bbc750827408707f25238bab7116dd8e05f35ce6d85d1\
-        531d29a684555e60"
+        "75ae787f90cd2e60aee4f38f3a0b206408d2a5848351f1\
+        e6f65cd1d186420937"
+      tests/dynamic-source-residual-native.ts:
+        "49d4d285973a78c13b53dc468b6135587ae663db5f6d2d\
+        ee1141b8dd2ee6278a"
       tests/dynamic-source-residual-source.test.ts:
-        "9905ab2425ecaaca61b057a164c826c19c93379de3b98820\
-        f7384901dc84e6aa"
+        "ba4875a7fe22f4429c460a49ee1e190575b8b84a086341\
+        becb3fa25a421d08f5"
       tests/native.ts: "acb5db12015f8b73bd02182d398bd0e92b980a40f3f87ea6\
         cb0cdb037dabd546"
       tests/test262/harness/base.js:
@@ -6156,11 +6159,14 @@ assessments:
         "1057312731b08615826a72e6d4e131eaa45ab8fc3674afef\
         21dc724e86bd7f78"
       tests/dynamic-source-residual-evidence.test.ts:
-        "b60bbc750827408707f25238bab7116dd8e05f35ce6d85d1\
-        531d29a684555e60"
+        "75ae787f90cd2e60aee4f38f3a0b206408d2a5848351f1\
+        e6f65cd1d186420937"
+      tests/dynamic-source-residual-native.ts:
+        "49d4d285973a78c13b53dc468b6135587ae663db5f6d2d\
+        ee1141b8dd2ee6278a"
       tests/dynamic-source-residual-source.test.ts:
-        "9905ab2425ecaaca61b057a164c826c19c93379de3b98820\
-        f7384901dc84e6aa"
+        "ba4875a7fe22f4429c460a49ee1e190575b8b84a086341\
+        becb3fa25a421d08f5"
       tests/native.ts: "acb5db12015f8b73bd02182d398bd0e92b980a40f3f87ea6\
         cb0cdb037dabd546"
       tests/test262/harness/base.js:
@@ -6200,9 +6206,12 @@ assessments:
       tests/native/fixtures/derived-constructor-realms.ts:
         "a767dfe9ea58cb26b71f2a5e1e2c5bfcb3139d04140f0655\
         b0862f7474bf1476"
-      tests/dynamic-source-residual-evidence.test.ts:
-        "b60bbc750827408707f25238bab7116dd8e05f35ce6d85d1\
-        531d29a684555e60"
+      tests/dynamic-source-derived-realm-evidence.test.ts:
+        "75ae787f90cd2e60aee4f38f3a0b206408d2a5848351f1\
+        e6f65cd1d186420937"
+      tests/dynamic-source-residual-native.ts:
+        "49d4d285973a78c13b53dc468b6135587ae663db5f6d2d\
+        ee1141b8dd2ee6278a"
       tests/property/m5-class.property.test.ts:
         "d533a85507619fbd18d71829ea7a5099139a0b7024e43d72\
         459b341d7129abe8"

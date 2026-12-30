@@ -31,6 +31,7 @@ import {
   hostedUnmeasuredAllowance,
   macosJobCosts,
   macosFixedSetupSeconds,
+  macosNodeShards,
   measuredHostedJobs,
   selfHostedFamilySpeedRatios,
   selfHostedJobSeconds,
@@ -52,17 +53,28 @@ export interface MacosLaneJob {
 const templatePath = "tools/main-workflow.template.yaml";
 const workflowPath = ".github/workflows/main.yaml";
 
-// The first four jobs head distinct hosted lanes in the committed workflow.
-// The other Node.js shards keep their predecessors in the eight-job mode.
+// The longest two ordinary Node shards head distinct hosted lanes in
+// four-job mode. Eight-job mode adds the next four in their existing chains.
+const avreaNodeShards = Array.from(
+  { length: macosNodeShards },
+  (_, offset) => offset + 1,
+).toSorted(
+  (a, b) =>
+    macosJobCosts[`test (macos-latest, node, ${b}/${macosNodeShards})`]! -
+    macosJobCosts[`test (macos-latest, node, ${a}/${macosNodeShards})`]!,
+);
 const avreaMacJobs = new Map([
   ["test_regexp_exhaustive_macos_macos_node", "four"],
   ["test_sanitizer_macos_macos_native_1", "four"],
-  ["test_node_shard_macos_1", "four"],
-  ["test_node_shard_macos_6", "four"],
-  ["test_node_shard_macos_2", "eight"],
-  ["test_node_shard_macos_3", "eight"],
-  ["test_node_shard_macos_4", "eight"],
-  ["test_node_shard_macos_5", "eight"],
+  ...avreaNodeShards
+    .slice(0, 6)
+    .map(
+      (shard, index) =>
+        [
+          `test_node_shard_macos_${shard}`,
+          index < 2 ? "four" : "eight",
+        ] as const,
+    ),
 ]);
 
 function avreaRunsOn(
@@ -120,8 +132,6 @@ const avreaImageCheck = [
  * *docs/evidence/macos-sanitizer-split/README.md*.
  */
 export const macosSanitizerNativeShards = 2;
-
-const macosNodeShards = 7;
 
 /** Enumerate every macOS matrix entry without changing its workload. */
 export function macosJobs(): readonly MacosLaneJob[] {

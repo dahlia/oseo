@@ -21,10 +21,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { cBackend } from "../packages/backend-c/src/index.ts";
 import { compileSource, printMir } from "../packages/compiler/src/index.ts";
+import { nodeShardCosts } from "../tools/node-shard-costs.ts";
 import * as completions from "./native/fixtures/residual-completion-cases.ts";
 import * as classes from "./native/fixtures/residual-class-cases.ts";
 import * as derived from "./native/fixtures/derived-constructor-realms.ts";
 import * as fixtures from "./native/fixtures/dynamic-source-residual.ts";
+import { residualEvidencePieces } from "./dynamic-source-residual-native.ts";
 import { babelFrontend } from "../packages/parser-babel/src/index.ts";
 
 const realmPaths = [
@@ -32,6 +34,13 @@ const realmPaths = [
     "derived-return-val-realm.js",
   "test/built-ins/Function/internals/Construct/" +
     "derived-this-uninitialized-realm.js",
+];
+
+const residualFixtures = [
+  ...derived.derivedRealmFixtures,
+  ...fixtures.residualCompletionFixtures,
+  ...fixtures.residualClassFixtures,
+  fixtures.residualValueOracleFixture,
 ];
 
 test("residual selector retains the exact nineteen bounded paths", () => {
@@ -54,12 +63,47 @@ test("residual selector retains the exact nineteen bounded paths", () => {
   assert.equal(new Set(witnessed).size, 19);
 });
 
-for (const fixture of [
-  ...derived.derivedRealmFixtures,
-  ...fixtures.residualCompletionFixtures,
-  ...fixtures.residualClassFixtures,
-  fixtures.residualValueOracleFixture,
-]) {
+test("residual pieces cover the full fixture list at observed weights", () => {
+  const expected = residualFixtures.map((fixture) => fixture.name).toSorted();
+  const actual = residualEvidencePieces
+    .flatMap((piece) => piece.fixtures.map((fixture) => fixture.name))
+    .toSorted();
+  assert.deepEqual(actual, expected);
+  assert.equal(new Set(actual).size, actual.length);
+
+  const table = readFileSync(
+    new URL(
+      "../docs/evidence/node-shards/rtm-residual-cases.tsv",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const [header, ...rows] = table.trimEnd().split(/\r?\n/u);
+  assert.equal(header, "case\tlinux-ms\tmacos-ms");
+  const entries = rows.map((row) => {
+    const [name, linux, macos] = row.split("\t");
+    assert.ok(Number(linux) > 0 && Number(macos) > 0, row);
+    return [name, [Number(linux), Number(macos)]] as const;
+  });
+  assert.deepEqual(entries.map(([name]) => name).toSorted(), expected);
+  const durations = new Map(entries);
+  const targets = ["linux-x86_64-gnu", "macos-aarch64"] as const;
+  for (const [column, target] of targets.entries()) {
+    const costs: Readonly<Record<string, number>> = nodeShardCosts[target];
+    for (const piece of residualEvidencePieces) {
+      const milliseconds = piece.fixtures.reduce(
+        (sum, fixture) => sum + durations.get(fixture.name)![column]!,
+        0,
+      );
+      assert.equal(
+        costs[`tests/${piece.file}`],
+        Math.ceil(milliseconds / 1000),
+      );
+    }
+  }
+});
+
+for (const fixture of residualFixtures) {
   test(`residual finite Script structure: ${fixture.name}`, () => {
     for (const specialization of ["disabled", "enabled"] as const) {
       const compiled = compileSource(

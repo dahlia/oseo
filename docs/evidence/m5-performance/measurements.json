@@ -179,7 +179,7 @@
       "disposition": "dedicated-harness",
       "file": "derived-constructor-realms.ts",
       "owners": [
-        "tests/dynamic-source-residual-evidence.test.ts",
+        "tests/dynamic-source-derived-realm-evidence.test.ts",
         "tests/dynamic-source-residual-source.test.ts",
         "tests/property/m5-class.property.test.ts"
       ]

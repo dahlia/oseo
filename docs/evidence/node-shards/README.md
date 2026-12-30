@@ -348,9 +348,9 @@ python3 docs/evidence/node-shards/model.py
 python3 docs/evidence/node-shards/model.py --emit
 ~~~~
 
-`--emit` prints the original weight tables. *model.py* discovers files
-from the checked-out tree and reproduces the original calibration and
-placement analysis. To replay the current guard and lane models, use the
+`--emit` prints the original weight tables. *model.py* uses the tracked
+inventory at `b8b2e3980` for the original calibration and placement
+analysis. To replay the current guard and lane models, use the
 checked-in TypeScript weights and lane generator:
 
 ~~~~ sh
@@ -412,9 +412,7 @@ The residual evidence file took 47.6 minutes by itself, 21.4 minutes above
 its weight. The other files' summed time was about 99 seconds below their
 combined weights. The Linux run also spent 41.6 minutes in the residual
 evidence file. Both observations exceed the 40-minute model criterion
-before setup. This refresh covers provisional weights. Reassess the
-residual file with a matching hosted run before changing its established
-weight or placement.
+before setup. The split below accounts for both observations.
 
 The first macOS inventory test run stopped while parsing the linker command.
 Its 202.3-second sum leaves the replay unmeasured. The macOS
@@ -442,3 +440,62 @@ shards report their modeled test time only. Every value is in seconds.
 | macOS extended native | 1467, 1408, 1387, 1410, 1429, 1451, 1452, 1455, 1408, 1399, 1379, 1421 | 1460, 1401, 1400, 1381, 1400, 1454, 1424, 1447, 1435, 1383, 1378, 1409 |
 
 [52624984845]: https://github.com/dahlia/oseo/actions/runs/52624984845
+
+
+Residual evidence file split
+----------------------------
+
+The [case durations](rtm-residual-cases.tsv) from run [52624984845]
+come from Linux job `162849285498` and macOS job `162849286428`. Sum the
+milliseconds from the 20 results named
+`… observes its bounded witness with forced GC`. The unsplit observations give
+2,497 seconds of Linux weight and 2,859 seconds of macOS weight after rounding
+up. Each is the largest available observation on its host. The historical
+three-run table keeps the measurements that supplied the older calibration.
+
+The three derived-realm witnesses have their own file, following the train C
+evidence split. The completion, class, and value witnesses keep their
+existing entry file. The two files use the same registration function.
+Each witness still runs the Node and Deno references and both native
+specialization policies with forced collection. The source test compares
+the pieces with the complete fixture list and checks the weights against
+the logged case durations.
+
+| File                                            | Cases | Linux weight (s) | macOS weight (s) |
+| ----------------------------------------------- | ----: | ---------------: | ---------------: |
+| *dynamic-source-derived-realm-evidence.test.ts* |     3 |              808 |              793 |
+| *dynamic-source-residual-evidence.test.ts*      |    17 |            1,690 |            2,067 |
+
+Round each piece's summed duration up to whole seconds. The combined
+weights are 2,498 seconds on Linux and 2,860 on macOS. Each piece has one
+observation from the original file. A hosted run of the split is open.
+
+For comparison, main run [52007093967] at `ae470c90a` observed the same
+20 cases at 1,221.5 seconds on Linux and 2,351.5 on macOS. The fixture,
+compiler, and runtime sources used here are the same at `f2e811ae8`.
+In both runs the macOS archive action restored its exact key and the
+Linux archive action missed. The two runs had four and five Linux Node
+shards respectively, so the file shared its runners with different work.
+The hosted logs record elapsed case durations. CPU comparisons use
+separate local probes.
+
+All shard times below include 60 seconds of setup. The unsplit replay
+varies only the residual file weight against the previous model. In the
+split, the residual and derived-realm files occupy shards 1 and 5 on
+both hosts. The largest modeled jobs take 36 minutes 30 seconds on
+Linux and 36 minutes 1 second on macOS. The existing Linux and macOS
+matrices still cover every file. The `native` and `release_gate`
+aggregates require all their existing shards. The macOS lane generator
+uses the current ordinary Node model for its seven Node job costs. The
+two longest Node shards head separate lanes in four-job Avrea mode. The
+six longest Node shards are eligible in eight-job mode. Both use the
+same five hosted capacity lanes. With eight configured Mac lanes the
+last hosted lane models at 6,468 seconds, up from 6,200.
+
+| Placement              | Linux (s)                    | macOS (s)                                |
+| ---------------------- | ---------------------------- | ---------------------------------------- |
+| Older weights          | 2188, 2204, 2201, 2202, 2204 | 2060, 2061, 2060, 2060, 2060, 2060, 2062 |
+| Updated unsplit weight | 2557, 2548, 2542, 2544, 2544 | 2919, 2260, 2255, 2255, 2253, 2259, 2259 |
+| Two pieces             | 2188, 2190, 2184, 2184, 2185 | 2152, 2160, 2161, 2155, 2154, 2153, 2160 |
+
+[52007093967]: https://github.com/dahlia/oseo/actions/runs/52007093967

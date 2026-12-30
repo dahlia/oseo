@@ -104,7 +104,9 @@ export const nodeShardCosts = {
     "tests/completion-records.test.ts": 1335,
     "tests/ds12-module-observables-native.test.ts": 72,
     "tests/dynamic-source-realm-host-evidence.test.ts": 309,
-    "tests/dynamic-source-residual-evidence.test.ts": 2055,
+    // Split from a 2497-second observation in run 52624984845.
+    "tests/dynamic-source-derived-realm-evidence.test.ts": 808,
+    "tests/dynamic-source-residual-evidence.test.ts": 1690,
     "tests/disposal-intrinsics-native.test.ts": 57,
     "tests/dynamic-source-static-core.test.ts": 72,
     "tests/es2026-builtins-native.test.ts": 98,
@@ -297,7 +299,9 @@ export const nodeShardCosts = {
     "tests/disposal-intrinsics-native.test.ts": 43,
     "tests/ds12-module-observables-native.test.ts": 68,
     "tests/dynamic-source-realm-host-evidence.test.ts": 301,
-    "tests/dynamic-source-residual-evidence.test.ts": 1576,
+    // Split from a 2859-second observation in run 52624984845.
+    "tests/dynamic-source-derived-realm-evidence.test.ts": 793,
+    "tests/dynamic-source-residual-evidence.test.ts": 2067,
     "tests/dynamic-source-static-core.test.ts": 91,
     "tests/es2026-builtins-native.test.ts": 75,
     "tests/function-constructor-evidence.test.ts": 110,

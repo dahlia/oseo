@@ -37,7 +37,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ARRAY = "tests/property/m5-array-constructor.property.test.ts"
+# The unsplit file is part of the original three-run model.
 RESIDUAL = "tests/dynamic-source-residual-evidence.test.ts"
+MODEL_COMMIT = "b8b2e3980"
 WIDTH = {"linux": 3, "macos": 2}
 TOTAL = {"linux": 5, "macos": 6}
 THRESHOLD = 30
@@ -74,7 +76,7 @@ COMMITS = {
 }
 
 
-def discover(commit="HEAD"):
+def discover(commit=MODEL_COMMIT):
     # Importing the sibling script must not leave bytecode in the tree.
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(HERE))
@@ -151,7 +153,8 @@ def main(emit):
         print(f"  {key}: actual "
               + " ".join(f"{w / 60:5.1f}" for w in walls)
               + " | model " + " ".join(f"{m / 60:5.1f}" for m in modeled))
-    print("\nCost-aware shards on HEAD (minutes; weights, then largest sums)")
+    print(f"\nCost-aware shards at {MODEL_COMMIT} "
+          "(minutes; weights, then largest sums)")
     files = discover()
     for host in ("linux", "macos"):
         table, fallback = tables[host], fallbacks[host]

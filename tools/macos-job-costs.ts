@@ -16,6 +16,36 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { fileURLToPath } from "node:url";
+import {
+  modeledNodeShardSeconds,
+  nodeShardInventory,
+  selectNodeTestShard,
+} from "./node-shard.ts";
+
+/** Number of ordinary Node shards in the hosted macOS matrix. */
+export const macosNodeShards = 7;
+
+/** Rounded derived setup share per job from the U6 fixed-cost audit. */
+export const macosFixedSetupSeconds = 60;
+
+function ordinaryNodeJobCosts(): Readonly<Record<string, number>> {
+  const platform = "darwin";
+  const cwd = fileURLToPath(new URL("../", import.meta.url));
+  const files = nodeShardInventory(cwd, platform);
+  return Object.fromEntries(
+    Array.from({ length: macosNodeShards }, (_, offset) => {
+      const index = offset + 1;
+      const total = macosNodeShards;
+      const shard = selectNodeTestShard(files, { index, total }, platform);
+      return [
+        `test (macos-latest, node, ${index}/${total})`,
+        modeledNodeShardSeconds(shard, platform) + macosFixedSetupSeconds,
+      ];
+    }),
+  );
+}
+
 /**
  * Except for the unmeasured Array and optimized scheduling allowances and
  * the entries marked `derived` below, each
@@ -101,7 +131,7 @@
  *     is not a one-lane wall. See
  *     *docs/evidence/regexp-literal-exhaustive/README.md*.
  *  -  Seven entries marked `derived` are the weighted ordinary Node
- *     shards. Each replays the median per-file sums from
+ *     shards. Each replays the ordinary Node file placement from
  *     *docs/evidence/node-shards/*, using checked-in weights or the
  *     fallback for unmeasured files. Files run in Node's sorted order on
  *     two workers with one minute of setup. The seven-shard placement
@@ -170,13 +200,7 @@ export const macosJobCosts: MacosJobCosts = {
   "RegExp literals exhaustive (macos-latest, node)": 2460,
   // Derived, not observed: modeled walls of the seven weighted shards; see
   // docs/evidence/node-shards/README.md.
-  "test (macos-latest, node, 1/7)": 1850, // derived
-  "test (macos-latest, node, 2/7)": 1812, // derived
-  "test (macos-latest, node, 3/7)": 1791, // derived
-  "test (macos-latest, node, 4/7)": 1751, // derived
-  "test (macos-latest, node, 5/7)": 1752, // derived
-  "test (macos-latest, node, 6/7)": 1848, // derived
-  "test (macos-latest, node, 7/7)": 1867, // derived
+  ...ordinaryNodeJobCosts(), // derived
   "native support (macos-aarch64, 3/12)": 1293, // 5 hosted since b59ac914
   "native (macos-aarch64, 1/3)": 1236, // 6 hosted since b59ac914
   "native (macos-aarch64, 2/3)": 1162, // 3 hosted since b59ac914
@@ -431,9 +455,6 @@ export const hostedFallbackTimeScale = 4;
  * to 8 seconds per job, which the model also omits.
  */
 export const selfHostedProbeSeconds = 60;
-
-/** Rounded derived setup share per job from the U6 fixed-cost audit. */
-export const macosFixedSetupSeconds = 60;
 
 /**
  * Derived slowdown of a Mac-lane job, by its family and the family of the
