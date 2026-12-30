@@ -86,6 +86,15 @@ test("a host without exact numbers keeps the inexact one", async () => {
 });
 
 test(
+  "Deno never asks for an exact number",
+  { skip: "Deno" in globalThis ? false : "Node.js reports exact numbers" },
+  async () => {
+    const status = ordinary(Number(large));
+    assert.equal(await exactFileStatus(status, unexpected), status);
+  },
+);
+
+test(
   "the Node.js host describes a file by its exact status",
   { skip: "Deno" in globalThis ? "Deno reports no exact number" : false },
   async (t) => {
