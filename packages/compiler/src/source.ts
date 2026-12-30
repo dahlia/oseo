@@ -22,7 +22,8 @@ export type DiagnosticCode =
   | "OSEO1001"
   | "OSEO2001"
   | "OSEO3001"
-  | "OSEO3002";
+  | "OSEO3002"
+  | "OSEO3003";
 
 /** A half-open UTF-8 byte range. */
 export interface ByteRange {

@@ -34,6 +34,15 @@ export type {
   RegisteredFfiModule,
 } from "./internal-ffi.ts";
 export { createFfiModuleLoader, ffiAdapterName } from "./internal-ffi.ts";
+export {
+  checkFfiApprovalGraph,
+  ffiApprovalEdges,
+} from "./ffi-approval-graph.ts";
+export type {
+  FfiApprovalDecision,
+  FfiApprovalEdge,
+  FfiApprovalEdges,
+} from "./ffi-approval-graph.ts";
 export type {
   PrivateIntrinsic,
   PrivateIntrinsicActivation,
