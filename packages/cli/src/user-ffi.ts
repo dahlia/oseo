@@ -349,6 +349,12 @@ export interface PackageBindings {
    * parsed, and register the declarations of its package.
    */
   observe(observation: ModuleFileObservation | undefined): Promise<void>;
+  /**
+   * Whether a module may drop an import of a reserved module that names
+   * only types. Only a module of the declaring instance may, so that the
+   * order in which packages are observed never decides it.
+   */
+  erases(importerId: string, bindingId: string): boolean;
   /** Why a request for a declared binding cannot be built, if it cannot. */
   problem(id: string, referrer?: ModuleLoadReferrer): Diagnostic | undefined;
   /** Why a request that found no module names an unobservable package. */
@@ -533,7 +539,8 @@ export function userFfiFrontend(
       if (!typeOnly.size) return result;
       const imports = module.imports.filter(({ specifier }) => {
         if (!typeOnly.has(specifier.byteRange.start)) return true;
-        return ffi.bindingId(id, specifier) == null;
+        const bound = ffi.bindingId(id, specifier);
+        return bound == null || ffi.packages?.erases(id, bound) === false;
       });
       return { ...result, module: { ...module, imports } };
     },

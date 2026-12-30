@@ -375,6 +375,24 @@ test("a graph that records no requests cannot hold a binding", () => {
   assert.deepEqual(checkFfiApprovalGraph(bare, ["absent"], []), []);
 });
 
+test("a binding that no request names is refused", () => {
+  // The binding is the entry of the graph: nothing imports it.
+  const alone = { ...graph(["binding"], []), entryId: "binding" };
+  const [entry] = checkFfiApprovalGraph(alone, ["binding"], []);
+  assert.equal(entry?.sourceId, "binding");
+  assert.match(entry!.message, /"binding" and no record of the requests/u);
+  // A second binding in the graph is not covered by the first one's path.
+  const two = graph(["root", "binding", "other"], [["root", "binding"]]);
+  const refused = checkFfiApprovalGraph(
+    two,
+    ["binding", "other"],
+    [permit("root")],
+  );
+  assert.equal(refused.length, 1);
+  assert.equal(refused[0]!.sourceId, "root");
+  assert.match(refused[0]!.message, /"other" and no record of the requests/u);
+});
+
 test("a message shows source text as printable ASCII", () => {
   const strange = graph(["root", "binding"], [["root", "binding"]]);
   const [edge] = strange.requests;

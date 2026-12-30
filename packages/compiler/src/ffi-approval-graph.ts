@@ -90,29 +90,23 @@ export function ffiApprovalEdges(
 ): FfiApprovalEdges {
   const bindings = [...new Set(bindingIds)];
   const present = new Set(graph.modules.map((node) => node.canonicalId));
-  const requests = graph.requests;
-  if (requests == null) {
-    // Without the requests nothing shows how a binding was reached.
-    const loaded = bindings.find((id) => present.has(id));
-    const zero = { column: 1, line: 1 };
-    return {
-      edges: [],
-      diagnostics:
-        loaded == null
-          ? []
-          : [
-              {
-                byteRange: { end: 0, start: 0 },
-                code: "OSEO3003",
-                message:
-                  `The graph holds the package binding ${quote(loaded)} ` +
-                  "and no record of the requests that reach it.",
-                range: { end: zero, start: zero },
-                sourceId: graph.entryId,
-              },
-            ],
-    };
-  }
+  const requests = graph.requests ?? [];
+  const requested = new Set(requests.map((request) => request.targetId));
+  const zero = { column: 1, line: 1 };
+  // A binding that no request names is the entry of the graph, or the
+  // graph has no request records. Nothing shows how it was reached, so
+  // nothing can be decided for it.
+  const diagnostics = bindings
+    .filter((id) => present.has(id) && !requested.has(id))
+    .map((id): Diagnostic => ({
+      byteRange: { end: 0, start: 0 },
+      code: "OSEO3003",
+      message:
+        `The graph holds the package binding ${quote(id)} and no ` +
+        "record of the requests that reach it.",
+      range: { end: zero, start: zero },
+      sourceId: graph.entryId,
+    }));
   // A Script is never a target, so only modules pass a binding on.
   const importers = new Map<string, string[]>();
   for (const request of requests) {
@@ -130,7 +124,6 @@ export function ffiApprovalEdges(
     return { bindingId, targets };
   });
   const edges: FfiApprovalEdge[] = [];
-  const diagnostics: Diagnostic[] = [];
   for (const request of requests) {
     for (const { bindingId, targets } of reaching) {
       if (!targets.has(request.targetId)) continue;

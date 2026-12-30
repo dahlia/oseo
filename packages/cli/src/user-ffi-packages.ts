@@ -293,6 +293,9 @@ function observedManifestDigest(
   return digests.size === 1 ? digest : undefined;
 }
 
+const contestedBinding =
+  "More than one installed package declares its reserved module.";
+
 /**
  * Extend a root registration with the bindings of installed packages.
  * The result shares the registration's modules and call sites.
@@ -302,6 +305,8 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
   /** Every package root that a resolution named, with what it lists. */
   const roots = new Map<string, Observed | Refused | undefined>();
   const declared = new Map<string, Declared>();
+  /** Reserved modules that more than one observed package lists. */
+  const contested = new Set<string>();
   let nextIndex = ffi.modules.size;
 
   async function register(
@@ -326,7 +331,12 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
     const owner: Observed = { kind: "observed", request, instance };
     const importers = new InstanceFiles(instance);
     for (const entry of instance.declarations) {
-      if (ffi.modules.has(entry.virtualUrl)) continue;
+      // A package nested in another's directory can list the same file.
+      // Whichever was observed first would own it, so neither does.
+      if (declared.has(entry.virtualUrl) || ffi.modules.has(entry.virtualUrl)) {
+        contested.add(entry.virtualUrl);
+        continue;
+      }
       const moduleIndex = nextIndex++;
       try {
         // Only the bytes that the identity covers are parsed.
@@ -377,12 +387,18 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
       roots.set(rootUrl, await register(rootUrl, manifestUrl, digest));
     },
 
+    erases(importerId, bindingId) {
+      const found = declared.get(bindingId);
+      if (found == null) return true;
+      return packageFfiFileDigest(found.owner.instance, importerId) != null;
+    },
+
     problem(id, referrer) {
       const found = declared.get(id);
-      if (found?.diagnostic != null) return found.diagnostic;
-      if (found?.reason == null) return undefined;
+      const reason = contested.has(id) ? contestedBinding : found?.reason;
+      if (reason == null) return found?.diagnostic;
       const message =
-        `The package binding ${quote(id)} cannot be built. ` + found.reason;
+        `The package binding ${quote(id)} cannot be built. ` + reason;
       if (referrer == null) {
         const start = { column: 1, line: 1 };
         return at({ range: { end: start, start } }, id, message);
@@ -538,6 +554,7 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
         bindingId: string,
       ): Promise<string | undefined> => {
         if (approval.kind === "refused") return approval.message;
+        if (contested.has(bindingId)) return contestedBinding;
         const where = await place(importerId);
         if (where.kind === "refused") return where.message;
         const owner = declared.get(bindingId)!.owner.instance;

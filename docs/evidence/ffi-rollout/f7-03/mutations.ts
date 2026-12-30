@@ -150,15 +150,15 @@ const mutations: readonly Mutation[] = [
     test: "a decision for one binding covers no other binding",
   },
   {
-    check: "A graph without request records holds no binding",
+    check: "A binding that no request names is refused",
     file: graph,
     edits: [
       [
-        "const loaded = bindings.find((id) => present.has(id));",
-        "const loaded = undefined as string | undefined;",
+        ".filter((id) => present.has(id) && !requested.has(id))",
+        ".filter(() => false)",
       ],
     ],
-    test: "a graph that records no requests",
+    test: "a binding that no request names is refused",
   },
   {
     check: "Source text in a message is printable ASCII",
@@ -230,7 +230,12 @@ const mutations: readonly Mutation[] = [
   {
     check: "An inline type-only import in the owner is no request",
     file: preview,
-    edits: [["return ffi.bindingId(id, specifier) == null;", "return true;"]],
+    edits: [
+      [
+        "return bound == null || ffi.packages?.erases(id, bound) === false;",
+        "return true;",
+      ],
+    ],
     test: "a type-only import builds without an approval",
   },
   {
@@ -265,6 +270,18 @@ const mutations: readonly Mutation[] = [
       ],
     ],
     test: instance,
+  },
+  {
+    check: "A reserved module that two packages list has no owner",
+    file: packages,
+    edits: [["contested.add(entry.virtualUrl);", ""]],
+    test: instance,
+  },
+  {
+    check: "Only the owner drops a type-only import of a reserved module",
+    file: preview,
+    edits: [[" || ffi.packages?.erases(id, bound) === false", ""]],
+    test: names,
   },
   {
     check: "Only the owner imports the reserved module",

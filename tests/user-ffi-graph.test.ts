@@ -664,6 +664,14 @@ test(
         "main.ts": 'import("second").then((all) => console.log(all));\n',
       });
       await refuses(run, main, closed);
+      // A computed specifier names no module of the graph. The language
+      // profile refuses the expression itself, before any package loads.
+      await write(app, {
+        "main.ts": 'const name = "sec" + "ond";\nimport(name).then(() => 0);\n',
+      });
+      const computed = await cli("run");
+      assert.equal(computed.exitStatus, 1);
+      assert.match(computed.stderr, /main\.ts:2:1: error\[OSEO1001\]/u);
       // The static import of the same wrapper opens nothing for it.
       await write(app, {
         "main.ts":
@@ -739,6 +747,27 @@ test(
         const before = started.length;
         const result = await cli("run");
         assert.equal(result.exitStatus, 1, specifier);
+        assert.equal(started.length, before);
+      }
+      // Outside the owner, an import that names only the binding's types
+      // is no way around that, whichever module is loaded first.
+      await write(app, {
+        "lib.ts":
+          "import { type next } from " +
+          '"./node_modules/counter/native/counter.ffi.js";\n' +
+          "export const typed: typeof next | undefined = undefined;\n",
+      });
+      for (const source of [
+        'import "counter";\nimport "./lib.ts";\n',
+        'import "./lib.ts";\nimport "counter";\n',
+      ]) {
+        await write(app, { "main.ts": source });
+        const before = started.length;
+        const result = await cli("run");
+        assert.equal(result.exitStatus, 1, source);
+        // The loader refuses a registered module, the resolver a file
+        // that does not exist yet.
+        assert.match(result.stderr, /lib\.ts:1:\d+: error\[OSEO[23]001\]/u);
         assert.equal(started.length, before);
       }
       // The owner may not hand the raw binding on either.
@@ -826,6 +855,37 @@ test(
       );
       await rm(sub, { recursive: true });
       await rm(join(modules, "sub"));
+
+      // A package inside another's directory lists the same declaration
+      // as the outer one. Alone it is an instance like any other. With
+      // both in the graph neither owns the reserved module, in any order.
+      const outer = join(modules, "outer");
+      await write(outer, {
+        "package.json": manifest("outer", {
+          oseo: { ffi: ["./sub/native/counter.ffi.d.ts"] },
+        }),
+        "index.js": "export const ok = 1;\n",
+        "sub/package.json": manifest("sub", {
+          oseo: { ffi: ["./native/counter.ffi.d.ts"] },
+        }),
+        "sub/index.js": counter["index.js"],
+        "sub/native/counter.ffi.d.ts": declaration,
+      });
+      await symlink(join("outer", "sub"), join(modules, "sub"));
+      await approve(["node_modules/outer/sub"]);
+      await write(app, { "main.ts": 'import "sub";\n' });
+      await passes(fixture);
+      for (const source of [
+        'import "sub";\nimport "outer";\n',
+        'import "outer";\nimport "sub";\n',
+      ]) {
+        await write(app, { "main.ts": source });
+        await refuses(
+          run,
+          join(outer, "sub", "index.js"),
+          /More than one installed package declares/u,
+        );
+      }
 
       // A module of an approved wrapper changes after it was loaded and
       // before its instance is observed. The approval names the later

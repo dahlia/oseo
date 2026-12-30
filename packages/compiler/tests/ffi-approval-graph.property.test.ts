@@ -189,6 +189,13 @@ function expected(value: GraphCase): readonly string[] {
     }
   }
   const keys: string[] = [];
+  // Every binding is in the graph. One that no request names is refused.
+  for (let binding = 0; binding < value.bindings; binding++) {
+    const target = size - value.bindings + binding;
+    if (!value.requests.some(({ to }) => to === target)) {
+      keys.push(`entry:${target}:unrequested`);
+    }
+  }
   for (const [index, { from, to, kind }] of value.requests.entries()) {
     for (let binding = 0; binding < value.bindings; binding++) {
       const target = size - value.bindings + binding;
@@ -213,6 +220,14 @@ function observed(value: GraphCase, reordered: boolean): readonly string[] {
   )
     .map((diagnostic) => {
       assert.equal(diagnostic.code, "OSEO3003");
+      const alone =
+        /^The graph holds the package binding "file:\/\/\/m(\d)\.js" /u.exec(
+          diagnostic.message,
+        );
+      if (alone != null) {
+        assert.equal(diagnostic.sourceId, id(0));
+        return `entry:${alone[1]}:unrequested`;
+      }
       const index = diagnostic.byteRange.start;
       const request = value.requests[index]!;
       assert.equal(diagnostic.sourceId, id(request.from));
