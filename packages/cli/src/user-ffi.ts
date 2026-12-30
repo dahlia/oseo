@@ -35,7 +35,10 @@ import {
   type CompilerHost,
   type Diagnostic,
   type FfiBinding,
+  type FfiDeclaration,
+  type ModuleFileObservation,
   type ModuleGraph,
+  type ModuleLoadReferrer,
   type ModuleLoader,
   type ModuleRequestRecord,
   type ModuleRootObservation,
@@ -60,7 +63,10 @@ import {
 } from "@oseo/host";
 import { inspectUserFfiSource, parseFfiDeclaration } from "@oseo/parser-babel";
 import { requireNativeCombinations } from "./native-combinations.ts";
-import { captureProviderSdk } from "./native-inputs.ts";
+import {
+  captureProviderSdk,
+  type PreparedProviderSdk,
+} from "./native-inputs.ts";
 import {
   readNativeArchive,
   readNativeImage,
@@ -192,10 +198,15 @@ function admitted(binding: FfiBinding): boolean {
   );
 }
 
-interface UserModule extends RegisteredFfiModule {
+export interface UserModule extends RegisteredFfiModule {
   /** Only inventory symbols have a target system library. */
   readonly library?: string;
   readonly registration: PrivateFfiAdapter;
+  /**
+   * The root URL of the installed instance that declares the binding. A
+   * binding of the root project has none.
+   */
+  readonly instance?: string;
 }
 
 async function declaration(
@@ -208,14 +219,55 @@ async function declaration(
   sdk?: NativeSdk,
 ): Promise<UserModule> {
   const sourceId = await rootFile(root, path);
-  const url = new URL(sourceId);
-  const source = await readFile(url, "utf8");
-  const parsed = parseFfiDeclaration({ source, sourceId });
-  const record = parsed.declaration;
-  if (!record) throw new RegistrationError(parsed.diagnostics[0]!);
+  const source = await readFile(new URL(sourceId), "utf8");
+  const record = parseDeclaration(source, sourceId);
   const canonicalId = sourceId.slice(0, -5) + ".js";
   if (!(await absent(fileURLToPath(canonicalId))))
     throw new Error(`A real module occupies ${canonicalId}.`);
+  return declare(
+    { path, record, source, sourceId },
+    moduleIndex,
+    trustedImporters,
+    runtime,
+    target,
+    sdk,
+  );
+}
+
+/** Parse a declaration from text that the caller read at `sourceId`. */
+export function parseDeclaration(
+  source: string,
+  sourceId: string,
+): FfiDeclaration {
+  const parsed = parseFfiDeclaration({ source, sourceId });
+  if (!parsed.declaration) throw new RegistrationError(parsed.diagnostics[0]!);
+  return parsed.declaration;
+}
+
+/** A parsed declaration and the text that it was parsed from. */
+export interface DeclarationSource {
+  /** The path as its registration or its package manifest writes it. */
+  readonly path: string;
+  readonly record: FfiDeclaration;
+  readonly source: string;
+  /** The file URL of the declaration, ending in *.ffi.d.ts*. */
+  readonly sourceId: string;
+}
+
+/**
+ * Register one parsed declaration. This reads no file, so a declaration
+ * of a package is the bytes of its snapshot and nothing else.
+ */
+export function declare(
+  { path, record, source, sourceId }: DeclarationSource,
+  moduleIndex: number,
+  trustedImporters: ReadonlySet<string>,
+  runtime: RuntimeInput,
+  target: TargetDescription,
+  sdk?: NativeSdk,
+): UserModule {
+  const url = new URL(sourceId);
+  const canonicalId = sourceId.slice(0, -5) + ".js";
   const invalid = record.bindings.find((b) => !admitted(b));
   if (invalid)
     throw new RegistrationError({
@@ -268,7 +320,10 @@ export class RegistrationError extends Error {
 /** One invocation's closed registration, never part of the runtime archive. */
 export interface UserFfi {
   readonly root: string;
-  readonly modules: ReadonlyMap<string, UserModule>;
+  /** Bindings of installed packages join while the graph is discovered. */
+  readonly modules: Map<string, UserModule>;
+  /** Present only where a composition admits package bindings. */
+  readonly packages?: PackageBindings;
   /**
    * The registered binding that a request names, if any. A binding has no
    * file, so this compares URLs and never follows a symbolic link. The
@@ -284,6 +339,49 @@ export interface UserFfi {
   readonly target: TargetDescription;
 }
 
+/**
+ * The bindings that installed packages declare, for one invocation. No
+ * released command creates one: see *user-ffi-packages.ts*.
+ */
+export interface PackageBindings {
+  /**
+   * Take in what a resolution observed, before the selected module is
+   * parsed, and register the declarations of its package.
+   */
+  observe(observation: ModuleFileObservation | undefined): Promise<void>;
+  /** Why a request for a declared binding cannot be built, if it cannot. */
+  problem(id: string, referrer?: ModuleLoadReferrer): Diagnostic | undefined;
+  /** Why a request that found no module names an unobservable package. */
+  unobserved(
+    importerId: string,
+    specifier: SyntaxModuleSpecifier,
+  ): Diagnostic | undefined;
+  /**
+   * Apply the approval file to every request that reaches a package
+   * binding. A refusal is a {@link RegistrationError} at the request. A
+   * graph that holds no package binding needs no approval and has none.
+   */
+  approve(
+    graph: ModuleGraph,
+    entryRoot: ModuleRootObservation | undefined,
+    sdk: PreparedProviderSdk | undefined,
+  ): Promise<PackageApproval | undefined>;
+}
+
+/** What the build still owes an approval after the graph passed. */
+export interface PackageApproval {
+  /**
+   * Read the approval file and observe each instance again. Call it
+   * before the first C tool. A change is a {@link RegistrationError}.
+   */
+  recheck(): Promise<void>;
+  /**
+   * Compare the providers that the linker chose with the approved ones.
+   * Call it after the link and before publication or execution.
+   */
+  linked(providers: readonly NativeSymbolProvider[]): void;
+}
+
 function pathKey(path: string): string {
   return path.normalize("NFC").toLowerCase();
 }
@@ -296,6 +394,8 @@ export async function registerUserFfi(
   toolchain: NativeToolchain,
   configuration: NativeBuildConfiguration,
   destination?: string,
+  /** Whether the project may leave both of its own lists empty. */
+  packages = false,
 ): Promise<UserFfi> {
   const path = resolve(manifest);
   if ((await realpath(manifest)) !== path)
@@ -319,7 +419,11 @@ export async function registerUserFfi(
       declaration(root, p, i, importers, runtime, target, sdk),
     ),
   );
-  if (!entries.length || !importers.size)
+  // A project that only uses bindings of packages registers none itself.
+  if (
+    (!entries.length || !importers.size) &&
+    !(packages && !entries.length && !importers.size)
+  )
     throw new Error("Expected root FFI declarations and importers.");
   createFfiModuleLoader(new Map(), entries);
   const rows = requireNativeCombinations(
@@ -386,7 +490,7 @@ export async function registerUserFfi(
  * API escapes them. Use the registration spelling on both compiler hosts
  * without dropping a query or fragment from the module identity.
  */
-function userFileId(id: string): string {
+export function userFileId(id: string): string {
   if (!id.startsWith("file:")) return id;
   const url = new URL(id);
   url.pathname = url.pathname
@@ -438,6 +542,8 @@ export function userFfiLoader(
 ): ModuleLoader {
   return {
     async load(id, referrer) {
+      const problem = ffi.packages?.problem(id, referrer);
+      if (problem) return { diagnostics: [problem] };
       const module = ffi.modules.get(id);
       if (module) return { diagnostics: [], internalFfi: module };
       return await loader.load(id, referrer);
@@ -452,6 +558,19 @@ function refuse(edge: ModuleRequestRecord, message: string): never {
     code: "OSEO3002",
     message,
   });
+}
+
+/** Whether an ID names a regular, unaliased file of the root project. */
+export async function isRootProjectModule(
+  root: string,
+  id: string,
+): Promise<boolean> {
+  try {
+    const path = relative(root, fileURLToPath(id));
+    return (await rootFile(root, path)) === userFileId(id);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -471,17 +590,15 @@ async function checkUserGraph(
     ids.push(edge.referrer.id);
     incoming.set(edge.targetId, ids);
   }
-  const reaches = new Set(ffi.modules.keys());
+  // A binding of a package is reached under its approval, not this rule.
+  const reaches = new Set(
+    [...ffi.modules.values()]
+      .filter((module) => module.instance == null)
+      .map((module) => module.canonicalId),
+  );
   for (const id of reaches)
     for (const caller of incoming.get(id) ?? []) reaches.add(caller);
-  const isRootModule = async (id: string): Promise<boolean> => {
-    try {
-      const path = relative(ffi.root, fileURLToPath(id));
-      return (await rootFile(ffi.root, path)) === userFileId(id);
-    } catch {
-      return false;
-    }
-  };
+  const isRootModule = (id: string) => isRootProjectModule(ffi.root, id);
   // An installed link can end inside the project, even at a registered
   // wrapper in a manifestless workspace. Check final graph ownership too.
   const installed = new Set(
@@ -551,6 +668,8 @@ async function checkUserGraph(
 export interface UserBuild {
   readonly units: readonly UserModule[];
   readonly runtime: RuntimeInput;
+  /** Present when the graph holds an approved binding of a package. */
+  readonly approval?: PackageApproval;
 }
 
 /** Check providers before the compiler identity probe. */
@@ -563,9 +682,16 @@ export async function userBuild(
 ): Promise<UserBuild> {
   const units = await checkUserGraph(ffi, graph, entryRoot);
   const archived = units.filter((m) => m.library == null);
-  if (!archived.length || !ffi.sdk) return { units, runtime };
-  const registered = { ...runtime, providerSdk: ffi.sdk };
-  const sdk = await captureProviderSdk(host, registered, ffi.target);
+  const registered = ffi.sdk && { ...runtime, providerSdk: ffi.sdk };
+  const sdk =
+    archived.length && registered
+      ? await captureProviderSdk(host, registered, ffi.target)
+      : undefined;
+  // The approval is settled before anything else is said of a package.
+  const approval = await ffi.packages?.approve(graph, entryRoot, sdk);
+  if (!archived.length || !registered) {
+    return { units, runtime, ...(approval && { approval }) };
+  }
   for (const module of archived) {
     for (const binding of module.declaration.bindings) {
       const found = sdk?.symbols.get(binding.symbol);
@@ -581,7 +707,7 @@ export async function userBuild(
         });
     }
   }
-  return { units, runtime: registered };
+  return { units, runtime: registered, ...(approval && { approval }) };
 }
 
 /** Never overwrite a project file, including a previous emission. */

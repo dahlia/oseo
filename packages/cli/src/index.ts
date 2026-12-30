@@ -29,6 +29,7 @@ import {
   type UserBuild,
   type UserFfi,
 } from "./user-ffi.ts";
+import { admitsPackageFfi, withPackageFfi } from "./user-ffi-packages.ts";
 import { cBackend } from "@oseo/backend-c";
 import type {
   CompilerCacheLock,
@@ -617,6 +618,12 @@ function resolveVirtualModules(
       const canonicalId = await virtualId(importerId, specifier);
       if (canonicalId != null) return { canonicalId, diagnostics: [] };
       const result = await resolver.resolve(importerId, specifier);
+      // A package's declarations are known before its module is parsed.
+      await ffi?.packages?.observe(result.observation);
+      const unobserved =
+        result.canonicalId == null &&
+        ffi?.packages?.unobserved(importerId, specifier);
+      if (unobserved) return { ...result, diagnostics: [unobserved] };
       // A module that imports the entry gets the goal that the CLI chose.
       return result.canonicalId === entry.canonicalId &&
         result.observation != null
@@ -899,6 +906,7 @@ async function compileCliModuleGraph(
     identity,
     entry,
   );
+  await ffi?.packages?.observe(identity.root.observation);
   const result = await buildModuleGraph(
     ffi
       ? userFfiFrontend(ffi, defaultComponents.moduleFrontend)
@@ -2539,6 +2547,10 @@ async function executeNativeWorkflow(
       }
       // eslint-disable-next-line no-await-in-loop -- Check both SDK copies.
       if (providerSdk) await verifySdk(providerSdk, directory);
+      // The approval file and the approved instances are observed again
+      // before the first C tool reads anything.
+      // eslint-disable-next-line no-await-in-loop -- Only the first step.
+      if (step === 0) await user?.approval?.recheck();
       // The last request links the archive that the others produced.
       if (checksSymbols && step === requests.length - 1) {
         if (linkedArchivePath == null)
@@ -2596,13 +2608,17 @@ async function executeNativeWorkflow(
         ffiBindings,
         runtimeReferences,
       );
-      if (user)
+      if (user) {
         nativeSymbols = await userProviders(
           user,
           target,
           plan.executablePath,
           nativeSymbols,
         );
+        // Nothing is published or run when the linker chose a provider
+        // other than the approved one.
+        user.approval?.linked(nativeSymbols);
+      }
     }
     if (
       publishArchivePath != null &&
@@ -2987,7 +3003,11 @@ export async function executeCliInvocation(
               ? "optimized"
               : "checked"),
           publication?.destination.path,
+          admitsPackageFfi(composition),
         );
+        if (admitsPackageFfi(composition)) {
+          ffi = withPackageFfi(ffi, runtimeInput);
+        }
         sourcePaths.push(...ffi.inputs);
       }
       const compiled = await compileCliModuleGraph(
@@ -3005,6 +3025,18 @@ export async function executeCliInvocation(
       sourcePaths.push(...compiled.sourcePaths);
       if (script != null) sourcePaths.push(script.sourceId);
       if (parsed.value.mode !== "execute") {
+        // An emission is never linked, so nothing could compare the
+        // provider that an approval names.
+        if (user?.approval) {
+          return diagnosticResult({
+            ...hostDiagnostic(
+              sourceId,
+              "A binding of an installed package is built only by the " +
+                "build and run commands.",
+            ),
+            code: "OSEO3003",
+          });
+        }
         const emitted = emitCliMir(parsed.value.mode, mir);
         if (ffi && user && parsed.value.mode === "emit-c")
           await writeAdapters(ffi.root, user);
@@ -3163,10 +3195,12 @@ export async function executeCliInvocation(
     // as it is for runNativeUnits, not a diagnostic about the source.
     if (error instanceof PreparedNativeRuntimeMismatchError) mismatch = error;
     result = diagnosticResult(
-      hostDiagnostic(
-        sourceId,
-        `The native host workflow failed: ${hostFailureReason(error)}`,
-      ),
+      error instanceof RegistrationError
+        ? error.diagnostic
+        : hostDiagnostic(
+            sourceId,
+            `The native host workflow failed: ${hostFailureReason(error)}`,
+          ),
     );
   }
   try {
