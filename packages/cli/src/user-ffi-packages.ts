@@ -550,6 +550,19 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
           );
         }
         if (owner != null) {
+          // The entry is selected before any request. Unless it was
+          // observed as a module of this package then, the order of
+          // discovery decides whether the package was known when its
+          // modules were parsed.
+          if (
+            id === graph.entryId &&
+            packageRoot(entryRoot?.observation) !== owner
+          ) {
+            return refused(
+              `The entry ${quote(id)} was not selected as a module of ` +
+                `the package at ${quote(owner)}.`,
+            );
+          }
           let found = instances.get(owner);
           if (found == null) {
             found = observeInstance(owner);

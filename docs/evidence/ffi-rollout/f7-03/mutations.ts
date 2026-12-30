@@ -267,6 +267,12 @@ const mutations: readonly Mutation[] = [
     test: instance,
   },
   {
+    check: "An entry inside an instance was observed as its module",
+    file: packages,
+    edits: [["id === graph.entryId &&\n", "false &&\n"]],
+    test: instance,
+  },
+  {
     check: "A reserved module that two packages list has no owner",
     file: packages,
     edits: [["contested.add(entry.virtualUrl);", ""]],

@@ -929,6 +929,42 @@ test(
       );
       assert.equal(raw.exitStatus, 1);
       assert.match(raw.stderr, /OSEO3002.*Cannot verify the FFI entry/u);
+      // An entry inside a linked package is selected by its path, so it
+      // is not observed as the package's. Another package that names
+      // the package would make it one, or not, by the order of imports.
+      const own = join(app, "ws", "own");
+      await write(own, {
+        ...counter,
+        "package.json": manifest("own", {
+          oseo: { ffi: ["./native/counter.ffi.d.ts"] },
+        }),
+        "start.js": 'import "via";\nimport "./index.js";\n',
+        "late.js": 'import "./index.js";\nimport "via";\n',
+      });
+      await symlink(join("..", "ws", "own"), join(modules, "own"));
+      await write(join(modules, "via"), {
+        "package.json": manifest("via"),
+        "index.js": 'import "own";\n',
+      });
+      await approve(["ws/own"], ["node_modules/via"]);
+      await write(app, { "main.ts": 'import "via";\n' });
+      await passes(fixture);
+      const start = join(own, "start.js");
+      await refuses(
+        () => fixture.from(start),
+        start,
+        /was not selected as a module of the package/u,
+      );
+      const swapped = await fixture.from(join(own, "late.js"));
+      assert.equal(swapped.exitStatus, 1);
+      assert.match(
+        swapped.stderr,
+        /ws\/own\/index\.js:1:\d+: error\[OSEO3001\]/u,
+      );
+      await approve(
+        ["node_modules/counter"],
+        ["node_modules/wrapper", "ws/lib"],
+      );
 
       // A name that leads into the owner's own directory makes a second
       // instance of its files. Even listed as a wrapper, it may not
