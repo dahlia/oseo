@@ -138,3 +138,171 @@ declaration, *user\_ffi\_1.c* for the second, and so on, skipping modules
 with no value import. It refuses to overwrite a file. To link these
 units separately, use the same runtime headers and archive, stage SDK
 headers under *oseo-sdk/* and link the approved archives in order.
+
+
+Approval file for package bindings
+----------------------------------
+
+No command reads this file yet. A binding declared by an installed
+package still fails to resolve, with or without the experiment, and the
+file changes nothing about that. This section fixes the format so that
+the checks which will read it can be reviewed first. The
+[approval record](../evidence/ffi-rollout/F7-02.md) lists what is decided
+and what is still open, including the file's name and place. The proposal
+is *oseo-ffi-approval.json* in the root project's directory.
+
+The file belongs to the root project and is meant to be committed. It
+holds no absolute path. A package is identified by its real path
+relative to the project, a system library by its file name, and the
+files of a package SDK by a directory relative to the package and their
+file names.
+
+~~~~ json
+{
+  "oseoFfiApproval": 1,
+  "packages": [
+    {
+      "instancePath": "node_modules/counter",
+      "name": "counter",
+      "version": "1.0.0",
+      "contentDigest": "oseo-package-tree-v1:CONTENT_DIGEST",
+      "bindings": [
+        {
+          "declaration": "./native/counter.ffi.d.ts",
+          "binding": "next",
+          "target": "linux-x86_64-gnu",
+          "provider": {
+            "kind": "sdk",
+            "archive": "counter.a",
+            "member": "counter.o"
+          },
+          "linkKind": "static",
+          "symbol": "counter_next",
+          "symbolVersion": null,
+          "nativeInputs": {
+            "owner": "project",
+            "sdk": "counter",
+            "versions": {
+              "atLeast": "1",
+              "below": "2"
+            },
+            "deploymentDependencies": []
+          },
+          "wrappers": []
+        }
+      ]
+    }
+  ]
+}
+~~~~
+
+`CONTENT_DIGEST` stands for 64 lowercase hexadecimal digits. The four
+fields `instancePath`, `name`, `version` and `contentDigest` are the
+package's [locked identity](../evidence/ffi-rollout/F7-01.md#locked-identity).
+A record covers one installed instance. The same package at another path
+is another instance and needs its own record.
+
+Each entry of `bindings` approves one exported name of one declaration
+for one target. `target` is `linux-x86_64-gnu`, `linux-aarch64-musl` or
+`macos-aarch64`. No value stands for several targets, so a binding used
+on two targets has two entries.
+
+`provider` is either `{ "kind": "system", "library": "libm.so.6" }` or the
+archive and archive member of an SDK that defines the symbol. `linkKind`
+is `dynamic` or `static`. `symbolVersion` is the version that the
+provider gives the symbol, or `null` when it has none.
+
+`nativeInputs` is `null` for a system binding. For an SDK it takes one of
+two forms. The form above is for an SDK that the project registers
+outside the package. It names the SDK and a version range, and the
+project's own registration pins the bytes. The other form is for an SDK
+that the package ships:
+
+~~~~ json
+{
+  "owner": "package",
+  "directory": "./native/sdk",
+  "headers": [
+    {
+      "name": "counter.h",
+      "sha256": "HEADER_DIGEST"
+    }
+  ],
+  "archives": [
+    {
+      "name": "counter.a",
+      "sha256": "ARCHIVE_DIGEST"
+    }
+  ],
+  "deploymentDependencies": []
+}
+~~~~
+
+The directory is relative to the package and must hold exactly the listed
+files. Archives are listed in link order.
+
+`wrappers` lists the instance paths of other packages that may call the
+binding through the owner. Each wrapper needs a record of its own, with
+an empty `bindings` list if it owns no binding.
+
+### SDK versions
+
+A directory of headers and archives carries no version that a build can
+read, so the version of a project SDK is the label at the end of its `id`.
+An `id` of `counter-1.4` names the SDK `counter` at version `1.4`. The
+version follows the last hyphen and has one to four decimal components,
+each without a leading zero and of at most nine digits. The greatest
+version that this allows, four components of `999999999`, is not accepted,
+because no range could end above it. An SDK whose `id` has no such version
+cannot be approved in this form.
+
+The range holds every version from `atLeast` up to but not including
+`below`. Components are compared as numbers, and a missing component
+counts as zero, so `1.10` is above `1.9` and an SDK labeled `1.2.0` is
+version `1.2`. In the file, a version has one spelling: one of more than
+one component may not end in a zero component, so write `1` and not `1.0`.
+The version `0` alone is valid. Both ends are required. To
+approve exactly `1.4`, write `"atLeast": "1.4"` and `"below": "1.4.0.1"`.
+
+An update inside the range keeps the approval only while the SDK name,
+the symbol, its version, the archive, the archive member and the
+deployment dependencies stay the same. A package SDK
+has no range: any changed byte changes the package's content digest.
+
+### One spelling
+
+The file has exactly one valid spelling, and a reader refuses any other.
+With one spelling, a diff shows the lines whose facts changed, and a
+reviewer never has to ask whether two spellings mean the same thing.
+
+ -  Two spaces of indentation, one field or value per line, and a line
+    feed at the end of every line including the last.
+ -  Printable ASCII only. Every other UTF-16 code unit is written as `\u`
+    and four lowercase hexadecimal digits, so a character that could hide or
+    reorder text shows as its number. A checkout that converts line
+    endings to CRLF makes the file invalid. Set `eol=lf` for it in
+    *.gitattributes*.
+ -  Fields in the order shown. Package records are ordered by
+    `instancePath`, bindings by `declaration`, `binding` and `target`, and
+    headers, dependencies and wrappers by name, all by code point.
+ -  No unknown field, no repeated key, at most one record for an instance
+    and one entry for a binding and target, and no record that approves
+    nothing.
+ -  Two instance paths may not differ only in letter case or Unicode
+    form.
+
+A file of any other format version is refused whole. The version is
+written `1`, and no other spelling of that number is version 1.
+
+### What a mismatch reports
+
+No command runs this check yet. It compares what a build observes with
+the file, and it is made to stop the build before any C tool runs when
+they differ. The refusal names each field that differs, such
+as `contentDigest`, `provider.member`, `linkKind`, `symbolVersion` or
+`nativeInputs.versions`. It quotes values in the file's own spelling and
+never repeats an observed digest, so a message cannot be pasted into the
+file in place of a review.
+
+No command writes or changes the file. An entry whose package was
+removed grants nothing, and the check can report it as unused.
