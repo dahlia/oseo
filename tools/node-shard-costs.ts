@@ -35,6 +35,8 @@
  * Runtime migration entries from CI run 52624984845 each have one
  * observation. The sums and retained placement estimates are in
  * *docs/evidence/node-shards/rtm-integration-52624984845.tsv*.
+ * The two residual evidence pieces sum the corresponding case durations
+ * in *docs/evidence/node-shards/rtm-residual-cases.tsv*.
  *
  * Files below 30 seconds have no entry and weigh the host fallback, the
  * median of every measured weight. These are concurrent test durations,

@@ -479,8 +479,8 @@ compiler, and runtime sources used here are the same at `f2e811ae8`.
 In both runs the macOS archive action restored its exact key and the
 Linux archive action missed. The two runs had four and five Linux Node
 shards respectively, so the file shared its runners with different work.
-The hosted logs record elapsed case durations. CPU comparisons use
-separate local probes.
+Both runs used the same runner image release on each host. The hosted
+logs record elapsed case durations.
 
 All shard times below include 60 seconds of setup. The unsplit replay
 varies only the residual file weight against the previous model. In the
@@ -493,7 +493,7 @@ uses a snapshot of the seven Node job costs in *tools/macos-job-costs.ts*.
 Refresh that snapshot when changing the macOS Node placement. The two
 longest Node shards in the snapshot head separate lanes in four-job Avrea
 mode. The six longest are eligible in eight-job mode. Both use the same
-five hosted capacity lanes. With eight configured Mac lanes the last
+five hosted capacity lanes. With eight configured Mac lanes the longest
 hosted lane models at 6,468 seconds, up from 6,200.
 
 | Placement              | Linux (s)                    | macOS (s)                                |
@@ -503,3 +503,42 @@ hosted lane models at 6,468 seconds, up from 6,200.
 | Two pieces             | 2188, 2190, 2184, 2184, 2185 | 2152, 2160, 2161, 2155, 2154, 2153, 2160 |
 
 [52007093967]: https://github.com/dahlia/oseo/actions/runs/52007093967
+
+
+Local CPU comparison
+--------------------
+
+The [shared Linux CPU observations](rtm-residual-cpu.tsv) compare
+`f2e811ae8` and `9f7937181`. Run the 20 witnesses serially at each revision
+with Zig 0.17.1 and the checked build configuration. Warm each revision's
+runtime archive first. The probe sums user and system CPU from the Node.js
+test process and its awaited subprocesses, using `process.cpuUsage()` and
+GNU `time`. An `execve` trace counts processes and records the CPU time
+of the native executables. These measurements diagnose workload on a
+shared host. The hosted observations determine the shard weights.
+
+Each revision ran 20 cases, with 20 Node.js references, 20 Deno references,
+and 40 native builds and executions. In the warm runs, both requested
+40 Zig compiler identities and 40 `zig cc` compile-links. Each trace
+recorded 125 Clang processes and 40 LLD processes for those builds. The
+staged C sources and all translation-unit wrappers matched across the
+revisions. Allocation and collection counters matched in both policies
+for all eight cases that recorded them.
+
+The warm cases used 2,044.7 CPU seconds on main and 2,133.3 on the branch.
+Native execution accounts for 87.0 of the 88.6 additional CPU seconds.
+A cold build of the value oracle compiled 48 runtime sources on main
+and 54 on the branch. Each published one archive and reused it in
+later builds. The cold case used 64.1 and 66.0 CPU seconds respectively.
+
+In the warm comparison, `residual-completion-1` used 252.5 CPU seconds
+on main and 331.3 on the branch. A serial repeat pinned to the same
+logical CPU later on the shared host used 83.6 seconds on main, 81.0 on
+the branch, and 90.7 on main again. Each policy in every repeat recorded
+280 allocations and 94,829 collections. The same main revision took
+about three times as much CPU in the earlier measurement.
+
+The stable build counts, warm archive reuse, and same-revision CPU
+variation point to runner conditions and competing work as the main
+explanation for the hosted gap. A matched hosted replay is needed to
+separate those effects from native runtime costs on each host.
