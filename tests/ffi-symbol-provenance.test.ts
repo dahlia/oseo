@@ -72,6 +72,8 @@ const targets: readonly TargetDescription[] = hostCcLane
       describeTarget("linux-aarch64-musl"),
       describeTarget("macos-aarch64"),
     ];
+/** The host C compiler has no row for a static SDK on macOS. */
+const macSanitizer = hostCcLane && nativeTarget?.name === "macos-aarch64";
 const original = cRuntimeProvider.getRuntimeInput();
 const hash = (bytes: string | Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -966,6 +968,13 @@ test(
           undefined,
           runtime,
         );
+      if (macSanitizer) {
+        await assert.rejects(run(true), /no row.*sdk/u);
+        const refused = await run(false);
+        assert.equal(refused.exitStatus, 1);
+        assert.match(refused.stderr, /no row.*sdk/u);
+        return;
+      }
       const expected = expectedProviders(target, /^(?:helper-|runtime-1)/u);
       // The second build links the archive that the first one published.
       for (const prepared of [true, true, false]) {
@@ -1145,6 +1154,11 @@ int main(void) { return runtime_answer() == 42 ? 0 : 1; }
         assert.match(result.stderr, reason);
         assert.ok(!linked());
       };
+      if (macSanitizer) {
+        await refused(/no row.*sdk/u, providerSources);
+        assert.deepEqual(commands, []);
+        return;
+      }
       await refused(/strong definition of oseo_collect/u, {
         "a.c": "void oseo_collect(void) {}\n",
       });
