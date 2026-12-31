@@ -1319,14 +1319,27 @@ test("reports the release function of a resource", { skip }, async () => {
       ],
     }),
   };
-  const adapters = [0, 1]
-    .map((module) => ffiAdapterName(original.abiVersion, module, 0))
+  // An optimized Mach-O link drops the functions that nothing refers to, so
+  // the driver keeps session_open, whose adapter owns the session release.
+  const kept = [
+    [0, 0],
+    [0, 4],
+    [1, 0],
+  ] as const;
+  const adapters = kept
+    .map(([module, index]) =>
+      ffiAdapterName(original.abiVersion, module, index),
+    )
     .join(", ");
   const source = `#include "oseo_runtime.h"
 typedef OseoResult Adapter(OseoContext *, const OseoValue *, size_t);
 extern Adapter ${adapters};
 static Adapter *volatile kept[] = {${adapters}};
-int main(void) { return kept[0] != NULL && kept[1] != NULL ? 0 : 1; }
+int main(void) {
+  for (size_t i = 0; i < sizeof(kept) / sizeof(*kept); ++i)
+    if (kept[i] == NULL) return 1;
+  return 0;
+}
 `;
   const result = await runNativeUnits(
     {
