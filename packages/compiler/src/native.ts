@@ -310,7 +310,8 @@ export interface FileFingerprint {
   /**
    * The file's number on its device. A host reports a bigint when the number
    * has no exact double, as on NTFS, where the upper 16 bits count how often
-   * the entry was reused. A number outside the safe range identifies no file.
+   * the entry was reused. Deno has only the rounded double, which proves that
+   * two files differ but never that they are the same.
    */
   readonly inode: number | bigint;
   readonly modifiedAtMilliseconds: number;

@@ -1239,6 +1239,31 @@ test("disk entry and prelude consume only identity-checked text", async () => {
     },
   });
   assert.equal(distinct.exitStatus, 0, distinct.stderr);
+  // Deno reports doubles. Different ones still name two files, and equal
+  // ones can hide two files, so those are refused.
+  const rounded = Number(large);
+  const spelled = (inode: number): CompilerHost => ({
+    ...checkedHost(),
+    describeFile: async (path) => ({
+      device: 1,
+      inode: path.endsWith("bytes.ffi.d.ts") ? rounded : inode,
+      realPath: path,
+      size: 1,
+      modifiedAtMilliseconds: 0,
+    }),
+    readIdentifiedTextFile: async (path, accept) => {
+      if (!accept({ device: 1, inode })) return undefined;
+      return path.endsWith("prelude.js") ? "0;" : "export {};";
+    },
+  });
+  for (const inode of [2, rounded + 4096]) {
+    // eslint-disable-next-line no-await-in-loop -- Independent examples.
+    const inexact = await invoke(spelled(inode));
+    assert.equal(inexact.exitStatus, 0, inexact.stderr);
+  }
+  const shared = await invoke(spelled(rounded));
+  assert.equal(shared.exitStatus, 1);
+  assert.match(shared.stderr, /could not be identified/u);
   checked.length = 0;
   const invalidInvocation = await runNativeCli(
     {
@@ -1287,7 +1312,7 @@ test("disk entry and prelude consume only identity-checked text", async () => {
   });
   assert.equal(accepted, false);
   assert.equal(badIdentity.exitStatus, 1);
-  assert.match(badIdentity.stderr, /private runtime entry/u);
+  assert.match(badIdentity.stderr, /could not be identified/u);
   const { readIdentifiedTextFile: _unused, ...unverified } = checkedHost();
   const missing = await invoke(unverified);
   assert.equal(missing.exitStatus, 1);

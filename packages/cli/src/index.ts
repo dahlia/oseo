@@ -550,6 +550,35 @@ const fileKey = ({
     ? `${device}:${inode}`
     : undefined;
 
+type FileIdentity = Pick<FileFingerprint, "device" | "inode">;
+
+/** Whether an identity holds a file number, even one that lost digits. */
+const isNumbered = ({ device, inode }: FileIdentity) =>
+  Number.isSafeInteger(device) &&
+  device >= 0 &&
+  Number.isInteger(Number(inode)) &&
+  inode > 0;
+
+/**
+ * Tell whether two identities name one file, or return undefined when they
+ * cannot settle it. Deno reports a file number as a double, which loses
+ * digits past 2^53, as NTFS numbers can. One number always rounds to one
+ * double, so different doubles still prove different files. Equal doubles
+ * prove nothing unless both numbers are exact.
+ */
+function namesOneFile(
+  left: FileIdentity,
+  right: FileIdentity,
+): boolean | undefined {
+  if (!isNumbered(left) || !isNumbered(right)) return undefined;
+  if (left.device !== right.device) return false;
+  if (Number(left.inode) !== Number(right.inode)) return false;
+  const leftKey = fileKey(left);
+  const rightKey = fileKey(right);
+  if (leftKey == null || rightKey == null) return undefined;
+  return leftKey === rightKey;
+}
+
 /** Paths of the private FFI bindings, which hold no file of their own. */
 function privateVirtualPaths(runtime: RuntimeInput): ReadonlySet<string> {
   const paths = new Set<string>();
@@ -695,11 +724,13 @@ function guardPrivateRuntimeEntries(
     }
   });
   const describeFile = host.describeFile?.bind(host);
-  const identity = async (path: string): Promise<string | undefined> => {
+  const identity = async (path: string): Promise<FileIdentity | undefined> => {
     if (describeFile == null) return undefined;
     try {
       const fingerprint = await describeFile(path);
-      return fingerprint == null ? undefined : fileKey(fingerprint);
+      return fingerprint != null && isNumbered(fingerprint)
+        ? fingerprint
+        : undefined;
     } catch {
       return undefined;
     }
@@ -740,6 +771,26 @@ function guardPrivateRuntimeEntries(
           referrer,
           "A private runtime entry cannot be imported by a user module.",
         );
+      const unidentified = () =>
+        privateEntryRefusal(
+          canonicalId,
+          referrer,
+          describeFile == null
+            ? "The compiler host cannot identify files, so it cannot keep " +
+                "private runtime entries out of user modules."
+            : "A file could not be identified, so it cannot be checked " +
+                "against the private runtime entries.",
+        );
+      // True when the file is an entry, and undefined when it may be one.
+      const isEntry = (file: FileIdentity): boolean | undefined => {
+        let unknown = false;
+        for (const entry of entries) {
+          const same = entry == null ? undefined : namesOneFile(entry, file);
+          if (same === true) return true;
+          if (same == null) unknown = true;
+        }
+        return unknown ? undefined : false;
+      };
       if (
         privatePaths.includes(readPath) ||
         (path != null && privatePaths.includes(path))
@@ -754,16 +805,18 @@ function guardPrivateRuntimeEntries(
             "The compiler host cannot identify the private inputs.",
           );
         }
+        let entry: boolean | undefined;
         const text = await host.readIdentifiedTextFile(readPath, (opened) => {
-          const key = fileKey(opened);
-          return key != null && !entries.includes(key);
+          entry = isEntry(opened);
+          return entry === false;
         });
-        if (text == null) return denied();
+        if (text == null) return entry === true ? denied() : unidentified();
         primary.capture(text);
         return await loader.load(canonicalId, referrer);
       }
       const known = await identity(readPath);
-      if (known != null && entries.includes(known)) return denied();
+      const entry = known == null ? undefined : isEntry(known);
+      if (entry === true) return denied();
       // A supplied entry or prelude can name a file that does not exist.
       // Only an explicit missing-file error rules out an unreadable alias.
       if (primary != null && known == null && !entries.includes(undefined)) {
@@ -781,17 +834,7 @@ function guardPrivateRuntimeEntries(
       }
       // Either side without an identity could be the same file under
       // another name, so the import is refused rather than guessed at.
-      if (known == null || entries.includes(undefined)) {
-        return privateEntryRefusal(
-          canonicalId,
-          referrer,
-          describeFile == null
-            ? "The compiler host cannot identify files, so it cannot keep " +
-                "private runtime entries out of user modules."
-            : "A file could not be identified, so it cannot be checked " +
-                "against the private runtime entries.",
-        );
-      }
+      if (entry == null) return unidentified();
       return await loader.load(canonicalId, referrer);
     },
   };
