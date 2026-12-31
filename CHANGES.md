@@ -14,6 +14,8 @@ To be released.
     the cause and the importing files.
  -  An invalid or unreadable *package.json* above a source file fails the
     build.
+ -  The compiler running on Deno for Windows now accepts absolute paths such as
+    `C:\project\entry.ts`. It previously read them as relative paths.
  -  `encodeURI()` and `encodeURIComponent()` use a scan written in
     TypeScript and generated into the bundled C runtime.
  -  Importing `oseo:private/string` from user code reports the missing
