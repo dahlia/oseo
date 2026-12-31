@@ -1319,6 +1319,28 @@ test("disk entry and prelude consume only identity-checked text", async () => {
   assert.match(missing.stderr, /identify/u);
 });
 
+test("an import with a rounded file number needs a distinct one", async () => {
+  // NTFS numbers past 2^53, as Deno rounds them.
+  const rounded = Number(0x1234_0000_0001_2345n);
+  const importWith = (inode: number) => {
+    const state = fixture(entrySource);
+    return runModule(state, 'import "./other.mjs";\n', privateRuntime, {
+      ...state.host,
+      describeFile: async (path) => {
+        const described = await state.host.describeFile?.(path);
+        if (described == null) return undefined;
+        if (path === entryPath) return { ...described, inode: rounded };
+        return path === otherModulePath ? { ...described, inode } : described;
+      },
+    });
+  };
+  const distinct = await importWith(rounded + 4096);
+  assert.equal(distinct.exitStatus, 0, distinct.stderr);
+  const shared = await importWith(rounded);
+  assert.equal(shared.exitStatus, 1);
+  assert.match(shared.stderr, /could not be identified/u);
+});
+
 test("duplicate FFI declarations identify the repeated source", async () => {
   const state = fixture(entrySource);
   const repeated = new URL("repeated.ffi.d.ts", entryUrl);
