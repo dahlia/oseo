@@ -369,7 +369,10 @@ async function refuses(
   );
   assert.match(result.stderr, pattern);
   assert.doesNotMatch(result.stderr, /sha256:|oseo-package-tree-v1:/u);
-  assert.doesNotMatch(result.stderr, /\b(add|run|write|update)\b/iu);
+  // The located modules are named by URL, and a temporary directory such
+  // as /run/user/1000 holds one of these words itself.
+  const wording = result.stderr.replaceAll(/file:\/\/[^\s"]+/gu, "");
+  assert.doesNotMatch(wording, /\b(add|run|write|update)\b/iu);
   return result;
 }
 
