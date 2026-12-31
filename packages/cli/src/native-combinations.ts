@@ -99,11 +99,11 @@ export const nativeCombinations: readonly NativeCombination[] = Object.freeze([
   row("linux-aarch64-musl", "zig", "system", "static", both, "link-only"),
   row("linux-aarch64-musl", "zig", "bundled", "static", both, "link-only"),
   row("linux-aarch64-musl", "zig", "sdk", "static", both, "link-only"),
-  row("macos-aarch64", "zig", "system", "dynamic", both, "link-only"),
-  row("macos-aarch64", "zig", "bundled", "static", both, "link-only"),
-  row("macos-aarch64", "zig", "sdk", "static", both, "link-only"),
-  row("macos-aarch64", "host-cc", "system", "dynamic", checked, "pending"),
-  row("macos-aarch64", "host-cc", "bundled", "static", checked, "pending"),
+  row("macos-aarch64", "zig", "system", "dynamic", both, "executed"),
+  row("macos-aarch64", "zig", "bundled", "static", both, "executed"),
+  row("macos-aarch64", "zig", "sdk", "static", both, "executed"),
+  row("macos-aarch64", "host-cc", "system", "dynamic", checked, "executed"),
+  row("macos-aarch64", "host-cc", "bundled", "static", checked, "executed"),
   row(
     "linux-x86_64-gnu",
     "zig",
@@ -128,7 +128,7 @@ export const nativeCombinations: readonly NativeCombination[] = Object.freeze([
     "system",
     "dynamic",
     both,
-    "pending",
+    "executed",
     "CommonCrypto",
   ),
   row(
@@ -137,10 +137,27 @@ export const nativeCombinations: readonly NativeCombination[] = Object.freeze([
     "system",
     "dynamic",
     checked,
-    "pending",
+    "executed",
     "CommonCrypto",
   ),
 ]);
+
+/**
+ * Refuse a user build that a `pending` row admits. Only a required test
+ * lane may build such a row, because no record has built or run it.
+ */
+export function refusePendingCombinations(
+  rows: readonly NativeCombination[],
+  configuration: NativeBuildConfiguration,
+): void {
+  const pending = rows.find((entry) => entry.status === "pending");
+  if (pending)
+    throw new Error(
+      `Pending FFI combination: ${pending.target}, ` +
+        `${pending.toolchain}, ${pending.provider}, ` +
+        `${pending.link}, ${configuration}.`,
+    );
+}
 
 /** A build whose native inputs need a row that the matrix does not list. */
 export class NativeCombinationError extends Error {

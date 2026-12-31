@@ -19,36 +19,38 @@ Every row here links the records that built it. A row is supported only when
 its status is `executed`. A `link-only` row admits a build and claims nothing
 about running it.
 
-| Target               | Toolchain | Provider kind | Link kind | Library     | Build configurations   | Status      | Deployment dependency added           | Evidence                                                                                                     |
-| -------------------- | --------- | ------------- | --------- | ----------- | ---------------------- | ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `linux-x86_64-gnu`   | `zig`     | `system`      | `dynamic` | `default`   | `checked`, `optimized` | `executed`  | The bound symbol at its glibc version | [F4-02](./F4-02.md#provider-evidence), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)   |
-| `linux-x86_64-gnu`   | `zig`     | `bundled`     | `static`  | `default`   | `checked`, `optimized` | `executed`  | None                                  | [F4-02](./F4-02.md#provider-evidence), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)   |
-| `linux-x86_64-gnu`   | `zig`     | `sdk`         | `static`  | `default`   | `checked`, `optimized` | `executed`  | Only what the SDK registration lists  | [F6-01](./F6-01.md#evidence-and-replay), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran) |
-| `linux-x86_64-gnu`   | `host-cc` | `system`      | `dynamic` | `default`   | `checked`              | `executed`  | Not a deployment lane                 | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                          |
-| `linux-x86_64-gnu`   | `host-cc` | `bundled`     | `static`  | `default`   | `checked`              | `executed`  | Not a deployment lane                 | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                          |
-| `linux-x86_64-gnu`   | `host-cc` | `sdk`         | `static`  | `default`   | `checked`              | `executed`  | Not a deployment lane                 | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                          |
-| `linux-aarch64-musl` | `zig`     | `system`      | `static`  | `default`   | `checked`, `optimized` | `link-only` | None                                  | [F4-02](./F4-02.md#provider-evidence), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)   |
-| `linux-aarch64-musl` | `zig`     | `bundled`     | `static`  | `default`   | `checked`, `optimized` | `link-only` | None                                  | [F4-02](./F4-02.md#provider-evidence), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)   |
-| `linux-aarch64-musl` | `zig`     | `sdk`         | `static`  | `default`   | `checked`, `optimized` | `link-only` | Only what the SDK registration lists  | [F6-01](./F6-01.md#evidence-and-replay), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran) |
-| `macos-aarch64`      | `zig`     | `system`      | `dynamic` | `default`   | `checked`, `optimized` | `link-only` | None beyond *libSystem.B.dylib*       | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                          |
-| `macos-aarch64`      | `zig`     | `bundled`     | `static`  | `default`   | `checked`, `optimized` | `link-only` | None                                  | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                          |
-| `macos-aarch64`      | `zig`     | `sdk`         | `static`  | `default`   | `checked`, `optimized` | `link-only` | Only what the SDK registration lists  | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                          |
-| `linux-x86_64-gnu`   | `zig`     | `system`      | `dynamic` | `libcrypto` | `checked`, `optimized` | `executed`  | OpenSSL 3 or 4 matching the headers   | [F4-10](./F4-10.md)                                                                                          |
-| `linux-x86_64-gnu`   | `host-cc` | `system`      | `dynamic` | `libcrypto` | `checked`              | `executed`  | Not a deployment lane                 | [F4-10](./F4-10.md)                                                                                          |
+| Target               | Toolchain | Provider kind | Link kind | Library        | Build configurations   | Status      | Deployment dependency added           | Evidence                                                                                                        |
+| -------------------- | --------- | ------------- | --------- | -------------- | ---------------------- | ----------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `linux-x86_64-gnu`   | `zig`     | `system`      | `dynamic` | `default`      | `checked`, `optimized` | `executed`  | The bound symbol at its glibc version | [F4-02](./F4-02.md#provider-evidence), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)      |
+| `linux-x86_64-gnu`   | `zig`     | `bundled`     | `static`  | `default`      | `checked`, `optimized` | `executed`  | None                                  | [F4-02](./F4-02.md#provider-evidence), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)      |
+| `linux-x86_64-gnu`   | `zig`     | `sdk`         | `static`  | `default`      | `checked`, `optimized` | `executed`  | Only what the SDK registration lists  | [F6-01](./F6-01.md#evidence-and-replay), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)    |
+| `linux-x86_64-gnu`   | `host-cc` | `system`      | `dynamic` | `default`      | `checked`              | `executed`  | Not a deployment lane                 | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                             |
+| `linux-x86_64-gnu`   | `host-cc` | `bundled`     | `static`  | `default`      | `checked`              | `executed`  | Not a deployment lane                 | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                             |
+| `linux-x86_64-gnu`   | `host-cc` | `sdk`         | `static`  | `default`      | `checked`              | `executed`  | Not a deployment lane                 | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)                                             |
+| `linux-aarch64-musl` | `zig`     | `system`      | `static`  | `default`      | `checked`, `optimized` | `link-only` | None                                  | [F4-02](./F4-02.md#provider-evidence), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)      |
+| `linux-aarch64-musl` | `zig`     | `bundled`     | `static`  | `default`      | `checked`, `optimized` | `link-only` | None                                  | [F4-02](./F4-02.md#provider-evidence), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)      |
+| `linux-aarch64-musl` | `zig`     | `sdk`         | `static`  | `default`      | `checked`, `optimized` | `link-only` | Only what the SDK registration lists  | [F6-01](./F6-01.md#evidence-and-replay), [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran)    |
+| `macos-aarch64`      | `zig`     | `system`      | `dynamic` | `default`      | `checked`, `optimized` | `executed`  | None beyond *libSystem.B.dylib*       | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran), [macOS](./MACOS.md#supported-combinations) |
+| `macos-aarch64`      | `zig`     | `bundled`     | `static`  | `default`      | `checked`, `optimized` | `executed`  | None                                  | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran), [macOS](./MACOS.md#supported-combinations) |
+| `macos-aarch64`      | `zig`     | `sdk`         | `static`  | `default`      | `checked`, `optimized` | `executed`  | Only what the SDK registration lists  | [F6-02](./F6-02.md#provider-evidence), [F6-04](./F6-04.md#what-ran), [macOS](./MACOS.md#supported-combinations) |
+| `macos-aarch64`      | `host-cc` | `system`      | `dynamic` | `default`      | `checked`              | `executed`  | Not a deployment lane                 | [F6-02](./F6-02.md#provider-evidence), [macOS](./MACOS.md#supported-combinations)                               |
+| `macos-aarch64`      | `host-cc` | `bundled`     | `static`  | `default`      | `checked`              | `executed`  | Not a deployment lane                 | [F6-02](./F6-02.md#provider-evidence), [macOS](./MACOS.md#supported-combinations)                               |
+| `linux-x86_64-gnu`   | `zig`     | `system`      | `dynamic` | `libcrypto`    | `checked`, `optimized` | `executed`  | OpenSSL 3 or 4 matching the headers   | [F4-10](./F4-10.md)                                                                                             |
+| `linux-x86_64-gnu`   | `host-cc` | `system`      | `dynamic` | `libcrypto`    | `checked`              | `executed`  | Not a deployment lane                 | [F4-10](./F4-10.md)                                                                                             |
+| `macos-aarch64`      | `zig`     | `system`      | `dynamic` | `CommonCrypto` | `checked`, `optimized` | `executed`  | CommonCrypto in libSystem             | [F4-10](./F4-10.md), [macOS](./MACOS.md#supported-combinations)                                                 |
+| `macos-aarch64`      | `host-cc` | `system`      | `dynamic` | `CommonCrypto` | `checked`              | `executed`  | Not a deployment lane                 | [F4-10](./F4-10.md), [macOS](./MACOS.md#supported-combinations)                                                 |
 
-No row claims a run on `macos-aarch64` or on an AArch64 Linux host. The
-[runtime migration plan](../../../PLAN-RUNTIME-MIGRATION.md#status) records
-macOS CI jobs that ran the pilot's private runtime and composed FFI fixtures.
-Those jobs predate the target inventory, the input snapshot, and the symbol
-checks that a row here includes, so they promote nothing.
+[macOS execution](./MACOS.md#supported-combinations) records the CI jobs that
+built and ran every `macos-aarch64` row. No row claims a run on an AArch64
+Linux host. The host C compiler has no `sdk` row on macOS, so that lane refuses
+a build with a provider SDK.
 
 ### Statuses
 
  -  `executed`: a linked record built the row with the product's checks and
     ran the executable on the row's target.
  -  `link-only`: a linked record built the row on `linux-x86_64-gnu` and
-    inspected the image. Nothing ran it. The macOS rows were cross-linked by
-    Zig on Linux, not by Apple's linker.
+    inspected the image. Nothing ran it.
 
 ### Columns
 
@@ -64,8 +66,8 @@ from a private bridge's additional dependency. Only the
 [digest probe](./F4-10.md) selects OpenSSL or CommonCrypto. Its Linux build
 preprocesses the target's OpenSSL headers and loads the matching
 *libcrypto.so.3* or *libcrypto.so.4* at execution. Its macOS build requires
-the target SDK's CommonCrypto headers. Both macOS rows await execution.
-These requirements apply only to that fixture.
+the target SDK's CommonCrypto headers. These requirements apply only to that
+fixture.
 
 A provider supplies a bound symbol or a service behind the bridge.
 
@@ -93,31 +95,15 @@ own under Zig, because compiler-rt is linked into the executable.
 Combinations awaiting evidence
 ------------------------------
 
-Nothing has run the rows below, on any host, and no record has built
-them. They are not part of the matrix and support nothing. Their status is
-`pending`.
+No row awaits evidence now. A row whose first build can only happen in a
+required CI job is admitted with the status `pending` and is listed in this
+section, outside the matrix, until a record shows that the job passed. A
+`pending` row supports nothing. [F6-04](./F6-04.md#decisions) records who
+approved this departure from the rule that an admitted row links the record
+that passed it.
 
-| Target          | Toolchain | Provider kind | Link kind | Library        | Build configurations   | Status    | Deployment dependency added | Open in                                            |
-| --------------- | --------- | ------------- | --------- | -------------- | ---------------------- | --------- | --------------------------- | -------------------------------------------------- |
-| `macos-aarch64` | `host-cc` | `system`      | `dynamic` | `default`      | `checked`              | `pending` | Not a deployment lane       | [F6-02](./F6-02.md#open), [F6-04](./F6-04.md#open) |
-| `macos-aarch64` | `host-cc` | `bundled`     | `static`  | `default`      | `checked`              | `pending` | Not a deployment lane       | [F6-02](./F6-02.md#open), [F6-04](./F6-04.md#open) |
-| `macos-aarch64` | `zig`     | `system`      | `dynamic` | `CommonCrypto` | `checked`, `optimized` | `pending` | CommonCrypto in libSystem   | [F4-10](./F4-10.md)                                |
-| `macos-aarch64` | `host-cc` | `system`      | `dynamic` | `CommonCrypto` | `checked`              | `pending` | Not a deployment lane       | [F4-10](./F4-10.md)                                |
-
-The lookup admits them so the required CI jobs can build them. The macOS
-sanitizer job runs every _tests/runtime-\*.test.ts_ file with the host C
-compiler, and those files register system and bundled providers. Refusing the
-rows would fail that job before it could produce the missing evidence.
-[F6-04](./F6-04.md#decisions) records who approved this departure from the
-rule that an admitted row links the record that passed it.
-
-Only a test composition can select the host C adapter or the digest bridge. The
-root-project preview of F6-03 and F6-05 must refuse a `pending` row all the
-same. `requireNativeCombinations()` returns each row it matched with its
-status, and the preview can refuse on that.
-
-A row moves from this table to the matrix in the change that adds the record
-of a macOS lane building and running it.
+The root-project preview refuses a `pending` row, because
+`requireNativeCombinations()` returns each row it matched with its status.
 
 
 Build inputs and deployment requirements

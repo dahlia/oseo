@@ -62,7 +62,10 @@ import {
   resolveFileModule,
 } from "@oseo/host";
 import { inspectUserFfiSource, parseFfiDeclaration } from "@oseo/parser-babel";
-import { requireNativeCombinations } from "./native-combinations.ts";
+import {
+  refusePendingCombinations,
+  requireNativeCombinations,
+} from "./native-combinations.ts";
 import {
   captureProviderSdk,
   type PreparedProviderSdk,
@@ -454,13 +457,7 @@ export async function registerUserFfi(
     toolchain,
     configuration,
   );
-  const pending = rows.find((row) => row.status === "pending");
-  if (pending)
-    throw new Error(
-      `Pending FFI combination: ${target.name}, ` +
-        `${pending.toolchain}, ${pending.provider}, ` +
-        `${pending.link}, ${configuration}.`,
-    );
+  refusePendingCombinations(rows, configuration);
   // A virtual module has no inode for the publisher to protect. Resolve
   // the parent and account for case-insensitive project volumes.
   if (destination != null) {

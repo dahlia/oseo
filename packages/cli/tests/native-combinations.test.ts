@@ -41,6 +41,7 @@ import {
 import {
   nativeLinkKind,
   nativeProviderKinds,
+  refusePendingCombinations,
   requireNativeCombinations,
 } from "../src/native-combinations.ts";
 
@@ -117,7 +118,7 @@ test("each row is a distinct combination with its derived link kind", () => {
 });
 
 test("only a row with a recorded native run is executed", () => {
-  // No record ran anything on a macOS or an AArch64 Linux host.
+  // No record ran anything on an AArch64 Linux host.
   assert.deepEqual(
     [
       ...new Set(
@@ -126,16 +127,28 @@ test("only a row with a recorded native run is executed", () => {
           .map((row) => row.target),
       ),
     ],
-    ["linux-x86_64-gnu"],
+    ["linux-x86_64-gnu", "macos-aarch64"],
   );
   assert.deepEqual(
-    nativeCombinations.filter((row) => row.status === "pending").map(key),
-    [
-      "macos-aarch64/host-cc/system/dynamic/default",
-      "macos-aarch64/host-cc/bundled/static/default",
-      "macos-aarch64/zig/system/dynamic/CommonCrypto",
-      "macos-aarch64/host-cc/system/dynamic/CommonCrypto",
-    ],
+    nativeCombinations.filter((row) => row.status === "pending"),
+    [],
+  );
+});
+
+test("a user build refuses a pending row", () => {
+  const rows = nativeCombinations.filter(
+    (row) => row.target === "macos-aarch64" && row.toolchain === "host-cc",
+  );
+  assert.doesNotThrow(() => refusePendingCombinations(rows, "checked"));
+  // No row is pending now, so the refusal needs one that is made up.
+  const [system, ...others] = rows;
+  assert.throws(
+    () =>
+      refusePendingCombinations(
+        [...others, { ...system!, status: "pending" }],
+        "checked",
+      ),
+    /Pending FFI combination.*macos-aarch64.*host-cc.*system.*checked/u,
   );
 });
 
@@ -210,14 +223,17 @@ test("the lookup returns each row's status", () => {
   );
   assert.deepEqual(
     statuses("macos-aarch64", "zig", everyKind("macos-aarch64")),
+    ["executed", "executed", "executed"],
+  );
+  assert.deepEqual(
+    statuses("linux-aarch64-musl", "zig", everyKind("linux-aarch64-musl")),
     ["link-only", "link-only", "link-only"],
   );
-  // A caller that serves user builds refuses on this result.
   assert.deepEqual(
     statuses("macos-aarch64", "host-cc", {
       generatedInputs: [adapter(), adapter("gated.c")],
     }),
-    ["pending", "pending"],
+    ["executed", "executed"],
   );
 });
 

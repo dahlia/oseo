@@ -30,9 +30,9 @@ What ran
 | *user-ffi-package*, *verified-native-inputs* tests           | `checked`            | the Node.js and `deno` jobs                 | Passed               |
 | The reviewed test262 corpus                                  | `checked`            | `test262 (macos-aarch64)`, 12 jobs          | Matched the manifest |
 
-The three *user-ffi* files also pass in the runtime sanitizer jobs, but they
-build no binding there. The host C rows for macOS are still `pending` in the
-[supported combinations](./COMBINATIONS.md), so the tests expect the refusal.
+The three *user-ffi* files also passed in the runtime sanitizer jobs, but they
+built no binding there. The host C rows for macOS were `pending` at that commit,
+so the tests expected the refusal.
 
 Tests that cross-link for `linux-aarch64-musl` skip in the sanitizer jobs, which
 have no Zig. The ThreadSanitizer test of [F4-09](./F4-09.md) skips on macOS in
@@ -54,12 +54,56 @@ well, and the test passed in every macOS job of the second run.
 [CI run 52731047071]: https://github.com/dahlia/oseo/actions/runs/52731047071
 
 
+Supported combinations
+----------------------
+
+Commit `eefe8336d` added the
+[F6-04 test](../../../tests/ffi-combinations.test.ts) to the optimized and the
+runtime sanitizer jobs. [CI run 52992039789] tested that commit on 2026-12-31
+and 2027-01-01, on the `macos-15-arm64` image. The test builds one program with
+every provider kind its lane has a row for, runs it, and compares the providers
+and the shared libraries of the image with the rows. The
+[digest probe](./F4-10.md) ran in the same jobs or, for `checked` Zig builds,
+in another Node.js job.
+
+| Rows                                             | Build                 | F6-04 test                                             | Digest probe                                       |
+| ------------------------------------------------ | --------------------- | ------------------------------------------------------ | -------------------------------------------------- |
+| `zig`: `system`, `bundled`, `sdk`, CommonCrypto  | `checked`             | [`test (macos-latest, node, 3/7)`][checked-rows]       | [`test (macos-latest, node, 2/7)`][checked-digest] |
+| `zig`: `system`, `bundled`, `sdk`, CommonCrypto  | `optimized`           | [`native optimized (macos-aarch64, 1/3)`][optimized]   | The same job                                       |
+| `host-cc`: `system`, `bundled`, and CommonCrypto | `checked`, sanitizers | [`host C sanitizers (macOS, runtime, 1/2)`][sanitizer] | The same job                                       |
+
+The F6-04 test and the digest probe passed, and the change that adds this
+section marks the rows `executed` in the
+[supported combinations](./COMBINATIONS.md). In each job the digest probe
+reported that its symbols came from */usr/lib/system/libcommonCrypto.dylib*.
+The host C compiler was Apple Clang 17.0.0 from Xcode 16.4.
+
+The run as a whole failed. Two of its failed jobs were macOS jobs with FFI
+tests, and in both the test was wrong:
+
+ -  `native optimized (macos-aarch64, 2/3)`: a test expected a linked symbol
+    that an optimized Mach-O link drops, because nothing refers to it.
+ -  `host C sanitizers (macOS, runtime, 2/2)`: two tests of
+    [symbol provenance](./F6-02.md) built with a provider SDK, for which the
+    host C compiler has no row on macOS. The build refused it, as it must.
+
+A third macOS job, `test262 (macos-aarch64, 6/12)`, failed before any test ran,
+because a package download returned `404 Not Found`. The remaining failures
+were a Windows job and the job that collects the native results.
+
+[CI run 52992039789]: https://github.com/dahlia/oseo/actions/runs/52992039789
+[checked-rows]: https://github.com/dahlia/oseo/actions/runs/52992039789/job/164077692122
+[checked-digest]: https://github.com/dahlia/oseo/actions/runs/52992039789/job/164077692420
+[optimized]: https://github.com/dahlia/oseo/actions/runs/52992039789/job/164077692529
+[sanitizer]: https://github.com/dahlia/oseo/actions/runs/52992039789/job/164259883397
+
+
 What stays open
 ---------------
 
- -  The [F6-04 test](../../../tests/ffi-combinations.test.ts) has run on macOS
-    only in `checked` Zig builds. A row of the supported combinations covers
-    each of its configurations, so the macOS rows keep their status. Commit
-    `eefe8336d` adds that test to the optimized and the runtime sanitizer jobs.
+ -  No provider SDK was built with the host C compiler on macOS, and no row
+    admits one.
+ -  The *user-ffi-root* tests now expect system bindings to build under the host
+    C compiler on macOS. No CI run has tested that yet.
  -  The FFI property files have no `optimized` run on macOS.
  -  No stack or slot figure was taken on macOS.

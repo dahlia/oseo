@@ -39,7 +39,6 @@ import {
   runNativeUnits,
   PreparedNativeRuntimeMismatchError,
 } from "../packages/cli/src/index.ts";
-import { registerUserFfi } from "../packages/cli/src/user-ffi.ts";
 import { readNativeImage } from "../packages/cli/src/native-symbols.ts";
 import {
   describeTarget,
@@ -122,10 +121,6 @@ test(
       const dump = () =>
         runNativeCli(request, host, undefined, undefined, preview);
       const ok = await dump();
-      if (macSanitizer) {
-        assert.match(ok.stderr, /Pending FFI combination/u);
-        return;
-      }
       assert.equal(ok.exitStatus, 0, ok.stderr);
       for (const source of [
         "const x = scale;",
@@ -276,10 +271,6 @@ test("root and module URLs agree with the manifest", { skip }, async () => {
       undefined,
       preview,
     );
-    if (macSanitizer) {
-      assert.match(result.stderr, /Pending FFI combination/u);
-      return;
-    }
     assert.equal(result.exitStatus, 0, result.stderr);
     for (const i of [0, 1]) {
       const unit = await readFile(join(root, `user_ffi_${i}.c`), "utf8");
@@ -307,10 +298,6 @@ test("FFI preserves ordinary module identities", { skip }, async () => {
     const ordinary = await dump();
     assert.equal(ordinary.exitStatus, 0, ordinary.stderr);
     const registered = await dump("--ffi", join(root, "ffi.json"));
-    if (macSanitizer) {
-      assert.match(registered.stderr, /Pending FFI combination/u);
-      return;
-    }
     assert.equal(registered.exitStatus, 0, registered.stderr);
     assert.equal(registered.stdout, ordinary.stdout);
   });
@@ -330,10 +317,6 @@ test("inline type imports do not load FFI modules", { skip }, async () => {
     const type = 'import { type scale } from "./math.ffi.js";';
     await writeFile(entry, type);
     const erased = await dump();
-    if (macSanitizer) {
-      assert.match(erased.stderr, /Pending FFI combination/u);
-      return;
-    }
     assert.equal(erased.exitStatus, 0, erased.stderr);
     assert.doesNotMatch(erased.stdout, /oseo_ffi/u);
     await writeFile(join(root, "other.ts"), type);
@@ -367,10 +350,6 @@ test("user adapters have a distinct symbol namespace", { skip }, async () => {
       undefined,
       preview,
     );
-    if (macSanitizer) {
-      assert.match(result.stderr, /Pending FFI combination/u);
-      return;
-    }
     assert.equal(result.exitStatus, 0, result.stderr);
     const runtime = defaultComponents.runtime.getRuntimeInput();
     const name = ffiAdapterName(runtime.abiVersion, 0, 0);
@@ -412,21 +391,6 @@ test(
     });
   },
 );
-
-test("the preview rejects pending combinations", async () => {
-  await project(async (root) => {
-    await assert.rejects(
-      registerUserFfi(
-        join(root, "ffi.json"),
-        defaultComponents.runtime.getRuntimeInput(),
-        describeTarget("macos-aarch64"),
-        { ...nativeToolchain, adapter: "host-cc" },
-        "checked",
-      ),
-      /Pending FFI combination.*macos-aarch64.*host-cc.*system/u,
-    );
-  });
-});
 
 const hash = (bytes: string | Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -600,10 +564,7 @@ test("FFI output cannot occupy a virtual module", { skip }, async () => {
       undefined,
       preview,
     );
-    assert.match(
-      result.stderr,
-      macSanitizer ? /Pending FFI combination/u : /virtual FFI module/u,
-    );
+    assert.match(result.stderr, /virtual FFI module/u);
   });
 });
 
@@ -620,10 +581,7 @@ test("an importer keeps its syntax diagnostic", { skip }, async () => {
       undefined,
       preview,
     );
-    assert.match(
-      result.stderr,
-      macSanitizer ? /Pending FFI combination/u : /main\.ts:2:.*OSEO[01]/u,
-    );
+    assert.match(result.stderr, /main\.ts:2:.*OSEO[01]/u);
   });
 });
 
