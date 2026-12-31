@@ -27,6 +27,7 @@ import {
   link,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -958,8 +959,8 @@ test("an entry at the reserved module path is refused", async () => {
     "counter.ffi.js",
     "Counter.FFI.js",
     "counter\u200d.ffi.js",
-    "counter.ffi.js.",
-    "counter.ffi.js ",
+    // Windows refuses these names before it compares them with the path.
+    ...(posixHost ? ["counter.ffi.js.", "counter.ffi.js "] : []),
   ]) {
     await faulty("virtual-path-occupied", (root) =>
       writeFile(join(root, "native", name), ""),
@@ -1194,6 +1195,10 @@ test("a name that this host resolves to another file is refused", async () => {
     await workspace(async (_scratch, app) => {
       const root = join(app, "node_modules", "counter");
       await write(root, { ...counter, ["native/" + name]: "" });
+      // NTFS makes "a:b" a stream of the file "a", so no entry has the name.
+      const names = await readdir(join(root, "native"));
+      if (!posixHost && !names.includes(name)) return;
+      assert.ok(names.includes(name));
       const message = /resolves the package entry "native\/.*" to another/u;
       refused(await observe(app, root, windows), "unportable-name", message);
       // Without Windows name resolution the name is a file like any other.
