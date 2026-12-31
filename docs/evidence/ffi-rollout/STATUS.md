@@ -6,10 +6,10 @@ have landed on the integration branch. The other five, F6-05, F7-04, and
 F8-01 to F8-03, wait for `G-STAGE1`, either directly or through a unit they
 depend on.
 
-The FFI fixtures of the units that landed before F7 passed in `checked` builds
-on `macos-aarch64`, apart from one failure whose cause has since been fixed. The
-[macOS record](./MACOS.md) has the results. Most units have not run there in an
-`optimized` build. No timing in these records comes from an exclusive host.
+The FFI fixtures of every landed unit passed on `macos-aarch64` in `checked`
+builds, and those of the runtime and user FFI tests also in `optimized` builds.
+The [macOS record](./MACOS.md) has the results and what is still missing. No
+timing in these records comes from an exclusive host.
 
 
 Finished units
@@ -61,10 +61,11 @@ meet the frozen limits through a generated adapter on `linux-x86_64-gnu`. Its
 two scalar entries charge no slot, and its binding uses the `uint32_t` result of
 [F4-03](./F4-03.md). The runtime package has used the bodies since runtime ABI
 `m5-172`, under an [adoption protocol](../scalar-math/adoption/README.md) whose
-remaining limits this host cannot judge. The unit passed on `macos-aarch64` in
-a `checked` build, and the full local gate passed with it at commit
-`5130569c7`. `G-STAGE1` still needs an `optimized` macOS run and the timing
-limits on an exclusive host. If a limit fails, the C helpers return.
+remaining limits this host cannot judge. The unit's tests passed on
+`macos-aarch64` in `checked` and `optimized` builds, and the full local gate
+passed with it at commits `5130569c7`, `e4047621d`, and `b2810e030`. `G-STAGE1`
+still needs the timing limits, which take an exclusive host. If a limit fails,
+the C helpers return.
 
 
 Maintainer decisions of 2026-12-29

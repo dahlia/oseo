@@ -5,16 +5,14 @@ The packaged [`math-scalar` unit](../../runtime-type2/UNITS.md#math-scalar)
 meets every limit of the [adoption protocol](./PROTOCOL.md) that
 `linux-x86_64-gnu` can judge on a shared host. The default runtime therefore
 uses the TypeScript bodies from runtime ABI `m5-172`. The unit is not adopted
-yet. These items are open:
+yet. The call cost and the cold and warm build limits are open, because they
+need an exclusive host. If one of them fails, the change is reverted and the C
+helpers return.
 
- -  the unit's tests in an `optimized` build on `macos-aarch64`; they passed in
-    a `checked` build and with the host C sanitizers, in
-    [CI run 52731047071](../../ffi-rollout/MACOS.md);
- -  the call cost and the cold and warm build limits, which need an exclusive
-    host.
-
-The full local gate passed at commit `5130569c7`. If an open item fails, the
-change is reverted and the C helpers return.
+The unit's tests passed on `macos-aarch64` in `checked` and `optimized` builds
+and with the host C sanitizers, in
+[CI run 52880360982](../../ffi-rollout/MACOS.md). The full local gate passed at
+commits `5130569c7`, `e4047621d`, and `b2810e030`.
 
 
 What ships
