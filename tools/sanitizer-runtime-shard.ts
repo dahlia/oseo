@@ -24,8 +24,16 @@ const privateRuntime = "tests/private-runtime-native.test.ts";
 const userRoot = "tests/user-ffi-root.test.ts";
 const userApproval = "tests/user-ffi-approval.test.ts";
 const userGraph = "tests/user-ffi-graph.test.ts";
-/** The root-project FFI tests that link the runtime, each in its own run. */
-const userFfi = [userRoot, userApproval, userGraph];
+const combinations = "tests/ffi-combinations.test.ts";
+const symbolProvenance = "tests/ffi-symbol-provenance.test.ts";
+/** Other FFI tests that link the runtime, each in its own run. */
+const linkedFfi = [
+  userRoot,
+  userApproval,
+  userGraph,
+  combinations,
+  symbolProvenance,
+];
 
 // Summed top-level durations rounded up from the serial Linux sanitizer
 // step in run 52624984845. Use the same partition on both hosts until
@@ -73,6 +81,9 @@ const runtimeSeconds = new Map<string, number>([
   ["tests/runtime-weak-collection.test.ts", 75],
   [privateRuntime, 81],
   [userRoot, 43],
+  // From the runtime sanitizer jobs of run 52880360982.
+  [userApproval, 75],
+  [userGraph, 35],
 ]);
 
 // Allow for several sanitizer builds in a newly discovered file.
@@ -90,7 +101,7 @@ export function sanitizerRuntimeCommands(
   const runtime = globSync("tests/runtime-*.test.ts", { cwd })
     .map((file) => (sep === "/" ? file : file.split(sep).join("/")))
     .toSorted();
-  const inventory = [...runtime, privateRuntime, ...userFfi];
+  const inventory = [...runtime, privateRuntime, ...linkedFfi];
   let selected = inventory;
   if (shard != null) {
     const partitions: { readonly files: string[]; seconds: number }[] =
@@ -120,7 +131,7 @@ export function sanitizerRuntimeCommands(
       privateRuntime,
     ]);
   }
-  for (const file of userFfi) {
+  for (const file of linkedFfi) {
     if (selected.includes(file)) commands.push(["--test", file]);
   }
   return commands;
