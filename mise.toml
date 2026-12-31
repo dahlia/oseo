@@ -401,12 +401,13 @@ deno test -A tests/runtime-ffi-read-at-probe.test.ts \
   tests/property/ffi-read-at.property.test.ts
 """,
   "deno test -A tests/user-ffi-root.test.ts",
-  "deno test -A tests/package-resolution-trace.test.ts",
-  "deno test -A tests/package-resolution.test.ts",
-  "deno test -A tests/package-rung-1a.test.ts",
-  "deno test -A tests/user-ffi-package.test.ts",
-  "deno test -A tests/user-ffi-approval.test.ts",
-  "deno test -A tests/user-ffi-graph.test.ts",
+  # One command, so a failure in one file does not hide the files after it.
+  """
+deno test -A tests/package-resolution-trace.test.ts \
+  tests/package-resolution.test.ts tests/package-rung-1a.test.ts \
+  tests/user-ffi-package.test.ts tests/user-ffi-approval.test.ts \
+  tests/user-ffi-graph.test.ts
+""",
 ]
 
 [tasks."test:native"]

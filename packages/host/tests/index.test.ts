@@ -944,27 +944,35 @@ test("canonicalizes filesystem characters as file URL data", async () => {
   assert.match(canonicalId ?? "", /space%20and%20%23/u);
 });
 
-test("encodes literal percent signs in Deno file identities", async () => {
-  // SAFETY: The test temporarily installs the declared Deno fixture API.
-  const globals = globalThis as typeof globalThis & {
-    Deno?: MinimalDenoRuntime;
-  };
-  const descriptor = Object.getOwnPropertyDescriptor(globals, "Deno");
-  if (globals.Deno == null) {
-    Object.defineProperty(globals, "Deno", {
-      configurable: true,
-      value: {
-        Command: unusedDenoCommand,
-        cwd: () => "/work",
-        readTextFile: async () => "",
-        stat: async () => ({ isFile: true, size: 0 }),
-      },
-    });
-  }
+/** Create a Deno host whose fixture runs on `os` in `cwd`. */
+async function withDenoFixture(
+  os: string,
+  cwd: string,
+  use: (host: CompilerHost) => Promise<void>,
+): Promise<void> {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "Deno");
+  // The fixture also hides a real Deno, whose paths follow its own system.
+  Object.defineProperty(globalThis, "Deno", {
+    configurable: true,
+    value: {
+      Command: unusedDenoCommand,
+      build: { arch: "x86_64", os },
+      cwd: () => cwd,
+      readTextFile: async () => "",
+      stat: async () => ({ isFile: true, size: 0 }),
+    },
+  });
   try {
-    const host = createDenoHost();
-    const canonicalId =
-      await createDenoHost().canonicalizeFile?.("/work/entry%20.mjs");
+    await use(createDenoHost());
+  } finally {
+    if (descriptor == null) Reflect.deleteProperty(globalThis, "Deno");
+    else Object.defineProperty(globalThis, "Deno", descriptor);
+  }
+}
+
+test("encodes literal percent signs in Deno file identities", async () => {
+  await withDenoFixture("linux", "/work", async (host) => {
+    const canonicalId = await host.canonicalizeFile?.("/work/entry%20.mjs");
     const relativeId = await host.canonicalizeFile?.("entry%20.mjs");
     const resolved = await fileModuleResolver.resolve("file:///work/root.mjs", {
       byteRange: { end: 20, start: 2 },
@@ -972,12 +980,26 @@ test("encodes literal percent signs in Deno file identities", async () => {
       value: "./entry%2520.mjs",
     });
     assert.equal(canonicalId, "file:///work/entry%2520.mjs");
-    assert.match(relativeId ?? "", /\/entry%2520\.mjs$/u);
+    assert.equal(relativeId, canonicalId);
     assert.equal(resolved.canonicalId, canonicalId);
-  } finally {
-    if (descriptor == null) Reflect.deleteProperty(globals, "Deno");
-    else Object.defineProperty(globals, "Deno", descriptor);
-  }
+  });
+});
+
+test("reads Windows paths in the Deno host", async () => {
+  const cases = [
+    ["C:\\app\\entry%20#.mjs", "file:///C:/app/entry%2520%23.mjs"],
+    ["C:/app/main.mjs", "file:///C:/app/main.mjs"],
+    ["lib\\..\\main.mjs", "file:///D:/work/main.mjs"],
+    ["\\app\\main.mjs", "file:///D:/app/main.mjs"],
+    ["\\\\server\\share\\main.mjs", "file://server/share/main.mjs"],
+    ["file:///C:/app/%6Dain.mjs", "file:///C:/app/main.mjs"],
+  ] as const;
+  await withDenoFixture("windows", "D:\\work", async (host) => {
+    for (const [path, expected] of cases) {
+      // eslint-disable-next-line no-await-in-loop -- Compare each spelling.
+      assert.equal(await host.canonicalizeFile?.(path), expected);
+    }
+  });
 });
 
 test("canonicalizes encoded file URL identities", async () => {

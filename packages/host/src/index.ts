@@ -1342,21 +1342,32 @@ export function createDenoHost(): CompilerHost {
       runtime.build?.os ?? "unknown",
       runtime.build?.arch ?? "unknown",
     ),
-    canonicalizeFile(path: string): Promise<string> {
+    async canonicalizeFile(path: string): Promise<string> {
       try {
         const url = new URL(path);
         if (url.protocol === "file:") {
-          return Promise.resolve(canonicalizeFileModuleUrl(url));
+          return canonicalizeFileModuleUrl(url);
         }
       } catch {
         // A filesystem path is canonicalized below.
+      }
+      if (runtime.build?.os === "windows") {
+        // A drive, a UNC share or a backslash means nothing to a URL.
+        const [{ win32 }, { pathToFileURL }] = await Promise.all([
+          import("node:path"),
+          import("node:url"),
+        ]);
+        const absolute = win32.resolve(runtime.cwd(), path);
+        return canonicalizeFileModuleUrl(
+          pathToFileURL(absolute, { windows: true }),
+        );
       }
       const basePath = path.startsWith("/")
         ? path
         : `${runtime.cwd().replace(/\/$/u, "")}/${path}`;
       const url = new URL("file:///");
       url.pathname = basePath.replaceAll("%", "%25");
-      return Promise.resolve(canonicalizeFileModuleUrl(url));
+      return canonicalizeFileModuleUrl(url);
     },
     async describeFile(path: string): Promise<FileFingerprint | undefined> {
       try {
