@@ -3,7 +3,9 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?output directory}
-mkdir -p "$out"
+# Require a fresh directory so the diagnostic cannot replace a scored
+# observe.o or reuse any watch files.
+mkdir "$out"
 out=$(cd "$out" && pwd)
 sed '
     /^static atomic_int count;$/a\
