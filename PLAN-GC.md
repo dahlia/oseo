@@ -12,23 +12,23 @@ self-checks remain TODOs.
 Status
 ------
 
-Implementation status: planned, with an implemented reference collector. Oseo
-currently uses a precise, non-moving, stop-the-world mark-and-sweep collector
-with linked explicit root frames. That collector remains the correctness
-baseline while this plan turns it into a measured production policy and
-defines the evidence needed for any later generational, moving, incremental,
-parallel, or concurrent collector.
+Oseo completed [M5](./docs/m5c-closure/m5-exit-report.md) and the
+[follow-up language work](./docs/m5c-closure/language-exit-report.md) with a
+precise, non-moving, stop-the-world mark-and-sweep collector. It uses linked
+root frames and supports weak collections and finalization. In ordinary runs,
+the runtime collects only when it destroys the context.
 
-The first checkpoint may proceed during M5 because it changes allocation and
-collector infrastructure without adding language semantics. Later checkpoints
-depend on representative M5 and M6 workloads. This plan does not reserve a
-numbered milestone or select a moving collector before those measurements
-exist.
+The next checkpoint keeps that collector and adds memory accounting, automatic
+collection under allocation pressure, and a checked heap limit. The tracer will
+visit mutable slots, and the compiler will identify live roots at each
+safepoint. This work has no numbered milestone. Any decision to move objects
+awaits measurements from the current language corpus and representative M6
+workloads.
 
 This plan is governed by [*WHITEPAPER.md*](./WHITEPAPER.md),
 [*DESIGN.md*](./DESIGN.md), [*ROADMAP.md*](./ROADMAP.md),
 [*PLAN-BACKEND.md*](./PLAN-BACKEND.md),
-[*docs/language-profile-m5.md*](./docs/language-profile-m5.md),
+[ECMAScript 2026 language profile](./docs/language-profile-es2026.md),
 [*PLAN-M6.md*](./PLAN-M6.md), [*PLAN-NIO.md*](./PLAN-NIO.md),
 [*PLAN-PT.md*](./PLAN-PT.md), [*PLAN-WASM.md*](./PLAN-WASM.md),
 [ADR 0006](./docs/adr/0006-root-stack-and-safepoints.md), and
@@ -84,12 +84,10 @@ buffers keep explicit close, completion, and ownership rules. Collection may
 make an unreachable wrapper eligible for cleanup, but a finalizer cannot prove
 that a kernel or worker has stopped using a resource.
 
-This plan does not itself expose weak references, finalization, or ephemerons
-to JavaScript. The M5 `ephemeron-tracing-checkpoint` first designs and
-implements weak-edge tracing, clearing, and finalization scheduling here.
-The M5b `weak-collections` node then exposes that collector contract as
-WeakMap, WeakSet, WeakRef, and FinalizationRegistry with their own standards
-evidence.
+This plan adds no JavaScript APIs. The
+[M5 language profile](./docs/language-profile-m5.md) records the original
+coverage of `WeakMap`, `WeakSet`, `WeakRef`, and `FinalizationRegistry`.
+Changes to collection policy must preserve their observable semantics.
 
 
 Implemented baseline
@@ -148,17 +146,16 @@ Every collector policy preserves the following rules:
     at the documented boundary.
 
 Collection remains private and unobservable except through specified language
-features such as future weak references or finalization. Test counters and
+features such as weak references or finalization. Test counters and
 diagnostic records are removed before differential output comparison.
 
 
 Ephemeron and finalization checkpoint
 -------------------------------------
 
-The M5b `ephemeron-tracing-checkpoint` extends the non-moving collector with
-the weak-edge phase order that later JavaScript weak collections consume. It
-does not install `WeakMap`, `WeakSet`, `WeakRef`, or `FinalizationRegistry`
-intrinsics or expose their source-level operations.
+M5b introduced weak edges in two steps. The `ephemeron-tracing-checkpoint`
+implemented tracing, clearing, and cleanup scheduling in the runtime.
+The `weak-collections` component exposed those operations to JavaScript.
 
 One marked ephemeron table strongly reaches its entry records but not their
 keys or values. An entry discovered before its key parks on a collector-only
@@ -168,13 +165,8 @@ fixed point without repeated full passes. A key-value cycle with no independent
 strong path therefore dies, while an activated value may reveal a key that
 activates another table.
 
-The table's entry chain exists for collector traversal and clearing, not as a
-source-level lookup index. The later weak-collections component must add an
-address-keyed index for JavaScript operations and keep it synchronized when
-the collector unlinks dead entries. The private weak-target inspection helper
-does not implement `WeakRef.prototype.deref` or retain a target for the rest of
-the current job. That component also owns the `KeepDuringJob` root, its clear
-checkpoint, and the resulting runtime ABI increment before exposing `WeakRef`.
+The collector follows each table's entry chain to find and clear entries.
+JavaScript lookups use a separate index.
 
 Only after that fixed point does the collector clear an unmarked weak target
 and unlink an ephemeron entry whose key stayed unmarked, so the same sweep
@@ -189,27 +181,26 @@ retain one dead cell per registration.
 
 Collection performs no allocation and invokes no callback during those phases.
 The private cleanup dequeue writes the registry and holdings into caller-owned
-root slots without collecting; the later JavaScript-facing component must turn
-those records into scheduled cleanup jobs at an explicit runtime checkpoint.
-This separates reachability and clearing from callback execution and keeps
-collection forced at every safepoint sound.
+root slots without collecting. The native event loop runs cleanup jobs at a
+later checkpoint. This separation keeps forced collection at every safepoint
+sound because the collector never invokes user code.
 
-The M5b `weak-collections` node completes those reservations without changing
-the phase order. Each ephemeron table owns an open-addressed index keyed by
-heap address, and each entry carries an untraced back link. A source-level
-delete unlinks its entry and tombstones the index slot immediately. When the
-collector unlinks an entry whose key died, it tombstones that slot in the same
-pass, which needs no allocation.
+Each ephemeron table owns an open-addressed index keyed by heap address, and
+each entry carries an untraced back link. A source-level delete unlinks its
+entry and tombstones the index slot immediately. When the collector unlinks an
+entry whose key died, it tombstones that slot in the same pass without
+allocating.
 
 Finalization cells carry a weak unregister token that clears with the other
 weak edges. Unregistration marks matching live and queued cells consumed; the
 cleanup dequeue skips a consumed cell, and compaction keeps a consumed cell
 that is still queued alive until then.
 
-The context's KeptAlive set is a root set filled by `WeakRef` construction and
-`deref`. The job queue clears it before every promise job, so each reaction ends
-the set of the script, timer callback, or earlier reaction before it, including
-the reactions an internal await drains.
+The private inspection helper reads a weak target without retaining it.
+Constructing a `WeakRef` or calling `WeakRef.prototype.deref()` adds a live
+target to the context's `KeptAlive` root set. The job queue clears it before
+every promise job, so each reaction ends the set of the script, timer callback,
+or earlier reaction before it, including the reactions an internal await drains.
 
 The native event loop clears it again after the script or a timer callback and
 every promise job it enabled, and the same checkpoint then runs one cleanup job
@@ -264,7 +255,7 @@ records enough information to:
 
  -  identify fixed and variable object size;
  -  enumerate strong `OseoValue` slots;
- -  classify future weak or ephemeron edges;
+ -  classify weak or ephemeron edges;
  -  release non-GC storage owned by the object;
  -  identify large, pinned, executable-artifact, or other special treatment;
     and
@@ -389,9 +380,9 @@ microbenchmarks alone. The initial corpus includes:
  -  deep, wide, cyclic, and heavily shared object graphs;
  -  closures, exceptions, constructors, modules, promises, continuations,
     queues, timers, and top-level `await`;
- -  M5 grammar-generated programs and applicable test262 cases;
- -  regular expression object, artifact, work-area, and result workloads when
-    that family lands; and
+ -  grammar-generated programs and applicable test262 cases for the
+    current language profile, including weak collections and finalization;
+ -  regular expression objects, matcher artifacts, work areas, and results; and
  -  compiler-core functions admitted by the self-hosting profile.
 
 M6 adds long-running server-style workloads with events, abort state, streams,
@@ -528,11 +519,10 @@ failure contracts.
 Relationship to other tracks
 ----------------------------
 
-M5 owns language semantics and standards coverage. This plan owns collector
-policy, memory accounting, tracing metadata, and collector-specific
-measurements. New M5 heap kinds use the descriptor and slot contracts, while
-the production mark-and-sweep checkpoint can proceed without changing the M5
-compatibility count.
+The language profiles record standards coverage. The production mark-and-sweep
+checkpoint leaves those compatibility counts unchanged. This plan covers
+collection policy, memory accounting, tracing metadata, and measurements.
+New heap kinds must use the descriptor and slot contracts.
 
 M6 supplies the first long-running web workloads likely to expose retained
 memory and tail pauses. API components still own their JavaScript roots and
@@ -623,8 +613,8 @@ Delivery order
 7.  Route heap pointer stores through an auditable compiler and runtime
     boundary without adding barrier work to the reference collector.
 8.  Collect survival, root-density, allocation, fragmentation, throughput, and
-    pause evidence from the M5 corpus and the first representative M6
-    workloads.
+    pause evidence from the current language corpus and the first
+    representative M6 workloads.
 9.  If the generational entry criteria pass, build the bounded copying-nursery
     probe with a non-moving old generation, large-object path, remembered set,
     barrier verifier, forced promotion, and both execution targets.

@@ -205,18 +205,19 @@ Garbage collector track
 -----------------------
 
 Oseo uses one runtime collector across native program backends that share the
-current object model. M5 may carry the production mark-and-sweep checkpoint
-because it preserves language semantics while bounding ordinary heap growth
-and making allocation behavior measurable. That work does not add a
-compatibility result or force a backend migration.
+current object model. The production mark-and-sweep checkpoint adds automatic
+collection and memory accounting to the non-moving collector so ordinary
+programs can run under a checked heap limit. This work adds no language
+compatibility result and requires no backend migration.
 
-Representative M5 allocation lifetimes and M6 server workloads decide whether
+Allocation lifetimes measured across the current language corpus and
+representative M6 server workloads will help determine whether
 a copying nursery beside a non-moving old generation deserves a production
 probe. Old-generation compaction, incremental marking, parallel work,
 concurrency, stack maps, and general pinning each require their own recorded
-trigger. [*PLAN-GC.md*](./PLAN-GC.md) owns those gates, while M5 through M7
-continue to own the language and host objects whose roots and resource
-lifetimes the collector must preserve.
+trigger. [*PLAN-GC.md*](./PLAN-GC.md) owns those gates, while the language and
+host components define which objects must stay rooted and when to release
+resources.
 
 
 Native I/O track
