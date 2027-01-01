@@ -564,7 +564,8 @@ const isNumbered = ({ device, inode }: FileIdentity) =>
  * cannot settle it. Deno reports a file number as a double, which loses
  * digits past 2^53, as NTFS numbers can. One number always rounds to one
  * double, so different doubles still prove different files. Equal doubles
- * prove nothing unless both numbers are exact.
+ * prove nothing unless both numbers are exact: two files created in a row
+ * often share one.
  */
 function namesOneFile(
   left: FileIdentity,
@@ -578,6 +579,8 @@ function namesOneFile(
   if (leftKey == null || rightKey == null) return undefined;
   return leftKey === rightKey;
 }
+
+const withoutMark = (text: string) => text.replace(/^\uFEFF/u, "");
 
 /** Paths of the private FFI bindings, which hold no file of their own. */
 function privateVirtualPaths(runtime: RuntimeInput): ReadonlySet<string> {
@@ -791,6 +794,30 @@ function guardPrivateRuntimeEntries(
         }
         return unknown ? undefined : false;
       };
+      // One file has one text, so a file whose text differs from that of
+      // every entry it may be is none of them. Only some readers drop a
+      // byte order mark, so it does not count as a difference.
+      const hasOwnText = async (
+        file: FileIdentity,
+        text: string,
+      ): Promise<boolean> => {
+        if (!isNumbered(file)) return false;
+        const others = await Promise.all(
+          entries.map(async (entry, index) => {
+            if (entry == null) return false;
+            if (namesOneFile(entry, file) === false) return true;
+            const entryPath = privatePaths[index];
+            if (entryPath == null) return false;
+            try {
+              const entryText = await host.readTextFile(entryPath);
+              return withoutMark(entryText) !== withoutMark(text);
+            } catch {
+              return false;
+            }
+          }),
+        );
+        return others.every(Boolean);
+      };
       if (
         privatePaths.includes(readPath) ||
         (path != null && privatePaths.includes(path))
@@ -806,11 +833,17 @@ function guardPrivateRuntimeEntries(
           );
         }
         let entry: boolean | undefined;
+        let file: FileIdentity | undefined;
         const text = await host.readIdentifiedTextFile(readPath, (opened) => {
+          file = opened;
           entry = isEntry(opened);
-          return entry === false;
+          return entry === false || (entry == null && isNumbered(opened));
         });
-        if (text == null) return entry === true ? denied() : unidentified();
+        if (entry === true) return denied();
+        if (text == null || file == null) return unidentified();
+        if (entry == null && !(await hasOwnText(file, text))) {
+          return unidentified();
+        }
         primary.capture(text);
         return await loader.load(canonicalId, referrer);
       }
@@ -834,7 +867,17 @@ function guardPrivateRuntimeEntries(
       }
       // Either side without an identity could be the same file under
       // another name, so the import is refused rather than guessed at.
-      if (entry == null) return unidentified();
+      // Two rounded numbers that agree leave the text to tell them apart.
+      if (entry == null) {
+        if (known == null) return unidentified();
+        let text: string;
+        try {
+          text = await host.readTextFile(readPath);
+        } catch {
+          return unidentified();
+        }
+        if (!(await hasOwnText(known, text))) return unidentified();
+      }
       return await loader.load(canonicalId, referrer);
     },
   };

@@ -1233,14 +1233,13 @@ test("disk entry and prelude consume only identity-checked text", async () => {
     }),
     readIdentifiedTextFile: async (path, accept) => {
       assert.equal(accept({ device: 1, inode: large }), false);
-      assert.equal(accept({ device: 1, inode: Number(large) }), false);
       assert.equal(accept({ device: 1, inode: large + 1n }), true);
       return path.endsWith("prelude.js") ? "0;" : "export {};";
     },
   });
   assert.equal(distinct.exitStatus, 0, distinct.stderr);
   // Deno reports doubles. Different ones still name two files, and equal
-  // ones can hide two files, so those are refused.
+  // ones can hide two files, which only different texts tell apart.
   const rounded = Number(large);
   const spelled = (inode: number): CompilerHost => ({
     ...checkedHost(),
@@ -1261,9 +1260,28 @@ test("disk entry and prelude consume only identity-checked text", async () => {
     const inexact = await invoke(spelled(inode));
     assert.equal(inexact.exitStatus, 0, inexact.stderr);
   }
-  const shared = await invoke(spelled(rounded));
-  assert.equal(shared.exitStatus, 1);
-  assert.match(shared.stderr, /could not be identified/u);
+  const withEntryText = (text: string): CompilerHost => ({
+    ...spelled(rounded),
+    async readTextFile(path) {
+      assert.equal(path, fileURLToPath(declaration));
+      return text;
+    },
+  });
+  const neighbor = await invoke(withEntryText("declare const own: 1;"));
+  assert.equal(neighbor.exitStatus, 0, neighbor.stderr);
+  // The entry's text equals the main module, then the prelude, and last it
+  // cannot be read.
+  for (const ambiguous of [
+    withEntryText("export {};"),
+    withEntryText("\uFEFFexport {};"),
+    withEntryText("0;"),
+    spelled(rounded),
+  ]) {
+    // eslint-disable-next-line no-await-in-loop -- Independent examples.
+    const shared = await invoke(ambiguous);
+    assert.equal(shared.exitStatus, 1);
+    assert.match(shared.stderr, /so it cannot be checked/u);
+  }
   checked.length = 0;
   const invalidInvocation = await runNativeCli(
     {
@@ -1319,10 +1337,11 @@ test("disk entry and prelude consume only identity-checked text", async () => {
   assert.match(missing.stderr, /identify/u);
 });
 
-test("an import with a rounded file number needs a distinct one", async () => {
+test("an import with a rounded number is told apart by its text", async () => {
   // NTFS numbers past 2^53, as Deno rounds them.
   const rounded = Number(0x1234_0000_0001_2345n);
-  const importWith = (inode: number) => {
+  const otherText = "export {};\n";
+  const importWith = (inode: number, entryText: string | undefined) => {
     const state = fixture(entrySource);
     return runModule(state, 'import "./other.mjs";\n', privateRuntime, {
       ...state.host,
@@ -1332,13 +1351,24 @@ test("an import with a rounded file number needs a distinct one", async () => {
         if (path === entryPath) return { ...described, inode: rounded };
         return path === otherModulePath ? { ...described, inode } : described;
       },
+      readTextFile: async (path) => {
+        if (String(path) === otherModulePath) return otherText;
+        if (path !== entryPath) return await state.host.readTextFile(path);
+        if (entryText == null) throw new Error("permission denied");
+        return entryText;
+      },
     });
   };
-  const distinct = await importWith(rounded + 4096);
+  const distinct = await importWith(rounded + 4096, otherText);
   assert.equal(distinct.exitStatus, 0, distinct.stderr);
-  const shared = await importWith(rounded);
-  assert.equal(shared.exitStatus, 1);
-  assert.match(shared.stderr, /could not be identified/u);
+  const neighbor = await importWith(rounded, entrySource);
+  assert.equal(neighbor.exitStatus, 0, neighbor.stderr);
+  for (const entryText of [otherText, undefined]) {
+    // eslint-disable-next-line no-await-in-loop -- Independent examples.
+    const shared = await importWith(rounded, entryText);
+    assert.equal(shared.exitStatus, 1);
+    assert.match(shared.stderr, /so it cannot be checked/u);
+  }
 });
 
 test("duplicate FFI declarations identify the repeated source", async () => {
