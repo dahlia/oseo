@@ -83,6 +83,7 @@ import {
   canonicalizeFileModuleUrl,
   createDenoHost,
   createExecutablePublisher,
+  createNodeHost,
   readsLocalFiles,
   resolveFileModule,
 } from "@oseo/host";
@@ -166,7 +167,7 @@ import {
   type NativeSymbolProvider,
   type RuntimeReferences,
 } from "./native-symbols.ts";
-import { cRuntimeProvider, createNodeHost } from "./cli-assets.ts";
+import { cRuntimeProvider, readRuntimeAsset } from "./cli-assets.ts";
 import { unicodeMatcherData } from "./regexp-unicode.ts";
 import {
   describeGeneratedAssets,
@@ -1921,7 +1922,7 @@ export async function prepareNativeRuntime(
         kind: descriptor.kind,
         location: descriptor.location,
         name: descriptor.name,
-        contents: await host.readTextFile(new URL(descriptor.location)),
+        contents: await readRuntimeAsset(host, new URL(descriptor.location)),
       };
     }),
   );
@@ -2477,7 +2478,7 @@ async function executeNativeWorkflow(
         held?.contents ??
         bundled?.get(asset.name)?.source ??
         // eslint-disable-next-line no-await-in-loop -- Reads settle in order.
-        (await host.readTextFile(asset.url));
+        (await readRuntimeAsset(host, asset.url));
       loadedAssets.push({ asset, contents });
     }
     loadedAssets.push(...generatedAssets);
@@ -2551,7 +2552,7 @@ async function executeNativeWorkflow(
         const contents =
           held ??
           // eslint-disable-next-line no-await-in-loop -- Reads are ordered.
-          (await host.readTextFile(asset.url));
+          (await readRuntimeAsset(host, asset.url));
         // eslint-disable-next-line no-await-in-loop -- Copies settle in order.
         await host.writeTextFile(destination, contents);
         copiedAssets.push({ asset, destination });
