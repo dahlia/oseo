@@ -18,6 +18,8 @@ static int watched;
 static struct { uint64_t pc, sp; } stack[calls];
 static int depth, dispatch;
 static uint64_t peak, steps, previous, previous_sp, previous_lr;
+static uint64_t indirect;
+static uint32_t op;
 static struct event {
     int dispatch, watch;
     uint64_t bytes, extra;
@@ -57,6 +59,37 @@ static int links(uint32_t op) {
         (op & 0xfffff800) == 0xd73f0800;       /* BLRAA, BLRAB */
 }
 
+/* Decode the signed word offset with unsigned arithmetic. */
+static uint64_t destination(uint32_t field, int bits) {
+    uint64_t sign = 1ULL << (bits - 1);
+    uint64_t offset = field & (2 * sign - 1);
+    return previous + ((offset ^ sign) - sign) * 4;
+}
+
+/* An omitted trap can hide a frame even when the link register matches.
+ * Check the next PC and the unmodified SP across every branch. */
+static void check_step(uint32_t op, uint64_t pc, uint64_t sp) {
+    uint64_t target_pc;
+    int conditional = 0;
+    if ((op & 0x7c000000) == 0x14000000) { /* B, BL */
+        target_pc = destination(op, 26);
+    } else if ((op & 0xff000000) == 0x54000000 ||
+        (op & 0x7e000000) == 0x34000000) { /* B.cond, CBZ, CBNZ */
+        target_pc = destination(op >> 5, 19);
+        conditional = 1;
+    } else if ((op & 0x7e000000) == 0x36000000) { /* TBZ, TBNZ */
+        target_pc = destination(op >> 5, 14);
+        conditional = 1;
+    } else if ((op & 0xfe000000) == 0xd6000000) {
+        target_pc = indirect;
+    } else {
+        if (pc != previous + 4) _exit(114);
+        return;
+    }
+    if (sp != previous_sp ||
+        (pc != target_pc && !(conditional && pc == previous + 4))) _exit(114);
+}
+
 static void record(int watch, uint64_t bytes, uint64_t extra) {
     int i = count;
     if (i >= events) _exit(101);
@@ -64,7 +97,8 @@ static void record(int watch, uint64_t bytes, uint64_t extra) {
     count = i + 1;
 }
 
-static void sample(uint64_t pc, uint64_t sp, uint64_t lr) {
+static void sample(uint64_t pc, uint64_t sp, uint64_t lr,
+    const arm_thread_state64_t *state) {
     /* A step can trap again at the same instruction, including just
      * after the last return. Do not consume a call or return twice. */
     if (pc == previous) {
@@ -81,15 +115,7 @@ static void sample(uint64_t pc, uint64_t sp, uint64_t lr) {
         depth = 1;
     } else {
         ++steps;
-        uint32_t op;
-        memcpy(&op, (void *)previous, sizeof op);
-        /* Only a branch may skip the next sequential instruction. */
-        if (pc != previous + 4 &&
-            (op & 0x7c000000) != 0x14000000 && /* B, BL */
-            (op & 0xff000000) != 0x54000000 && /* B.cond */
-            (op & 0x7c000000) != 0x34000000 && /* CBZ, CBNZ, TBZ, TBNZ */
-            (op & 0xfe000000) != 0xd6000000)   /* register branches */
-            _exit(114);
+        check_step(op, pc, sp);
         if (links(op)) {
             if (lr != previous + 4 || depth >= calls) _exit(103);
             stack[depth].sp = sp;
@@ -117,6 +143,17 @@ static void sample(uint64_t pc, uint64_t sp, uint64_t lr) {
         for (int i = 1; i < watched; ++i)
             if (pc == addresses[i]) record(i, bytes, depth);
     }
+    if (depth) {
+        memcpy(&op, (void *)pc, sizeof op);
+        if ((op & 0xfe000000) == 0xd6000000) {
+            unsigned reg = (op >> 5) & 31;
+            /* RETAA and RETAB encode 31 and take the link register. */
+            indirect = reg < 29 ? state->__x[reg] :
+                reg == 29 ? arm_thread_state64_get_fp(*state) : lr;
+            /* Strip the signature from our copy of the code address. */
+            __asm__("xpaci %0" : "+r"(indirect));
+        }
+    }
     previous_sp = sp;
     previous_lr = lr;
     previous = pc;
@@ -140,7 +177,7 @@ kern_return_t catch_exception_raise_state(mach_port_t receiver,
             _exit(111);
     } else if (!depth && pc != previous) _exit(113);
     sample(pc, arm_thread_state64_get_sp(state),
-        arm_thread_state64_get_lr(state));
+        arm_thread_state64_get_lr(state), &state);
     memcpy(next, old, sizeof state);
     *out = size;
     return KERN_SUCCESS;
