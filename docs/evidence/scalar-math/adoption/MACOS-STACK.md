@@ -283,3 +283,237 @@ addresses and stack displacements back through the dispatcher. Resolve
 images and symbols after observation. Compare the frames in the executable
 and in libraries. Report any variation that this separate build cannot
 reproduce or explain. It cannot identify the exact path of an earlier run.
+
+### C against C
+
+**The C control failed against itself in 34 of 45 independent
+comparisons.** In the seven combinations that varied in the original C
+runs, 34 of 35 comparisons failed. In optimized `mixed`, C sometimes
+exceeded itself by 320 bytes, the largest difference in the original
+verdict.
+
+This diagnostic followed the verdict. In the original 1,374 pairs, the
+candidate had 19 higher peaks and 25 lower peaks. Across three runs of
+each binary, the peak varied at 74 points in C and 63 in the candidate.
+The following runs used C alone. They cannot establish the cause of any
+particular difference between the original two selections. The 19 failed
+pairs stand.
+
+Commit `01b9fd036` fixed the method. I collected 270 complete traces on
+the same M1 on January 1 and 2, 2027 (KST). All had the original C event
+sequence, live counts and output. Thirteen launches produced no rows.
+Five stopped with status `113` and eight with `114`. I filled only those
+positions. The six executable digests matched before and after collection.
+
+`Varying` counts dispatches with more than one peak value in the new runs.
+`Failed` counts independent comparisons with at least one increase.
+`Excess` gives the largest increase in bytes in those comparisons.
+`Ordered` counts failures when every triple takes both roles against every
+other triple in that row.
+
+| Build         | Program | Collection | Runs | Varying | Failed | Excess | Ordered |
+| ------------- | ------- | ---------- | ---: | ------: | -----: | -----: | ------: |
+| Zig optimized | math    | ordinary   |   30 |      35 |    5/5 |     80 |   90/90 |
+| Zig optimized | math    | forced     |   30 |      38 |    5/5 |     80 |   90/90 |
+| Zig optimized | mixed   | ordinary   |   30 |      18 |    5/5 |    320 |   89/90 |
+| Zig optimized | mixed   | forced     |   30 |      15 |    5/5 |    320 |   88/90 |
+| Zig checked   | math    | ordinary   |   30 |      39 |    5/5 |     80 |   90/90 |
+| Zig checked   | math    | forced     |   12 |       1 |    0/2 |      0 |    0/12 |
+| Zig checked   | mixed   | ordinary   |   30 |      19 |    5/5 |    304 |   90/90 |
+| Zig checked   | mixed   | forced     |   30 |       5 |    4/5 |    304 |   61/90 |
+| Clang         | math    | ordinary   |   12 |       0 |    0/2 |      0 |    0/12 |
+| Clang         | math    | forced     |   12 |       0 |    0/2 |      0 |    0/12 |
+| Clang         | mixed   | ordinary   |   12 |       0 |    0/2 |      0 |    0/12 |
+| Clang         | mixed   | forced     |   12 |       0 |    0/2 |      0 |    0/12 |
+
+Across all 690 ordered comparisons, 598 failed. The 12 forced runs of
+checked `math` illustrate why variation need not cause a failure. Dispatch
+56 reached 3,264 bytes in 11 runs and 3,232 in run 7. Each of the four
+triples therefore had the same maximum there.
+
+[*macos-control.txt*](./macos-control.txt) records all the peaks. Each
+section names the build, program, collection mode and process count.
+A dispatch number followed by a single value means every run agreed.
+Otherwise its indented lines give all displacements in bytes in run order.
+
+### What the diagnostic observer saw
+
+In every one of the 145 points that varied with logging, the highest peak
+was in Apple's allocator or in a system call from it. At 15 of those
+points the executable itself set the peak in at least one shallower run.
+None of the highest peaks at the 145 points came from a dynamic linker,
+memory fill routine, or lock wait.
+
+The separate observer ran 12 times in each of the eight Zig combinations.
+The first diagnostic build logged the instruction where execution left
+the main image. That can be an import stub. After 48 ordinary traces and
+one forced trace, I added a field for the live return address and started
+a separate series with the new build. The 96 complete traces reported
+here come from that series. Fourteen launches stopped without rows,
+eight with status `113` and six with `114`. I repeated only those
+incomplete observations. The observer in the original six binaries never
+changed.
+
+Both builds used the same C helpers. Apart from the source directory
+name, the emitted user C matched the input to each original executable.
+Up to six processes ran at once, at most four from either build.
+The assignment to triples followed launch numbers, not completion order.
+
+Of 177 dispatches that varied in the original or new C runs, 126 varied
+again under the diagnostic observer. Another 19 varied only in that
+build. Each point is a dispatch in one build, program
+and collection mode. Reproducing variation at a point does not
+mean every observed byte count recurred.
+
+| Build         | Program | Collection | Varied in C | Reproduced | Unreproduced | Only with logging |
+| ------------- | ------- | ---------- | ----------: | ---------: | -----------: | ----------------: |
+| Zig optimized | math    | ordinary   |          39 |         30 |            9 |                 4 |
+| Zig optimized | math    | forced     |          39 |         23 |           16 |                 7 |
+| Zig optimized | mixed   | ordinary   |          19 |         17 |            2 |                 1 |
+| Zig optimized | mixed   | forced     |          15 |         13 |            2 |                 3 |
+| Zig checked   | math    | ordinary   |          40 |         25 |           15 |                 2 |
+| Zig checked   | math    | forced     |           1 |          0 |            1 |                 0 |
+| Zig checked   | mixed   | ordinary   |          19 |         17 |            2 |                 1 |
+| Zig checked   | mixed   | forced     |           5 |          1 |            4 |                 1 |
+
+For example, all 12 diagnostic traces of checked `math` with forced collection
+put dispatch 56 at 3,264 bytes in `tiny_free_list_remove_ptr()`, called
+from `tiny_free_no_lock()` at 3,232 bytes while `collect()` freed memory.
+That was also the peak in one run of the original binary. The trace from that
+run has no addresses, so we cannot say whether it skipped this call.
+
+At all 916 points the largest displacement while the program counter was
+in the main image stayed constant across runs. The same was true of the
+sequence of transfers out of that image, including return addresses,
+destinations, stack displacements, and the sizes passed to `malloc()`
+and `calloc()`. There were 3,768 such transfers per set of eight runs.
+At a peak, each matching prefix of return addresses in the executable
+had the same saved displacements. Different calls could set the peak
+on different runs. These observations cannot rule out a difference in
+an intermediate frame away from a peak or a recorded transfer.
+
+[*macos-sites.txt*](./macos-sites.txt) lists every point that varied in
+either build of the control. The first column is the dispatch number.
+The second is the maximum in the main image. The next 12 entries name the
+chains in run order. Each chain starts at the instruction that first set
+the maximum and gives each saved return address out to the dispatcher's
+caller. Each line gives a displacement in bytes, an image and a symbol.
+Offsets after `+` are hexadecimal and relative to the image base or symbol.
+`malloc` and `kernel` abbreviate *libsystem\_malloc.dylib* and
+*libsystem\_kernel.dylib*. Symbols come from `dladdr()`, so a name can
+refer to the nearest symbol rather than a distinct function.
+
+### Where the peak moves
+
+Both Zig builds of `mixed` request 16 bytes for `Math.min()`. In dispatch 22 of
+optimized `mixed` with ordinary collection, all 12 diagnostic runs reached
+`calloc(2, 8)` at 528 bytes. They all reached `free()` at 512 bytes. The
+greatest displacement in the executable was always 544 bytes.
+
+Nine runs peaked at 576 bytes in `nanov2_calloc_type()`. Three peaked at
+896 in `nanov2_allocate_from_block()`. The deeper chain in
+*libsystem\_malloc.dylib* accounts for the full 320 bytes. The following
+table walks out from the deepest instruction. Each row after the first
+gives the return address and displacement saved at the call. Offsets are
+hexadecimal.
+
+| Bytes | Instruction or return address             |
+| ----: | ----------------------------------------- |
+|   896 | `nanov2_allocate_from_block+4`            |
+|   880 | `nanov2_find_block_and_allocate+45c`      |
+|   688 | `nanov2_allocate_outlined+100`            |
+|   576 | `nanov2_calloc_type+238`                  |
+|   528 | `oseo_roots_allocate+54`                  |
+|   480 | `oseo_internal_math_builtin_dispatch+18c` |
+|     0 | `call_in_running_realm+26c`               |
+
+In checked `mixed`, the executable itself reached 640 bytes in
+`oseo_roots_push()`. That was the overall peak in nine runs of the same
+dispatch. The other three reached 944 bytes in the allocator. The
+executable still reached 640 bytes in those runs.
+
+The peak can even switch between two allocation sites. Dispatch 3 of
+optimized `math` with ordinary collection went through the same conversion
+callback in all 12 processes. It called `calloc(33, 8)` from
+`oseo_roots_allocate()` at 1,360 bytes, then `malloc(200)` from
+`oseo_environment_create()` at 1,424. The executable reached 1,504.
+
+| Runs | Peak bytes | Request that set it | Deepest function                                   |
+| ---: | ---------: | ------------------- | -------------------------------------------------- |
+|    1 |       1760 | 264 bytes           | `_tiny_check_and_zero_inline_meta_from_freelist()` |
+|    5 |       1776 | 200 bytes           | `nanov2_allocate_from_block()`                     |
+|    6 |       1840 | 264 bytes           | `mach_vm_map()`                                    |
+
+The loaded allocator's Mach-O version was 715.140.5. In Apple's
+[nano allocator][nano], a size class and a CPU-dependent index select a
+current block. If the allocator cannot serve the request from that block,
+it can [search for another][search]. The [tiny allocator][tiny] can take a
+free slot, clear its metadata, or ask for a new region. The last path leads
+through `mvm_allocate_pages_plat()` to `mach_vm_map()` in
+*libsystem\_kernel.dylib*.
+
+Both the allocation history and CPU schedule can differ between processes.
+The chains show which paths ran. They cannot distinguish an empty block
+from a change of CPU or establish which earlier allocation or scheduling
+decision led to each choice. The Mach observer itself adds a thread and
+interrupts the main thread at every instruction.
+
+[nano]: https://github.com/apple-oss-distributions/libmalloc/blob/libmalloc-715.140.5/src/nanov2_malloc.c#L1084-L1120
+[search]: https://github.com/apple-oss-distributions/libmalloc/blob/libmalloc-715.140.5/src/nanov2_malloc.c#L2980-L3036
+[tiny]: https://github.com/apple-oss-distributions/libmalloc/blob/libmalloc-715.140.5/src/magazine_tiny.c#L2409-L2492
+
+### Replay the diagnostic
+
+The original executables came from `675550cba`. Their SHA-256 digests
+are below. Keep those binaries in place for the self-comparison. A rebuild
+gives another sample of compiler and linker decisions.
+
+| Executable          | SHA-256                                                            |
+| ------------------- | ------------------------------------------------------------------ |
+| `checked/c-math`    | `f4ec78f3d505c7744c4a2e0cb31d64af4d03e95ae3d086a0d8783259a5d20ecb` |
+| `clang/c-math`      | `fa5e0d455a117ce035dd38a5931d7fc6c52189f7c57ea9d82b290986bbfc057d` |
+| `optimized/c-math`  | `9a6ebfc69fc8ddbac7137ca49191ec0ea2a980ab21b7bd6ab1a7aadbe892596d` |
+| `checked/c-mixed`   | `2881a21a7ae1ca760e14fb5b788133a083cc608b96f06c2cafeb9867227e646f` |
+| `clang/c-mixed`     | `29d2b47f388b2167be2f38476de4c635d4a920c8127186c9ca689cb22a6b18c1` |
+| `optimized/c-mixed` | `ddf45bd048668f63cb41539021ceaed3ca29381b3d796817f72b8f3970a6a341` |
+
+From the repository root let `out` name the absolute directory with those
+builds. With `root=docs/evidence/scalar-math`, run the following for each
+combination in the table. Set `n` to the process count and use new run
+labels so the three original observations stay intact.
+
+~~~~ sh
+for i in $(seq 1 "$n"); do
+  python3 "$root/measure.py" "$out/$build/c-$program" "$gc" "replay-a$i"
+done
+~~~~
+
+In a fresh directory for each pair of triples, link the three sets of
+*.rows*, *.out*, and *.watch* files from the first triple as
+`c-PROGRAM-GC-1` through `c-PROGRAM-GC-3` with those extensions. Link
+the second triple with the prefix `ts-`. Both sets come from the same C
+executable. For the other collection mode give both labels the same first
+triple from that mode. Run `python3 "$root/compare.py" "$pair" "$program"`
+and count the `peak-stack` failures in the selected mode.
+
+For the separate build, use Bash under `mise exec` with a fresh output
+path. Run from the repository root at `42adbb24c` and set `build`,
+`program`, and `gc` as before. Build once per program and build type.
+
+~~~~ sh
+source "$root/env.sh"
+sites=$(mktemp -d)/sites
+bash "$root/adoption/peak-sites.sh" "$sites"
+configure "$build"
+node "$root/build.ts" "$sites" c "$program"
+for i in $(seq 1 12); do
+  python3 "$root/measure.py" "$sites/c-$program" "$gc" "s$i"
+done
+~~~~
+
+[*peak-sites.sh*](./peak-sites.sh) adds [*peak-sites.h*](./peak-sites.h)
+to a private copy of the observer. Each *.watch.paths* file gives the
+first instruction to set the peak, its live chain and the transfers from
+the main image to other images. Each transfer records the last local
+instruction, often an import stub, the live continuation, the destination,
+the displacement and, for recognized allocations, the requested sizes.
