@@ -718,6 +718,28 @@ async function prepareUserGraph(
   return { archived, registered, sdk, units };
 }
 
+/** Require the one definition of each bound symbol that a link can use. */
+function checkDefinitions(
+  archived: readonly UserModule[],
+  sdk: Awaited<ReturnType<typeof prepareUserGraph>>["sdk"],
+): void {
+  for (const module of archived) {
+    for (const binding of module.declaration.bindings) {
+      const found = sdk?.symbols.get(binding.symbol);
+      if (
+        found?.length !== 1 ||
+        found[0]?.binding !== "strong" ||
+        found[0].version != null
+      )
+        throw new RegistrationError({
+          ...binding,
+          code: "OSEO3002",
+          message: `Expected one strong SDK definition of ${binding.symbol}.`,
+        });
+    }
+  }
+}
+
 /** List the package bindings of a graph for review, and build nothing. */
 export async function reviewPackages(
   host: CompilerHost,
@@ -727,8 +749,17 @@ export async function reviewPackages(
   entryRoot?: ModuleRootObservation,
 ): Promise<string> {
   if (ffi.packages == null) throw new Error("Package FFI is not admitted.");
-  const { sdk } = await prepareUserGraph(host, ffi, graph, runtime, entryRoot);
-  return await ffi.packages.review(graph, entryRoot, sdk);
+  const { archived, sdk } = await prepareUserGraph(
+    host,
+    ffi,
+    graph,
+    runtime,
+    entryRoot,
+  );
+  const listing = await ffi.packages.review(graph, entryRoot, sdk);
+  // No approval helps a binding that the build refuses afterwards.
+  checkDefinitions(archived, sdk);
+  return listing;
 }
 
 /** Check providers before the compiler identity probe. */
@@ -751,21 +782,7 @@ export async function userBuild(
   if (!archived.length || !registered) {
     return { units, runtime, ...(approval && { approval }) };
   }
-  for (const module of archived) {
-    for (const binding of module.declaration.bindings) {
-      const found = sdk?.symbols.get(binding.symbol);
-      if (
-        found?.length !== 1 ||
-        found[0]?.binding !== "strong" ||
-        found[0].version != null
-      )
-        throw new RegistrationError({
-          ...binding,
-          code: "OSEO3002",
-          message: `Expected one strong SDK definition of ${binding.symbol}.`,
-        });
-    }
-  }
+  checkDefinitions(archived, sdk);
   return { units, runtime: registered, ...(approval && { approval }) };
 }
 

@@ -457,6 +457,17 @@ const mutations: readonly Mutation[] = [
     test: review,
   },
   {
+    check: "F7-04: a review refuses a definition that no build can use",
+    file: preview,
+    edits: [
+      [
+        "checkDefinitions(archived, sdk);\n  return listing;",
+        "return listing;",
+      ],
+    ],
+    test: review,
+  },
+  {
     check: "F7-04: a review refuses records that no file could hold",
     file: approval,
     edits: [['if (held.kind === "refused") return held;', ""]],

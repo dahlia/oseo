@@ -192,9 +192,12 @@ async function write(root: string, files: Files): Promise<void> {
 }
 
 /** Compile the provider into the static archive of the project's SDK. */
-async function archive(directory: string): Promise<Uint8Array> {
+async function archive(
+  directory: string,
+  source = provider,
+): Promise<Uint8Array> {
   await mkdir(directory);
-  await write(directory, { "provider.c": provider });
+  await write(directory, { "provider.c": source });
   const plan = nativeToolchain.createBuildPlan({
     buildConfiguration: nativeBuildConfiguration,
     generatedSourcePath: join(directory, "unused.c"),
@@ -652,6 +655,41 @@ test(
           join(app, "main.ts"),
           /No approval file can hold the packages\..*differ only in case/u,
         );
+      }
+
+      // A build refuses a versioned definition whatever was approved, so it
+      // is not listed for approval. Mach-O has no symbol versions.
+      if (process.platform === "linux") {
+        const approval = await approve(["node_modules/counter"]);
+        const versioned = await archive(
+          join(app, "versioned"),
+          "int counter_next_v2(int n) { return n + 1; }\n" +
+            '__asm__(".symver counter_next_v2,counter_next@@V2");\n',
+        );
+        const registration = await readFile(join(app, "ffi.json"), "utf8");
+        const plain = await readFile(join(app, "sdk", "counter.a"));
+        await write(app, {
+          "main.ts": 'import "counter";\n',
+          "sdk/counter.a": versioned,
+          "ffi.json": registration.replace(sha256(plain), sha256(versioned)),
+        });
+        await writeFile(
+          join(app, ffiApprovalFileName),
+          approval.replace('"symbolVersion": null', '"symbolVersion": "V2"'),
+        );
+        for (const refused of [await review(), await cli("run")]) {
+          assert.equal(refused.exitStatus, 1);
+          assert.equal(refused.stdout, "");
+          assert.match(
+            refused.stderr,
+            /OSEO3002.*Expected one strong SDK definition of counter_next/u,
+          );
+        }
+        await rm(join(app, ffiApprovalFileName));
+        await write(app, {
+          "sdk/counter.a": plain,
+          "ffi.json": registration,
+        });
       }
 
       // A name that could hide text is shown by its numbers.
