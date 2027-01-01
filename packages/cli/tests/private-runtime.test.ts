@@ -1273,7 +1273,7 @@ test("disk entry and prelude consume only identity-checked text", async () => {
   // cannot be read.
   for (const ambiguous of [
     withEntryText("export {};"),
-    withEntryText("\uFEFFexport {};"),
+    withEntryText("\uFEFF\uFEFFexport {};"),
     withEntryText("0;"),
     spelled(rounded),
   ]) {
@@ -1341,7 +1341,12 @@ test("an import with a rounded number is told apart by its text", async () => {
   // NTFS numbers past 2^53, as Deno rounds them.
   const rounded = Number(0x1234_0000_0001_2345n);
   const otherText = "export {};\n";
-  const importWith = (inode: number, entryText: string | undefined) => {
+  const otherModuleUrl = pathToFileURL(otherModulePath).href;
+  const importWith = (
+    inode: number,
+    entryText: string | undefined,
+    loadedText = otherText,
+  ) => {
     const state = fixture(entrySource);
     return runModule(state, 'import "./other.mjs";\n', privateRuntime, {
       ...state.host,
@@ -1352,7 +1357,8 @@ test("an import with a rounded number is told apart by its text", async () => {
         return path === otherModulePath ? { ...described, inode } : described;
       },
       readTextFile: async (path) => {
-        if (String(path) === otherModulePath) return otherText;
+        if (path === otherModulePath) return otherText;
+        if (String(path) === otherModuleUrl) return loadedText;
         if (path !== entryPath) return await state.host.readTextFile(path);
         if (entryText == null) throw new Error("permission denied");
         return entryText;
@@ -1363,9 +1369,14 @@ test("an import with a rounded number is told apart by its text", async () => {
   assert.equal(distinct.exitStatus, 0, distinct.stderr);
   const neighbor = await importWith(rounded, entrySource);
   assert.equal(neighbor.exitStatus, 0, neighbor.stderr);
-  for (const entryText of [otherText, undefined]) {
+  // The last file is replaced by the entry before the loader reads it.
+  for (const [entryText, loadedText] of [
+    [otherText, otherText],
+    [undefined, otherText],
+    [entrySource, entrySource],
+  ] as const) {
     // eslint-disable-next-line no-await-in-loop -- Independent examples.
-    const shared = await importWith(rounded, entryText);
+    const shared = await importWith(rounded, entryText, loadedText);
     assert.equal(shared.exitStatus, 1);
     assert.match(shared.stderr, /so it cannot be checked/u);
   }

@@ -580,7 +580,7 @@ function namesOneFile(
   return leftKey === rightKey;
 }
 
-const withoutMark = (text: string) => text.replace(/^\uFEFF/u, "");
+const withoutMarks = (text: string) => text.replace(/^\uFEFF+/u, "");
 
 /** Paths of the private FFI bindings, which hold no file of their own. */
 function privateVirtualPaths(runtime: RuntimeInput): ReadonlySet<string> {
@@ -796,7 +796,7 @@ function guardPrivateRuntimeEntries(
       };
       // One file has one text, so a file whose text differs from that of
       // every entry it may be is none of them. Only some readers drop a
-      // byte order mark, so it does not count as a difference.
+      // byte order mark, so leading ones do not count as a difference.
       const hasOwnText = async (
         file: FileIdentity,
         text: string,
@@ -810,7 +810,7 @@ function guardPrivateRuntimeEntries(
             if (entryPath == null) return false;
             try {
               const entryText = await host.readTextFile(entryPath);
-              return withoutMark(entryText) !== withoutMark(text);
+              return withoutMarks(entryText) !== withoutMarks(text);
             } catch {
               return false;
             }
@@ -867,18 +867,29 @@ function guardPrivateRuntimeEntries(
       }
       // Either side without an identity could be the same file under
       // another name, so the import is refused rather than guessed at.
-      // Two rounded numbers that agree leave the text to tell them apart.
-      if (entry == null) {
-        if (known == null) return unidentified();
+      if (entry === false) return await loader.load(canonicalId, referrer);
+      if (known == null) return unidentified();
+      // Two rounded numbers that agree leave the text to tell them apart. An
+      // import is judged by the text that the loader read, so a file replaced
+      // in between cannot slip through. A primary input was read before.
+      if (primary != null) {
         let text: string;
         try {
           text = await host.readTextFile(readPath);
         } catch {
           return unidentified();
         }
-        if (!(await hasOwnText(known, text))) return unidentified();
+        return (await hasOwnText(known, text))
+          ? await loader.load(canonicalId, referrer)
+          : unidentified();
       }
-      return await loader.load(canonicalId, referrer);
+      const loaded = await loader.load(canonicalId, referrer);
+      if (loaded.source == null) {
+        return loaded.diagnostics.length > 0 ? loaded : unidentified();
+      }
+      return (await hasOwnText(known, loaded.source.source))
+        ? loaded
+        : unidentified();
     },
   };
 }
