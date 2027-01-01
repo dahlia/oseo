@@ -194,8 +194,9 @@ Version 2 also accepts these descriptors:
     before `bytes[name]` or `ubytes[name]`, for an `ArrayBuffer` or a
     `Uint8Array`.
  -  [Output slots](../evidence/ffi-rollout/F4-05.md): `out int` and other
-    scalars. The call returns an array with the C result first. A `status`
-    result returns the slots only when C returns zero.
+    scalars. The call returns an array with the C result first, or with the
+    slots alone when C returns `void`. A `status` result returns the slots only
+    when C returns zero.
  -  [UTF-16 text](../evidence/ffi-rollout/F4-06.md): `utf16[name]` lends the
     string's code units to C.
 
