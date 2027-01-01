@@ -26,7 +26,7 @@
  *
  * The script edits source files in place, one mutation at a time, and
  * writes the originals back after every run and when it is interrupted.
- * Run it from the repository root on a tree where those files are
+ * Run it from the root of a built repository where those files are
  * committed, so `git checkout` can recover it whatever happens:
  *
  *     node docs/evidence/ffi-rollout/f7-03/mutations.ts
@@ -488,13 +488,17 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-/** The names of the tests of some files that fail in the current tree. */
-function failures(files: readonly string[]): readonly string[] {
-  const run = spawnSync(
+function runTests(files: readonly string[]) {
+  return spawnSync(
     process.execPath,
     ["--test", "--test-concurrency=1", "--test-reporter=tap", ...files],
     { encoding: "utf8", maxBuffer: 1 << 28, timeout: 900_000 },
   );
+}
+
+/** The names of the tests of some files that fail in the current tree. */
+function failures(files: readonly string[]): readonly string[] {
+  const run = runTests(files);
   // A run that was stopped names no test, so its mutation counts as one
   // that survived.
   if (run.error != null || run.signal != null) return [];
@@ -505,9 +509,12 @@ function failures(files: readonly string[]): readonly string[] {
 }
 
 for (const files of [packageTests, nativeTests]) {
-  const baseline = failures(files);
-  if (baseline.length > 0) {
-    console.error(`The unmodified tests of ${files} fail:`, baseline);
+  // The status also covers a file that does not load, as in a tree whose
+  // packages are not built. It names no test, so every mutation would
+  // seem to survive.
+  const baseline = runTests(files);
+  if (baseline.status !== 0) {
+    console.error(`The unmodified tests of ${files} fail:\n`, baseline.stdout);
     process.exit(1);
   }
 }
