@@ -94,6 +94,20 @@ and owns the call boundary. See
 [step 2 of the runtime migration plan](../PLAN-RUNTIME-MIGRATION.md#work-plan)
 for the admitted entry shape.
 
+The runtime currently collects at forced safepoints and context teardown.
+The [production checkpoint](../PLAN-GC.md#production-mark-and-sweep-checkpoint)
+will charge work buffers as well as managed storage. Charging a buffer
+does not make its allocation a safepoint.
+
+In *runtime\_string.c*, `allocate_string()` looks up strings of up to 32
+UTF-16 code units even when the caller forbids insertion. The weak table
+drops dead strings during collection. The
+[interning study](../PLAN-PERF.md#string-interning-s1) must account separately
+for its entries, hashes and index. In *runtime\_bigint.c*,
+`arithmetic_result()` frees temporary limbs after `publish_bigint()` copies
+them. The [reuse study](../PLAN-GC.md#ownership-and-storage-reuse) compares
+direct construction first.
+
 Ownership follows the plan's target layout:
 
  -  *runtime\_core.c*: results, context lifecycle, diagnostics, call limits,

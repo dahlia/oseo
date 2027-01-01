@@ -814,6 +814,14 @@ Update documentation whenever a change alters a public contract, supported
 language profile, command, package boundary, or milestone criterion. Record a
 decision and its evidence when it changes a costly architectural choice.
 
+For a [runtime experiment](./PLAN-PERF.md#runtime-experiments), record
+the [survey ID](./docs/development/runtime-optimization-survey.md),
+control, workload, budgets and rollback procedure before comparing builds.
+Keep measurements separate from observation runs. Preserve negative results
+and distinguish a rejected variant from a comparison that lacked evidence.
+Update the affected plans with each decision. Changes to user-visible
+behavior, including resource failures, need a fragment under *changes.d/*.
+
 
 Markdown style
 --------------

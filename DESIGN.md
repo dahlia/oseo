@@ -315,6 +315,12 @@ must earn its ABI cost with measured evidence. BigInt constants, generic
 operations, and generated C depend on a private runtime interface rather than
 the selected limb layout.
 
+The [numeric experiments](./PLAN-PERF.md#numeric-representations-n1)
+keep the NaN-boxed word at generic boundaries. Even when a register holds a
+64-bit integer, every intermediate must agree with JavaScript rounding.
+The [interning experiments](./PLAN-PERF.md#string-interning-s1) preserve
+string equality by UTF-16 contents regardless of table membership.
+
 The M2 path recognizes and unboxes immediate values through private runtime
 inline primitives. Checked addition validates both operand and result ranges
 before C signed arithmetic. Overflow branches to generic addition before a
@@ -420,6 +426,13 @@ Resource limits produce owned diagnostics unless the selected edition requires
 a catchable language value. Semantic units supply their roots and heap
 layouts through the shared slot, descriptor, and root-liveness contracts
 rather than adding family-specific collection paths.
+
+A last use in MIR says when a local reference dies. It says nothing
+about other references to the same storage. The
+[ownership experiments](./PLAN-GC.md#ownership-and-storage-reuse) require a
+separate proof across all realms in the agent before consuming a private
+intermediate. Tracing remains authoritative for reclamation, including cycles,
+weak references and finalization.
 
 A moving or generational collector is a later performance decision. Introducing
 one will require a separate decision record covering write barriers, interior
@@ -1090,7 +1103,11 @@ justify a collector or allocator change. Optimization work starts from a
 generic oracle, structural guard evidence, and a measured bottleneck, and it
 keeps disabled-policy and guard-miss tests. The
 [M5 performance and code-size report](./docs/evidence/m5-performance/README.md)
-records the current baseline.
+records the M5 baseline. The
+[runtime survey](./docs/development/runtime-optimization-survey.md) separates
+candidate techniques from results. Follow the
+[paired comparisons](./PLAN-PERF.md#screening-and-acceptance) when evaluating a
+change to the default.
 
 Test builds should expose counters for guard hits, guard misses, generic helper
 calls, allocations, and collections. These counters are diagnostics, not part of
