@@ -439,10 +439,39 @@ root-slot checks, and forwarding or barrier verification. A moving probe must
 exercise mutable root and heap slots, promotion, large objects, and any accepted
 pinning boundary before becoming a default.
 
+For the [runtime comparisons](./PLAN-PERF.md#runtime-experiments), retain
+the candidate ID, guard outcome, rejection reason, side-effect order and
+seed alongside the existing replay record. Generate inputs at run time
+as well as constants so constant folding cannot hide a guard.
+
+ -  Vary string origin, repetition and hash collisions around 8, 16, 32 and
+    64 UTF-16 units. Sixteen copies of U+1F600 fit the current table's
+    length limit. Appending `a` crosses it. Include lone surrogates and
+    distinct normalization forms. After collection check dead entries
+    disappear and surviving neighbors remain searchable.
+ -  Test `2147483647 + 1`, `(-1) >>> 0`, both signed 48-bit boundaries
+    and their neighbors. `(2 ** 53 + 1) - 2 ** 53` must yield positive
+    zero. Include `Object.is(0 * -1, -0)`, `1 / -0`, NaN, underflow, string
+    concatenation, mixed BigInt errors and a throwing `valueOf()` that
+    records how often it ran.
+ -  Force collection during a borrow and between BigInt additions.
+    Compare exclusive results with captured and cross-realm aliases.
+    Exercise a rooted cycle and a dead cycle, a `WeakMap` value pointing
+    back to its key, job-scoped retention and cleanup cancellation. Check
+    ordering at controlled checkpoints without fixing ordinary cleanup times.
+ -  Where applicable, vary holes versus stored `undefined`, inherited
+    indexes, custom iterators, deleted and reinserted keys, getter calls,
+    distinct function identities and promise job order.
+
 Failure injection is generated independently of program generation. Allocation
 failure points, root-budget exhaustion, and supported host failures are selected
 from declared operations. The property verifies the owned diagnostic or
 language completion and confirms that cleanup restores runtime state.
+
+Inject failures separately into each string table buffer growth and
+verify charges after partial success. A failure injected on attempt two
+must stop at two. Exercise real allocation recovery separately with a
+successful retry and a failing retry at a verified safepoint.
 
 Sanitizer findings fail the property even when JavaScript observations match.
 The minimized source, compiler options, collection mode, failure point, and

@@ -205,18 +205,43 @@ Garbage collector track
 -----------------------
 
 Oseo uses one runtime collector across native program backends that share the
-current object model. M5 may carry the production mark-and-sweep checkpoint
-because it preserves language semantics while bounding ordinary heap growth
-and making allocation behavior measurable. That work does not add a
-compatibility result or force a backend migration.
+current object model. The production mark-and-sweep checkpoint adds automatic
+collection and memory accounting to the non-moving collector so ordinary
+programs can run under a checked heap limit. This work adds no language
+compatibility result and requires no backend migration.
 
-Representative M5 allocation lifetimes and M6 server workloads decide whether
-a copying nursery beside a non-moving old generation deserves a production
-probe. Old-generation compaction, incremental marking, parallel work,
-concurrency, stack maps, and general pinning each require their own recorded
-trigger. [*PLAN-GC.md*](./PLAN-GC.md) owns those gates, while M5 through M7
-continue to own the language and host objects whose roots and resource
-lifetimes the collector must preserve.
+### 2027 targets
+
+Aim to finish the production collector in 2027. Allow two to three months per
+development stage. The table shows the three-month estimate for each stage,
+assuming a January start. The
+[prototype budget](./PLAN-PERF.md#screening-and-acceptance) applies across all
+three stages. B denotes the verified automatic mark-and-sweep baseline. As soon
+as the prerequisites for a task pass, start it. Move later stages, integration
+and the final decision forward too. Never wait for a calendar boundary or
+shorten a required measurement.
+
+| Target window  | Work                                                                                                                                                                 | Decision at exit                                                                                                                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| January–March  | Record reference costs, audit allocation sites and implement automatic non-moving collection (G1). Verify descriptors, limits and MIR root replay.                   | Freeze B only after all [production checks](./PLAN-GC.md#exit-criteria) pass. If they slip, cut optional experiments first.                                                |
+| April–June     | Compare short-string policies (S1), numeric regions (N1) and [Perceus-inspired reuse](./PLAN-GC.md#ownership-and-storage-reuse) (P1). Remeasure survival and pauses. | Complete at most one additional memory experiment involving counted reuse, allocator layout or a copying nursery. Keep B unless a qualifying probe finishes in this stage. |
+| July–September | Repeat long runs, record a provisional ADR and rehearse a return to B. Test at most one object or collection technique and one string, numeric or call technique.    | Freeze the proposed default and recovery build. Start no new collector family here.                                                                                        |
+
+The [runtime survey](./docs/development/runtime-optimization-survey.md)
+tracks 33 choices. Integration and handoff follow development, with
+October–December as the target window. Test interactions first, then confirm
+the frozen build on independent inputs. Ratify or revise the provisional
+choice and record adoption, rejection or deferral for every entry under
+[the performance protocol](./PLAN-PERF.md#combined-workloads). Reserve
+collector time here for outstanding checks and fixes. If B still fails,
+document the reproducer and leave the checkpoint open.
+
+A verified B alone can meet the collector goal. A nursery still needs
+representative M6 evidence and the other
+[collector prerequisites](./PLAN-GC.md#generational-collector-investigation).
+Language and host components retain responsibility for roots and explicit
+resource lifetimes. Compaction, incremental marking, parallel or concurrent
+work, stack maps and general pinning each need a separate measured trigger.
 
 
 Native I/O track

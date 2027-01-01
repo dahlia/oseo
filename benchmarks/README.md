@@ -55,4 +55,9 @@ the frozen build artifacts. The
 [*evidence contract*](../docs/evidence/performance/README.md) describes its
 configuration, raw journals, artifact roles and publication requirements.
 
+The [runtime experiments](../PLAN-PERF.md#runtime-experiments) use
+separate workloads to select candidates and confirm the final combination.
+Keep those inputs and paired samples separate from the frozen kernel roles
+and the evidence produced by `mise run perf:measure`.
+
 [Are We Fast Yet? kernels]: https://github.com/smarr/are-we-fast-yet/tree/74306fec151070fd07157cefeacf19e7e0bcdc89/benchmarks/JavaScript
