@@ -733,6 +733,9 @@ Pilot and rollout
     imports grant no native access. Apply approval checks to transitive value
     imports and re-exports. Reject dynamic paths to user bindings during the
     preview, including paths through a wrapper.
+    [F7-04](./docs/evidence/ffi-rollout/F7-04.md) opened this preview in the
+    published CLI as an experiment, for bindings to a static archive that
+    the root project registers.
 8.  Stabilize the declaration and registration formats after both previews,
     the runtime probes, and the trusted extensions pass. Prove compatibility,
     packaging, and recovery. Test packaged bindings in a fresh consumer

@@ -37,8 +37,9 @@ and [F6-05](./F6-05.md) opened it in the published CLI.
 
 Step 7 has the package declaration and locked identity
 ([F7-01](./F7-01.md)), the approval record ([F7-02](./F7-02.md)), and its
-enforcement over the module graph ([F7-03](./F7-03.md)). The CLI does not use
-any of them yet.
+enforcement over the module graph ([F7-03](./F7-03.md)). [F7-04](./F7-04.md)
+has the change that opens them in the published CLI. It waits for `G-STAGE1`
+and the maintainer's answers.
 
 
 What the reverse entry costs

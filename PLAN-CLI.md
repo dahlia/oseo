@@ -53,6 +53,12 @@ and help marks it “(experimental)”. The published npm package and the
 standalone archives accept it. An embedder of the CLI must enable it in its
 composition, and is refused with `OSEO3002` otherwise.
 
+`oseo build --dump-ffi` is a third text mode beside `--dump-mir` and
+`--emit-c`. It lists the bindings of installed packages that a build would
+use, so that a person can [approve them](./docs/using/ffi.md#approval-file).
+[F7-04](./docs/evidence/ffi-rollout/F7-04.md#the-review-surface) records why
+it is an option.
+
 
 Original boundary
 -----------------

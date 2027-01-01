@@ -1,9 +1,9 @@
-Experimental root-project FFI
-=============================
+Experimental C functions
+========================
 
-**Root-project FFI is experimental.** The declaration syntax, the
-registration file, and the option can change in any release. A project that
-uses them may need edits when it updates Oseo.
+**This feature is experimental.** The declaration syntax, the registration
+file, the approval file, and the options can change in any release. A project
+or package that uses them may need edits when it updates Oseo.
 
 With `--ffi FILE`, `oseo run` and `oseo build` let a root project call
 synchronous C functions from JavaScript and TypeScript. A declaration
@@ -16,8 +16,8 @@ with the program's privileges. The compiler can check a prototype but cannot
 prove that C respects a buffer's bounds or releases a borrowed address before
 returning.
 
-Bindings that an installed package declares are not available, with or without
-the option.
+An installed package can also declare such functions. The root project must
+[approve each one](#use-a-binding-from-a-package) before a build accepts it.
 
 
 A system function
@@ -146,11 +146,15 @@ Registration file
 The file is one JSON object without comments. Its directory is the root of the
 project, and every path in it is relative to that directory.
 
-| Field          | Required | Value                                              |
-| -------------- | -------- | -------------------------------------------------- |
-| `declarations` | Yes      | Nonempty list of _\*.ffi.d.ts_ paths               |
-| `importers`    | Yes      | Nonempty list of modules that may import a binding |
-| `sdk`          | No       | The headers and static archives to link            |
+| Field          | Required | Value                                     |
+| -------------- | -------- | ----------------------------------------- |
+| `declarations` | Yes      | List of _\*.ffi.d.ts_ paths               |
+| `importers`    | Yes      | List of modules that may import a binding |
+| `sdk`          | No       | The headers and static archives to link   |
+
+Both lists need an entry, unless both are empty. That registers nothing of the
+project's own, for a project that only
+[uses bindings from packages](#use-a-binding-from-a-package).
 
 An `sdk` object needs all six of its fields:
 
@@ -218,10 +222,10 @@ constructed. Neither `import type { scale }` nor `import { type scale }` loads
 a registered binding. If the import also names a value, the usual access checks
 apply.
 
-Only the listed importers can import a binding. A dependency cannot import it
-or reach it through a wrapper. No module, listed or not, can use `import()` to
-load a binding or a module that leads to one, even if that module has already
-been imported statically.
+Only the listed importers can import a binding of the root project. A
+dependency cannot import it or reach it through a wrapper. No module, listed or
+not, can use `import()` to load a binding or a module that leads to one, even
+if that module has already been imported statically.
 
 
 Targets and output
@@ -255,25 +259,226 @@ same runtime headers and archive, stage SDK headers under *oseo-sdk/*, and link
 the approved archives in order.
 
 
+Publish a package with a binding
+--------------------------------
+
+A package names its declaration files in the `oseo.ffi` list of its
+*package.json*. This one, `counter`, ships one declaration and its native code
+under *native/sdk/*:
+
+~~~~ json
+{
+  "name": "counter",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": "./index.js",
+  "files": ["index.js", "native"],
+  "oseo": { "ffi": ["./native/counter.ffi.d.ts"] }
+}
+~~~~
+
+Each entry starts with `./` and is the path of a regular file in the package.
+The declaration has the same syntax as one in a root project. This is
+*native/counter.ffi.d.ts*:
+
+~~~~ ts
+// @oseo-ffi-version 2
+// @oseo-ffi-include "counter.h"
+// @oseo-ffi counter_next
+// @oseo-ffi-abi (int) -> int
+export function next(n: number): number;
+~~~~
+
+Only the package's own modules can import the binding. Give other packages an
+ordinary function that calls it, as *index.js* does:
+
+~~~~ js
+import { next } from "./native/counter.ffi.js";
+
+export function count(n) {
+  return next(n);
+}
+~~~~
+
+Ship the header and the static archive for every target that you support, in
+one directory per target if there are several. Oseo neither builds a package
+nor links an archive out of it. Document the directory, so that a user can copy
+it and register the copy. An archive must meet the
+[rules for static archives](#static-archives).
+
+These limits apply to a package:
+
+ -  A binding needs a static archive. A package cannot bind a system function
+    such as `ldexp()`.
+ -  A project can use the bindings of several packages only if one SDK holds
+    all of their headers and archives, because a build has one SDK.
+ -  A package that merely uses `counter` needs no `oseo` field, but the root
+    project has to approve that package as well.
+ -  A package's files, excluding its *node\_modules/*, may total at most 1 GiB
+    and may not include symbolic links.
+ -  A module that reaches the binding cannot be loaded with `import()`.
+
+
+Use a binding from a package
+----------------------------
+
+Installing a package approves nothing. A project that wants to call
+`counter`, as in this *main.js*, needs a registration file and an approval
+file:
+
+~~~~ js
+import { count } from "counter";
+
+console.log(count(41)); // 42
+~~~~
+
+Review the package first, including its native code. Oseo runs no part of it
+during a build, but the finished program does, with your privileges.
+
+Copy the headers and archives that the package ships into your project, and
+register the copy as in [Static archives](#static-archives). End the `id` with
+a hyphen and a version, as an approval covers a range of versions. Leave both
+lists empty if the project has no bindings of its own:
+
+~~~~ json
+{
+  "declarations": [],
+  "importers": [],
+  "sdk": {
+    "directory": "sdk",
+    "id": "counter-1.0",
+    "target": "linux-x86_64-gnu",
+    "headers": [{ "name": "counter.h", "sha256": "HEADER_DIGEST" }],
+    "archives": [{ "name": "counter.a", "sha256": "ARCHIVE_DIGEST" }],
+    "deploymentDependencies": []
+  }
+}
+~~~~
+
+Now list what the build would use:
+
+~~~~ sh
+oseo build --dump-ffi --ffi ffi.json main.js
+~~~~
+
+The output has a record for each package that reaches a binding, in the format
+of the approval file:
+
+~~~~ json
+{
+  "observed": [
+    {
+      "instancePath": "node_modules/counter",
+      "name": "counter",
+      "version": "1.0.0",
+      "contentDigest": "oseo-package-tree-v1:CONTENT_DIGEST",
+      "bindings": [
+        {
+          "declaration": "./native/counter.ffi.d.ts",
+          "binding": "next",
+          "target": "linux-x86_64-gnu",
+          "provider": {
+            "kind": "sdk",
+            "archive": "counter.a",
+            "member": "counter.o"
+          },
+          "linkKind": "static",
+          "symbol": "counter_next",
+          "symbolVersion": null,
+          "nativeInputs": {
+            "owner": "project",
+            "sdk": "counter",
+            "version": "1.0",
+            "deploymentDependencies": []
+          },
+          "wrappers": []
+        }
+      ]
+    }
+  ]
+}
+~~~~
+
+The list is not an approval, and no command turns it into one. Create
+*oseo-ffi-approval.json* beside the registration file with the records that you
+accept, and make two changes:
+
+ -  Replace the line `"observed": [` with these two:
+
+    ~~~~ json
+      "oseoFfiApproval": 1,
+      "packages": [
+    ~~~~
+
+ -  Replace the line `"version": "1.0",` in `nativeInputs` with the range of
+    SDK versions that you accept:
+
+    ~~~~ json
+                "versions": {
+                  "atLeast": "1",
+                  "below": "2"
+                },
+    ~~~~
+
+The [approval file](#approval-file) has one valid spelling, so keep the
+indentation of the listing. Commit the file, then build or run the project:
+
+~~~~ sh
+oseo run --ffi ffi.json main.js
+~~~~
+
+A package that calls `counter` on the way from your project to the binding is a
+*wrapper*. The listing has a record for each wrapper and names it in the
+`wrappers` of the binding. Both places are needed. A package that reaches the
+binding without them is refused, even if it imports an approved wrapper.
+
+### After an update
+
+A build stops with `OSEO3003` when the project has no approval or when
+something differs from it. The message names what differs. List the packages
+again, review the change, and edit the file.
+
+Any change to a package's files changes its `contentDigest`, and so needs
+renewed approval. So does a move to another path. With npm the path usually
+stays the same between versions. With pnpm it contains the version, as in
+*node\_modules/.pnpm/counter@1.0.0/node\_modules/counter*. A changed SDK with
+a version inside the approved range needs only new digests in the registration
+file.
+
+An approval that a build for its target did not use is named on standard error.
+The build still succeeds. A build that reaches no package binding does not read
+the file and reports nothing. Remove it once none of your project's entry
+points needs it.
+
+### What `--dump-ffi` does
+
+`oseo build --dump-ffi` lists the package bindings that the module graph
+reaches, and nothing else. It requires `--ffi`, and accepts `--target` because
+an approval covers one target. It runs no package code and no C compiler, and
+writes only to standard output. It does not read the approval file, so the list
+is the same before and after an approval. A graph that no approval could admit,
+such as one with an `import()` of a wrapper, is refused as in a build. Without
+a package binding the list is empty.
+
+
 Embedders
 ---------
 
 A program that calls `runNativeCli()` or `executeCliInvocation()` refuses
 `--ffi` with `OSEO3002` until its composition passes
-`experimentalUserFfi: true`. Its help lists the option either way. The embedder
-must trust the project that supplies the registration file.
+`experimentalUserFfi: true`. Bindings of packages also need
+`experimentalPackageFfi: true`. Its help lists the options either way. The
+embedder must trust the project that supplies the registration and approval
+files. To receive the notes about unused approvals, it passes a `reportNote()`
+function.
 
 
-Approval file for package bindings
-----------------------------------
+Approval file
+-------------
 
-No command reads this file yet. A binding declared by an installed
-package still fails to resolve, with or without the experiment, and the
-file changes nothing about that. This section fixes the format so that
-the checks which will read it can be reviewed first. The
-[approval record](../evidence/ffi-rollout/F7-02.md) lists what is decided
-and what is still open, including the file's name and place. The proposal
-is *oseo-ffi-approval.json* in the root project's directory.
+The approvals of package bindings are in *oseo-ffi-approval.json* in the
+directory of the registration file. It must be a regular file with a single
+hard link. A build reads it only when the program reaches a package binding.
 
 The file belongs to the root project and is meant to be committed. It
 holds no absolute path. A package is identified by its real path
@@ -339,8 +544,9 @@ provider gives the symbol, or `null` when it has none.
 `nativeInputs` is `null` for a system binding. For an SDK it takes one of
 two forms. The form above is for an SDK that the project registers
 outside the package. It names the SDK and a version range, and the
-project's own registration pins the bytes. The other form is for an SDK
-that the package ships:
+project's own registration pins the bytes. The published command uses only
+this form. The format has another one for an SDK that is linked from the
+package itself, which no build does yet:
 
 ~~~~ json
 {
@@ -383,15 +589,15 @@ cannot be approved in this form.
 The range holds every version from `atLeast` up to but not including
 `below`. Components are compared as numbers, and a missing component
 counts as zero, so `1.10` is above `1.9` and an SDK labeled `1.2.0` is
-version `1.2`. In the file, a version has one spelling: one of more than
-one component may not end in a zero component, so write `1` and not `1.0`.
-The version `0` alone is valid. Both ends are required. To
-approve exactly `1.4`, write `"atLeast": "1.4"` and `"below": "1.4.0.1"`.
+version `1.2`. In the file, a version has one spelling: a version with more
+than one component may not end in a zero component, so write `1` and not `1.0`.
+The version `0` alone is valid. Both ends are required. To approve exactly
+`1.4`, write `"atLeast": "1.4"` and `"below": "1.4.0.1"`.
 
-An update inside the range keeps the approval only while the SDK name,
-the symbol, its version, the archive, the archive member and the
-deployment dependencies stay the same. A package SDK
-has no range: any changed byte changes the package's content digest.
+An update inside the range keeps the approval only while the SDK name, the
+symbol, the symbol's version, the archive, the archive member and the
+deployment dependencies stay the same. A package SDK has no range: any changed
+byte changes the package's content digest.
 
 ### One spelling
 
@@ -404,14 +610,14 @@ reviewer never has to ask whether two spellings mean the same thing.
  -  Printable ASCII only. Every other UTF-16 code unit is written as `\u`
     and four lowercase hexadecimal digits, so a character that could hide or
     reorder text shows as its number. A checkout that converts line
-    endings to CRLF makes the file invalid. Set `eol=lf` for it in
-    *.gitattributes*.
+    endings to CRLF makes the file invalid. Set `eol=lf` for the approval file
+    in *.gitattributes*.
  -  Fields in the order shown. Package records are ordered by
-    `instancePath`, bindings by `declaration`, `binding` and `target`, and
-    headers, dependencies and wrappers by name, all by code point.
+    `instancePath`, bindings by `declaration`, `binding` and `target`, headers
+    and dependencies by name, and wrappers by instance path, all by code point.
  -  No unknown field, no repeated key, at most one record for an instance
-    and one entry for a binding and target, and no record that approves
-    nothing.
+    and one entry for a binding and target, and no record with an empty
+    `bindings` list unless a binding names it in `wrappers`.
  -  Two instance paths may not differ only in letter case or Unicode
     form.
 
@@ -420,13 +626,12 @@ written `1`, and no other spelling of that number is version 1.
 
 ### What a mismatch reports
 
-No command runs this check yet. It compares what a build observes with
-the file, and it is made to stop the build before any C tool runs when
-they differ. The refusal names each field that differs, such
+A build compares what it observes with the file, and stops before any C tool
+runs when they differ. The refusal names each field that differs, such
 as `contentDigest`, `provider.member`, `linkKind`, `symbolVersion` or
 `nativeInputs.versions`. It quotes values in the file's own spelling and
 never repeats an observed digest, so a message cannot be pasted into the
 file in place of a review.
 
-No command writes or changes the file. An entry whose package was
-removed grants nothing, and the check can report it as unused.
+No command writes or changes the file. The digests of the current package are
+in the output of `--dump-ffi`.
