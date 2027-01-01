@@ -13,7 +13,7 @@ static struct deepest {
 } sites[max_dispatch + 1];
 static struct crossing {
     int id;
-    uint64_t from, to, bytes, arg0, arg1;
+    uint64_t from, continuation, to, bytes, arg0, arg1;
 } edges[max_edges];
 static int edge_count;
 static uint64_t image_start, image_size;
@@ -40,7 +40,8 @@ static void trace_peak(uint64_t pc, uint64_t bytes,
     } else if (local_pc(previous)) {
         if (edge_count == max_edges) _exit(116);
         edges[edge_count++] = (struct crossing){
-            dispatch, previous, pc, bytes, state->__x[0], state->__x[1]
+            dispatch, previous, stack[depth - 1].pc, pc, bytes,
+            state->__x[0], state->__x[1]
         };
     }
     if (site->pc && bytes <= site->bytes) return;
@@ -69,6 +70,8 @@ static const char *describe(FILE *file, uint64_t pc) {
 }
 
 static void print_sites(void) {
+    /* The final peak record publishes the server's writes. */
+    if (!atomic_load(&count)) return;
     const char *watch = getenv("OBSERVE");
     if (!watch) return;
     char path[4096];
@@ -91,7 +94,10 @@ static void print_sites(void) {
     for (int i = 0; i < edge_count; ++i) {
         const struct crossing *e = &edges[i];
         fprintf(file, "exit %d %llu", e->id, e->bytes);
+        /* The last local PC can be a stub. Keep the live
+         * continuation separately, including across tail branches. */
         describe(file, e->from);
+        describe(file, e->continuation);
         const char *callee = describe(file, e->to);
         if (!strcmp(callee, "malloc")) fprintf(file, " %llu", e->arg0);
         if (!strcmp(callee, "realloc")) fprintf(file, " %llu", e->arg1);

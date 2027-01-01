@@ -50,3 +50,35 @@ for variant in normal worse; do
         { print $1, $2, $3 }
     ' "$watch.paths")
 done
+
+# The last local instruction can belong to a stub. The saved return
+# address still identifies the call site in the dispatcher.
+cat > crossing.S <<'ASM'
+.text
+.globl _main, _dispatch
+.p2align 2
+_main:
+    stp x29, x30, [sp, #-16]!
+    bl _dispatch
+    ldp x29, x30, [sp], #16
+    mov w0, #0
+    ret
+_dispatch:
+    stp x29, x30, [sp, #-16]!
+    mov x0, #2
+    mov x1, #8
+    bl _calloc
+    bl _free
+    ldp x29, x30, [sp], #16
+    ret
+ASM
+clang -arch arm64 crossing.S observe.o -o crossing
+nm crossing | awk '$2 == "T" && $3 == "_dispatch" {
+    print $1, substr($3, 2)
+}' > crossing.watch
+DYLD_BIND_AT_LAUNCH=1 OBSERVE=crossing.watch ./crossing 2> crossing.rows
+awk '
+    $1 == "exit" && $3 == 16 && $7 == "dispatch+10" &&
+        $9 == "calloc+0" && $10 == 2 && $11 == 8 { found++ }
+    END { exit found != 1 }
+' crossing.watch.paths

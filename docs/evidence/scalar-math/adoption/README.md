@@ -176,9 +176,9 @@ and tests that exist only for the control.
     *tests/runtime-scalar-entry.test.ts* that compares with it;
  -  *build.ts*, *replay.sh*, *env.sh*, *measure.py*, *compare.py*, *observe.c*,
     *gate.ts*, and *failures.c* next to the [attempt's record](../README.md),
-    and *stage.ts*, *time.py*, *observe-macos.c*, *observer.sh*, and
-    *stack-test.S* here. The records then name the last revision
-    that has them.
+    and *stage.ts*, *time.py*, *observe-macos.c*, *observer.sh*,
+    *stack-test.S*, *peak-sites.h*, and *peak-sites.sh* here. The records
+    then name the last revision that has them.
 
 The generator, its check, the comparison with the host under both
 specialization policies, and the records stay.
