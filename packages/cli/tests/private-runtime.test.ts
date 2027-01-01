@@ -1445,7 +1445,10 @@ test("a rounded number is compared with every private entry", async () => {
   const secondUrl = new URL("second-entry.ts", entryUrl);
   const secondPath = fileURLToPath(secondUrl);
   const secondSource = `${entrySource}// The second entry.\n`;
-  const importWith = async (loadedText: string, secondIsKnown = true) => {
+  const importWith = async (
+    loadedText: string,
+    secondNumber: number | null = rounded,
+  ) => {
     const state = fixture(entrySource);
     let loads = 0;
     const result = await runModule(
@@ -1470,8 +1473,12 @@ test("a rounded number is compared with every private entry", async () => {
         describeFile: async (path) => {
           const described = await state.host.describeFile?.(path);
           if (described == null) return undefined;
-          if (path === secondPath && !secondIsKnown) return undefined;
-          return [entryPath, secondPath, otherModulePath].includes(path)
+          if (path === secondPath) {
+            return secondNumber == null
+              ? undefined
+              : { ...described, inode: secondNumber };
+          }
+          return [entryPath, otherModulePath].includes(path)
             ? { ...described, inode: rounded }
             : described;
         },
@@ -1492,14 +1499,17 @@ test("a rounded number is compared with every private entry", async () => {
   };
   const { result: distinct } = await importWith("export {};\n");
   assert.equal(distinct.exitStatus, 0, distinct.stderr);
-  // An entry that cannot be identified settles the refusal without a read.
-  for (const [text, known, reads] of [
-    [entrySource, true, 1],
-    [secondSource, true, 1],
-    ["export {};\n", false, 0],
+  // The third file is replaced by the second entry, whose number differs,
+  // after the guard saw its number. An entry that cannot be identified
+  // settles the refusal without a read.
+  for (const [text, number, reads] of [
+    [entrySource, rounded, 1],
+    [secondSource, rounded, 1],
+    [secondSource, 3, 1],
+    ["export {};\n", null, 0],
   ] as const) {
     // eslint-disable-next-line no-await-in-loop -- Independent examples.
-    const { loads, result: shared } = await importWith(text, known);
+    const { loads, result: shared } = await importWith(text, number);
     assert.equal(shared.exitStatus, 1);
     assert.match(shared.stderr, /so it cannot be checked/u);
     assert.equal(loads, reads);

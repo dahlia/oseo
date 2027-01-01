@@ -795,18 +795,12 @@ function guardPrivateRuntimeEntries(
         return unknown ? undefined : false;
       };
       // One file has one text, so a file whose text differs from that of
-      // every entry it may be is none of them. Only some readers drop a
-      // byte order mark, so leading ones do not count as a difference.
-      const hasOwnText = async (
-        file: FileIdentity,
-        text: string,
-      ): Promise<boolean> => {
-        if (!isNumbered(file)) return false;
+      // every entry is none of them. The number may be older than the text,
+      // so it excludes no entry here. Only some readers drop a byte order
+      // mark, so leading ones do not count as a difference.
+      const hasOwnText = async (text: string): Promise<boolean> => {
         const others = await Promise.all(
-          entries.map(async (entry, index) => {
-            if (entry == null) return false;
-            if (namesOneFile(entry, file) === false) return true;
-            const entryPath = privatePaths[index];
+          privatePaths.map(async (entryPath) => {
             if (entryPath == null) return false;
             try {
               const entryText = await host.readTextFile(entryPath);
@@ -833,15 +827,13 @@ function guardPrivateRuntimeEntries(
           );
         }
         let entry: boolean | undefined;
-        let file: FileIdentity | undefined;
         const text = await host.readIdentifiedTextFile(readPath, (opened) => {
-          file = opened;
           entry = isEntry(opened);
           return entry === false || (entry == null && isNumbered(opened));
         });
         if (entry === true) return denied();
-        if (text == null || file == null) return unidentified();
-        if (entry == null && !(await hasOwnText(file, text))) {
+        if (text == null) return unidentified();
+        if (entry == null && !(await hasOwnText(text))) {
           return unidentified();
         }
         primary.capture(text);
@@ -879,7 +871,7 @@ function guardPrivateRuntimeEntries(
         } catch {
           return unidentified();
         }
-        return (await hasOwnText(known, text))
+        return (await hasOwnText(text))
           ? await loader.load(canonicalId, referrer)
           : unidentified();
       }
@@ -887,9 +879,7 @@ function guardPrivateRuntimeEntries(
       if (loaded.source == null) {
         return loaded.diagnostics.length > 0 ? loaded : unidentified();
       }
-      return (await hasOwnText(known, loaded.source.source))
-        ? loaded
-        : unidentified();
+      return (await hasOwnText(loaded.source.source)) ? loaded : unidentified();
     },
   };
 }
