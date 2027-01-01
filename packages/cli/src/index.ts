@@ -21,6 +21,7 @@ import {
   checkAdapters,
   registerUserFfi,
   RegistrationError,
+  reviewPackages,
   userBuild,
   userFfiFrontend,
   userFfiLoader,
@@ -29,7 +30,7 @@ import {
   type UserBuild,
   type UserFfi,
 } from "./user-ffi.ts";
-import { admitsPackageFfi, withPackageFfi } from "./user-ffi-packages.ts";
+import { withPackageFfi } from "./user-ffi-packages.ts";
 import { cBackend } from "@oseo/backend-c";
 import type {
   CompilerCacheLock,
@@ -363,11 +364,11 @@ function moduleDiagnosticResult(diagnostics: readonly Diagnostic[]): CliResult {
   };
 }
 
-function closedFfi(sourceId: string): CliResult {
+function closedFfi(sourceId: string, option = "--ffi"): CliResult {
   return diagnosticResult({
     ...hostDiagnostic(
       sourceId,
-      "The --ffi option is experimental, and this composition does not " +
+      `The ${option} option is experimental, and this composition does not ` +
         "enable it.",
     ),
     code: "OSEO3002",
@@ -388,7 +389,7 @@ function invocationDiagnostic(
     const invalid =
       value.zig != null
         ? "--zig"
-        : value.target != null
+        : value.target != null && value.mode !== "dump-ffi"
           ? "--target"
           : value.runtimeArchiveReuse === "disabled"
             ? "--no-runtime-archive-reuse"
@@ -401,6 +402,12 @@ function invocationDiagnostic(
       return hostDiagnostic(
         sourceId,
         `The ${invalid} option applies only to native output.`,
+      );
+    }
+    if (value.mode === "dump-ffi" && value.ffi == null) {
+      return hostDiagnostic(
+        sourceId,
+        "The --dump-ffi option requires --ffi FILE.",
       );
     }
   }
@@ -996,8 +1003,11 @@ async function compileCliModuleGraph(
   unhandledRejectionPolicy: UnhandledRejectionPolicy,
   script?: CliPreludeScript,
   ffi?: UserFfi,
+  /** List what the graph needs approved, and compile nothing. */
+  review = false,
 ): Promise<
   | EntryRefusal
+  | { readonly review: string }
   | {
       readonly mir: MirProgram;
       readonly sourcePaths: readonly string[];
@@ -1051,6 +1061,17 @@ async function compileCliModuleGraph(
       );
     }
     prelude = parsed.program;
+  }
+  if (ffi && review) {
+    return {
+      review: await reviewPackages(
+        host,
+        ffi,
+        result.graph,
+        runtime,
+        identity.root,
+      ),
+    };
   }
   const user =
     ffi && (await userBuild(host, ffi, result.graph, runtime, identity.root));
@@ -2876,6 +2897,18 @@ export interface NativeRuntimeComposition {
    */
   readonly experimentalUserFfi?: boolean;
   /**
+   * Also admit bindings that installed packages declare, each under the
+   * approval file of the root project. It has no effect unless
+   * `experimentalUserFfi` is set too. The published command sets both.
+   */
+  readonly experimentalPackageFfi?: boolean;
+  /**
+   * Receives a line about the build that is neither a failure nor output of
+   * the program, before any tool starts. So far the only such line names an
+   * approval of a package binding that the build did not use.
+   */
+  readonly reportNote?: (note: string) => void;
+  /**
    * Receives what module discovery observed, on success and on failure. An
    * invocation that discovers no modules does not call it.
    */
@@ -2896,8 +2929,10 @@ export async function executeCliInvocation(
   // The selections are read once, so a caller that changes its object
   // later cannot drop the runtime this invocation guarded imports for.
   const {
+    experimentalPackageFfi: admitsPackages = false,
     observeModuleResolution: observeTrace,
     preparedRuntime,
+    reportNote,
     runtime: composedRuntime,
   } = composition;
   // One registration serves both the import guard and the linked runtime,
@@ -2908,6 +2943,8 @@ export async function executeCliInvocation(
   const manifest = invocation.ffi;
   if (manifest != null && !composition.experimentalUserFfi)
     return closedFfi(invocation.sourceId);
+  if (invocation.mode === "dump-ffi" && !admitsPackages)
+    return closedFfi(invocation.sourceId, "--dump-ffi");
   let user: UserBuild | undefined;
   const invalid = invocationDiagnostic(
     invocation,
@@ -2922,7 +2959,9 @@ export async function executeCliInvocation(
       ? parsed.value.command === "build" && parsed.value.target != null
         ? { target: describeTarget(parsed.value.target) }
         : selectExecutionTarget(host, parsed.value.target, sourceId)
-      : undefined;
+      : parsed.value.target != null
+        ? { target: describeTarget(parsed.value.target) }
+        : undefined;
   if (selected != null && "diagnostic" in selected) {
     return diagnosticResult(selected.diagnostic);
   }
@@ -3122,11 +3161,9 @@ export async function executeCliInvocation(
               ? "optimized"
               : "checked"),
           publication?.destination.path,
-          admitsPackageFfi(composition),
+          admitsPackages,
         );
-        if (admitsPackageFfi(composition)) {
-          ffi = withPackageFfi(ffi, runtimeInput);
-        }
+        if (admitsPackages) ffi = withPackageFfi(ffi, runtimeInput);
         sourcePaths.push(...ffi.inputs);
       }
       const compiled = await compileCliModuleGraph(
@@ -3135,10 +3172,13 @@ export async function executeCliInvocation(
         parsed.value.unhandledRejectionPolicy,
         script,
         ffi,
+        parsed.value.mode === "dump-ffi",
       );
       if ("diagnostics" in compiled) {
         return moduleDiagnosticResult(compiled.diagnostics);
       }
+      if ("review" in compiled)
+        return { exitStatus: 0, stderr: "", stdout: compiled.review };
       user = compiled.user?.units.length ? compiled.user : undefined;
       mir = compiled.mir;
       sourcePaths.push(...compiled.sourcePaths);
@@ -3152,6 +3192,7 @@ export async function executeCliInvocation(
           await writeAdapters(ffi.root, user);
         return emitted;
       }
+      for (const note of user?.approval?.unused ?? []) reportNote?.(note);
     } catch (error) {
       if (manifest == null) throw error;
       if (error instanceof RegistrationError)

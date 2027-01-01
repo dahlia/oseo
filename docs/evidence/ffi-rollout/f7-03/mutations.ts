@@ -33,6 +33,9 @@
  *
  * An argument limits the run to the checks whose names contain it.
  *
+ * F7-04 opened the preview and moved the checks of the graph into a part
+ * that a review shares. Its own checks are the last rows.
+ *
  * It prints one Markdown table row per mutation. A mutation listed as
  * expected to survive has no test that can fail in this composition, and
  * its row says why. The script exits with status 1 if the unmodified
@@ -48,6 +51,7 @@ const graph = "packages/compiler/src/ffi-approval-graph.ts";
 const packages = "packages/cli/src/user-ffi-packages.ts";
 const preview = "packages/cli/src/user-ffi.ts";
 const cli = "packages/cli/src/index.ts";
+const approval = "packages/cli/src/ffi-approval.ts";
 const packageTests = [
   "packages/compiler/tests/ffi-approval-graph.test.ts",
   "packages/compiler/tests/ffi-approval-graph.property.test.ts",
@@ -71,6 +75,7 @@ const names = "one module under two names";
 const instance = "an instance is what the graph names";
 const file = "the approval file is one regular file";
 const system = "a system library stays refused";
+const review = "a review lists what an approval needs";
 
 const mutations: readonly Mutation[] = [
   {
@@ -174,17 +179,27 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "Only an admitted composition builds a package binding",
-    file: packages,
-    edits: [["return admitted.has(composition);", "return true;"]],
+    file: cli,
+    edits: [
+      [
+        "experimentalPackageFfi: admitsPackages = false,",
+        "experimentalPackageFfi: admitsPackages = true,",
+      ],
+    ],
     test: chain,
   },
   {
     check: "An unread approval file refuses every request",
     file: packages,
     edits: [
+      ["if (judge.refusal != null) return judge.refusal;", ""],
       [
         'if (approval.kind === "refused") return approval.message;',
         'if (approval.kind === "refused") return undefined;',
+      ],
+      [
+        'if (approval.kind === "refused") throw new Error(approval.message);',
+        "",
       ],
     ],
     test: chain,
@@ -413,10 +428,50 @@ const mutations: readonly Mutation[] = [
     ],
     test: system,
   },
+  {
+    check: "F7-04: a review needs the second opt-in",
+    file: cli,
+    edits: [
+      ['if (invocation.mode === "dump-ffi" && !admitsPackages)', "if (false)"],
+    ],
+    test: review,
+  },
+  {
+    check: "F7-04: a review refuses a graph that no approval could admit",
+    file: packages,
+    edits: [["if (first != null) throw new RegistrationError(first);", ""]],
+    test: review,
+  },
+  {
+    check: "F7-04: a review names the version of an SDK and no range",
+    file: approval,
+    edits: [
+      ["version: inputs.version,", 'versions: { atLeast: "1", below: "2" },'],
+    ],
+    test: review,
+  },
+  {
+    check: "F7-04: a review lists the wrappers on the way to a binding",
+    file: packages,
+    edits: [["paths.add(wrapper.instancePath);", ""]],
+    test: review,
+  },
+  {
+    check: "F7-04: an approval that the build did not use is named",
+    file: cli,
+    edits: [
+      [
+        "for (const note of user?.approval?.unused ?? []) " +
+          "reportNote?.(note);",
+        "",
+      ],
+    ],
+    test: "a build names an approval that it does not use",
+  },
 ];
 
 const originals = new Map(
-  [graph, packages, preview, cli].map((path) => [
+  [graph, packages, preview, cli, approval].map((path) => [
     path,
     readFileSync(path, "utf8"),
   ]),

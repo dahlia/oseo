@@ -1026,7 +1026,22 @@ function plainInputs(inputs: FfiApprovedNativeInputs) {
   };
 }
 
-function plainBinding(binding: FfiApprovedBinding) {
+/** The inputs of a binding as a build observed them, for a reviewer. */
+function plainObservedInputs(inputs: FfiObservedNativeInputs) {
+  if (inputs?.owner !== "project") return plainInputs(inputs);
+  return {
+    owner: inputs.owner,
+    sdk: inputs.sdk,
+    version: inputs.version,
+    deploymentDependencies: inputs.deploymentDependencies.toSorted(compareText),
+  };
+}
+
+function plainBinding<Inputs>(
+  binding: Omit<FfiApprovedBinding, "nativeInputs" | "wrappers">,
+  inputs: Inputs,
+  wrappers: readonly string[],
+) {
   return {
     declaration: binding.declaration,
     binding: binding.binding,
@@ -1042,9 +1057,35 @@ function plainBinding(binding: FfiApprovedBinding) {
     linkKind: binding.linkKind,
     symbol: binding.symbol,
     symbolVersion: binding.symbolVersion,
-    nativeInputs: plainInputs(binding.nativeInputs),
-    wrappers: binding.wrappers.toSorted(compareText),
+    nativeInputs: inputs,
+    wrappers: wrappers.toSorted(compareText),
   };
+}
+
+function plainPackage<Binding>(
+  identity: PackageFfiIdentity,
+  bindings: readonly Binding[],
+) {
+  return {
+    instancePath: identity.instancePath,
+    name: identity.name,
+    version: identity.version,
+    contentDigest: identity.contentDigest,
+    bindings,
+  };
+}
+
+/** Lay out a value as the file does, in printable ASCII. */
+function layOut<Plain>(plain: Plain): string {
+  // JSON.stringify() already escapes controls and lone surrogates.
+  const json = JSON.stringify(plain, null, 2).replaceAll(
+    /[^\n\u0020-\u007e]/gu,
+    (character) =>
+      Array.from({ length: character.length }, (_, index) =>
+        escapeUnit(character.charCodeAt(index)),
+      ).join(""),
+  );
+  return json + "\n";
 }
 
 /**
@@ -1061,29 +1102,76 @@ function plainBinding(binding: FfiApprovedBinding) {
 export function formatFfiApproval(
   packages: readonly FfiApprovedPackage[],
 ): string {
-  const plain = {
+  return layOut({
     oseoFfiApproval: ffiApprovalFormatVersion,
     packages: packages
       .toSorted((a, b) => compareText(a.instancePath, b.instancePath))
-      .map((entry) => ({
-        instancePath: entry.instancePath,
-        name: entry.name,
-        version: entry.version,
-        contentDigest: entry.contentDigest,
-        bindings: entry.bindings
-          .toSorted((a, b) => compareText(bindingKey(a), bindingKey(b)))
-          .map(plainBinding),
-      })),
-  };
-  // JSON.stringify() already escapes controls and lone surrogates.
-  const json = JSON.stringify(plain, null, 2).replaceAll(
-    /[^\n\u0020-\u007e]/gu,
-    (character) =>
-      Array.from({ length: character.length }, (_, index) =>
-        escapeUnit(character.charCodeAt(index)),
-      ).join(""),
+      .map((entry) =>
+        plainPackage(
+          entry,
+          entry.bindings
+            .toSorted((a, b) => compareText(bindingKey(a), bindingKey(b)))
+            .map((binding) =>
+              plainBinding(
+                binding,
+                plainInputs(binding.nativeInputs),
+                binding.wrappers,
+              ),
+            ),
+        ),
+      ),
+  });
+}
+
+/** One binding that a build reaches, and the packages it reaches it through. */
+export interface FfiReviewedBinding {
+  readonly observed: FfiBindingObservation;
+  /** Instance paths of the wrappers that the build found on the way. */
+  readonly wrappers: readonly string[];
+}
+
+/**
+ * List what one build observed, for a person to review: each wrapper, and
+ * each binding with its owner. A record is spelled as the approval file
+ * spells it, so that no digest has to be computed or retyped.
+ *
+ * The result is not an approval and {@link parseFfiApproval} refuses it.
+ * It names no format version, and an SDK of the project stands with the one
+ * version observed, where an approval has the range that a person chooses.
+ */
+export function formatFfiReview(
+  bindings: readonly FfiReviewedBinding[],
+  wrappers: readonly PackageFfiIdentity[],
+): string {
+  const identities = new Map<string, PackageFfiIdentity>(
+    [...wrappers, ...bindings.map(({ observed }) => observed.instance)].map(
+      (identity) => [identity.instancePath, identity],
+    ),
   );
-  return json + "\n";
+  return layOut({
+    observed: [...identities.values()]
+      .toSorted((a, b) => compareText(a.instancePath, b.instancePath))
+      .map((identity) =>
+        plainPackage(
+          identity,
+          bindings
+            .filter(
+              ({ observed }) =>
+                observed.instance.instancePath === identity.instancePath,
+            )
+            .toSorted((a, b) =>
+              compareText(bindingKey(a.observed), bindingKey(b.observed)),
+            )
+            .map(({ observed, wrappers: through }) =>
+              plainBinding(
+                observed,
+                plainObservedInputs(observed.nativeInputs),
+                through,
+              ),
+            ),
+        ),
+      ),
+  });
 }
 
 function parse(bytes: Uint8Array): FfiApproval {

@@ -17,12 +17,11 @@
  */
 
 /*
- * No released command admits a binding of an installed package. These
- * tests reach the graph enforcement through admitPackageFfi(), which the
- * CLI package does not export, together with the hidden root preview:
- * the project registers its SDK with `--ffi FILE`, and the approval file
- * lies beside that file. The approval files here are written by the test
- * as a person would write them. No function of the product does that.
+ * These tests reach the graph enforcement as the published command does,
+ * with both FFI previews set in the composition: the project registers its
+ * SDK with `--ffi FILE`, and the approval file lies beside that file. The
+ * approval files here are written by the test as a person would write
+ * them. No function of the product does that.
  */
 
 /* eslint-disable no-await-in-loop -- Mutations and builds must be ordered. */
@@ -34,6 +33,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   realpath,
   rm,
   symlink,
@@ -48,11 +48,11 @@ import {
   ffiApprovalFileName,
   formatFfiApproval,
   observeFfiBinding,
+  parseFfiApproval,
   type FfiApprovedPackage,
 } from "../packages/cli/src/ffi-approval.ts";
 import { defaultComponents } from "../packages/cli/src/index.ts";
 import { captureProviderSdk } from "../packages/cli/src/native-inputs.ts";
-import { admitPackageFfi } from "../packages/cli/src/user-ffi-packages.ts";
 import {
   targetForExecutionHost,
   type CompilerHost,
@@ -77,8 +77,14 @@ const realHost = Object.getOwnPropertyDescriptor(globalThis, "Deno")?.value
 const nativeTarget = targetForExecutionHost(realHost.executionHost!);
 const skip = nativeTarget == null ? "requires a supported native host" : false;
 const macSanitizer = hostCcLane && nativeTarget?.name === "macos-aarch64";
-/** The one composition that these tests admit package bindings through. */
-const admitted = admitPackageFfi({ experimentalUserFfi: true });
+/** The lines that builds reported about themselves. */
+const notes: string[] = [];
+/** The composition of the published command. */
+const admitted = {
+  experimentalUserFfi: true,
+  experimentalPackageFfi: true,
+  reportNote: (note: string) => void notes.push(note),
+} as const;
 
 /** The processes that builds start. A refusal must start none. */
 const started: ProcessRequest[] = [];
@@ -506,7 +512,10 @@ test(
       assert.match(plain.stderr, /OSEO3001.*could not be read/u);
       for (const [composition, refusal] of [
         [{ experimentalUserFfi: true }, /OSEO3002.*Expected root FFI/u],
-        [admitPackageFfi({}), /OSEO3002.*--ffi.*experimental.*not enable/u],
+        [
+          { experimentalPackageFfi: true },
+          /OSEO3002.*--ffi.*experimental.*not enable/u,
+        ],
       ] as const) {
         const half = await runNativeCli(
           request,
@@ -521,6 +530,144 @@ test(
     });
   },
 );
+
+test(
+  "a review lists what an approval needs and approves nothing",
+  { skip },
+  async () => {
+    await project(async (fixture) => {
+      const { app, modules, approve, cli } = fixture;
+      const files = async () => (await readdir(app)).toSorted();
+      const before = [await files(), started.length] as const;
+      const review = (...more: string[]) => cli("build", "--dump-ffi", ...more);
+      const unchanged = async () =>
+        assert.deepEqual([await files(), started.length], before);
+
+      const listed = await review("--target", nativeTarget!.name);
+      assert.equal(listed.stderr, "");
+      assert.equal(listed.exitStatus, 0);
+      assert.equal((await review()).stdout, listed.stdout);
+      await unchanged();
+      // The listing is not an approval, whole or with its first line
+      // changed: the range of the SDK is still a person's to choose.
+      const encoder = new TextEncoder();
+      const opening = '{\n  "observed": [';
+      assert.ok(listed.stdout.startsWith(opening));
+      const renamed = listed.stdout.replace(
+        opening,
+        '{\n  "oseoFfiApproval": 1,\n  "packages": [',
+      );
+      for (const text of [listed.stdout, renamed]) {
+        assert.equal(parseFfiApproval(encoder.encode(text)).kind, "refused");
+      }
+      // With the range it is the file that the test writes on its own.
+      const chosen = renamed.replace(
+        /^( +)"version": "1\.0",$/mu,
+        '$1"versions": {\n$1  "atLeast": "1",\n$1  "below": "2"\n$1},',
+      );
+      assert.equal(
+        chosen,
+        await approve(["node_modules/counter"], everyWrapper),
+      );
+      await rm(join(app, ffiApprovalFileName));
+
+      // An approval that exists is neither read nor changed.
+      await writeFile(join(app, ffiApprovalFileName), "broken");
+      assert.equal((await review()).stdout, listed.stdout);
+      assert.equal(
+        await readFile(join(app, ffiApprovalFileName), "utf8"),
+        "broken",
+      );
+      await rm(join(app, ffiApprovalFileName));
+
+      // What no approval could admit is refused and not listed.
+      await write(app, { "main.ts": 'await import("wrapper");\n' });
+      await refuses(
+        review,
+        join(app, "main.ts"),
+        /Dynamic paths to package bindings are closed/u,
+      );
+      await write(app, { "main.ts": "console.log(1);\n" });
+      assert.equal((await review()).stdout, '{\n  "observed": []\n}\n');
+      await write(app, { "main.ts": program });
+      const other =
+        nativeTarget!.name === "macos-aarch64"
+          ? "linux-x86_64-gnu"
+          : "macos-aarch64";
+      assert.match(
+        (await review("--target", other)).stderr,
+        /OSEO3002.*SDK target differs/u,
+      );
+
+      // The mode needs the registration and the second opt-in.
+      const entry = join(app, "main.ts");
+      const registered = ["--ffi", join(app, "ffi.json")];
+      for (const [args, composition, refusal] of [
+        [[], admitted, /OSEO3001.*--dump-ffi option requires --ffi/u],
+        [
+          registered,
+          { experimentalUserFfi: true },
+          /OSEO3002.*--dump-ffi.*not enable/u,
+        ],
+        [registered, {}, /OSEO3002.*--ffi.*not enable/u],
+      ] as const) {
+        const closed = await runNativeCli(
+          {
+            version: "test",
+            args: ["build", "--dump-ffi", "--module", ...args, entry],
+          },
+          host,
+          undefined,
+          undefined,
+          composition,
+        );
+        assert.equal(closed.exitStatus, 1);
+        assert.equal(closed.stdout, "");
+        assert.match(closed.stderr, refusal);
+      }
+      await unchanged();
+
+      // A name that could hide text is shown by its numbers.
+      await cp(join(modules, "counter"), join(modules, "caf\u00e9"), {
+        recursive: true,
+      });
+      await write(app, { "main.ts": 'import "caf\u00e9";\n' });
+      const spelled = await review();
+      assert.match(spelled.stdout, /"node_modules\/caf\\u00e9"/u);
+    });
+  },
+);
+
+test("a build names an approval that it does not use", { skip }, async () => {
+  await project(async (fixture) => {
+    const { app, modules, approve } = fixture;
+    await cp(join(modules, "counter"), join(modules, "other"), {
+      recursive: true,
+    });
+    await write(app, { "main.ts": 'import "counter";\n' });
+    await approve(["node_modules/counter", "node_modules/other"]);
+    await rm(join(modules, "other"), { recursive: true });
+    notes.length = 0;
+    await passes(fixture);
+    const [note = "", ...more] = notes;
+    assert.deepEqual(more, []);
+    assert.ok(note.startsWith(`${join(app, ffiApprovalFileName)}: note: `));
+    assert.match(note, /not use the approval of "next".*modules\/other"/u);
+    assert.doesNotMatch(note, /sha256:|oseo-package-tree-v1:/u);
+
+    // A refused build and one that uses every entry report nothing.
+    notes.length = 0;
+    await approve(["node_modules/counter"]);
+    await passes(fixture);
+    await write(app, { "main.ts": 'import "wrapper";\n' });
+    await refuses(
+      () => fixture.cli("run"),
+      join(modules, "wrapper", "index.js"),
+      /No approval names the wrapper/u,
+    );
+    assert.deepEqual(notes, []);
+  });
+});
 
 test(
   "a type-only import builds without an approval and grants nothing",

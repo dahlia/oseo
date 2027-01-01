@@ -343,8 +343,8 @@ export interface UserFfi {
 }
 
 /**
- * The bindings that installed packages declare, for one invocation. No
- * released command creates one: see *user-ffi-packages.ts*.
+ * The bindings that installed packages declare, for one invocation of a
+ * composition that admits them. See *user-ffi-packages.ts*.
  */
 export interface PackageBindings {
   /**
@@ -380,6 +380,16 @@ export interface PackageBindings {
     entryRoot: ModuleRootObservation | undefined,
     sdk: PreparedProviderSdk | undefined,
   ): Promise<PackageApproval | undefined>;
+  /**
+   * List what {@link approve} would compare with the approval file for the
+   * same graph. The file is neither read nor written, and the text is not
+   * an approval. A graph that no approval could admit is refused alike.
+   */
+  review(
+    graph: ModuleGraph,
+    entryRoot: ModuleRootObservation | undefined,
+    sdk: PreparedProviderSdk | undefined,
+  ): Promise<string>;
 }
 
 /** What the build still owes an approval after the graph passed. */
@@ -389,6 +399,8 @@ export interface PackageApproval {
    * An emission is never linked, so {@link linked} could not run for it.
    */
   readonly emission: Diagnostic;
+  /** One line for each approved binding that this build did not use. */
+  readonly unused: readonly string[];
   /**
    * Read the approval file and observe each instance again. Call it
    * before the first C tool. A change is a {@link RegistrationError}.
@@ -688,6 +700,37 @@ export interface UserBuild {
   readonly approval?: PackageApproval;
 }
 
+/** Check the finished graph and capture the SDK that its bindings need. */
+async function prepareUserGraph(
+  host: CompilerHost,
+  ffi: UserFfi,
+  graph: ModuleGraph,
+  runtime: RuntimeInput,
+  entryRoot: ModuleRootObservation | undefined,
+) {
+  const units = await checkUserGraph(ffi, graph, entryRoot);
+  const archived = units.filter((m) => m.library == null);
+  const registered = ffi.sdk && { ...runtime, providerSdk: ffi.sdk };
+  const sdk =
+    archived.length && registered
+      ? await captureProviderSdk(host, registered, ffi.target)
+      : undefined;
+  return { archived, registered, sdk, units };
+}
+
+/** List the package bindings of a graph for review, and build nothing. */
+export async function reviewPackages(
+  host: CompilerHost,
+  ffi: UserFfi,
+  graph: ModuleGraph,
+  runtime: RuntimeInput,
+  entryRoot?: ModuleRootObservation,
+): Promise<string> {
+  if (ffi.packages == null) throw new Error("Package FFI is not admitted.");
+  const { sdk } = await prepareUserGraph(host, ffi, graph, runtime, entryRoot);
+  return await ffi.packages.review(graph, entryRoot, sdk);
+}
+
 /** Check providers before the compiler identity probe. */
 export async function userBuild(
   host: CompilerHost,
@@ -696,13 +739,13 @@ export async function userBuild(
   runtime: RuntimeInput,
   entryRoot?: ModuleRootObservation,
 ): Promise<UserBuild> {
-  const units = await checkUserGraph(ffi, graph, entryRoot);
-  const archived = units.filter((m) => m.library == null);
-  const registered = ffi.sdk && { ...runtime, providerSdk: ffi.sdk };
-  const sdk =
-    archived.length && registered
-      ? await captureProviderSdk(host, registered, ffi.target)
-      : undefined;
+  const { archived, registered, sdk, units } = await prepareUserGraph(
+    host,
+    ffi,
+    graph,
+    runtime,
+    entryRoot,
+  );
   // The approval is settled before anything else is said of a package.
   const approval = await ffi.packages?.approve(graph, entryRoot, sdk);
   if (!archived.length || !registered) {

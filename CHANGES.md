@@ -16,6 +16,12 @@ To be released.
     build.
  -  The compiler running on Deno for Windows now accepts absolute paths such as
     `C:\project\entry.ts`. It previously read them as relative paths.
+ -  With `--ffi FILE`, a project can use C bindings that an installed package
+    declares in the `oseo.ffi` list of its *package.json*. The project must
+    approve each binding, and each package that reaches it, in
+    *oseo-ffi-approval.json*. The new `oseo build --dump-ffi` lists what an
+    approval needs. All of this is experimental and can change in any
+    release.
  -  `encodeURI()` and `encodeURIComponent()` use a scan written in
     TypeScript and generated into the bundled C runtime.
  -  Importing `oseo:private/string` from user code reports the missing
@@ -23,7 +29,7 @@ To be released.
  -  `oseo run` and `oseo build` accept the experimental `--ffi FILE`, which
     lets a root project call C functions through `*.ffi.d.ts` declarations.
     The declaration syntax and the registration file can change in any
-    release. Bindings declared by installed packages are still unavailable.
+    release.
 
 
 Version 0.1.0

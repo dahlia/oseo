@@ -49,9 +49,13 @@ await runProgram<CliCommandContext>({
               undefined,
               undefined,
               undefined,
-              // The published command opens the root-project preview. It
-              // does not admit bindings that installed packages declare.
-              { experimentalUserFfi: true },
+              // The published command opens both FFI previews. A binding of
+              // an installed package still needs the project's approval.
+              {
+                experimentalUserFfi: true,
+                experimentalPackageFfi: true,
+                reportNote: (note) => process.stderr.write(`${note}\n`),
+              },
             );
             if (result.stdout !== "") {
               process.stdout.write(result.stdoutBytes ?? result.stdout);

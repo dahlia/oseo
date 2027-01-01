@@ -21,9 +21,8 @@
  * to the module graph that reaches them. This is the composition of the
  * instance snapshot, the approval record, and the compiler's graph check.
  *
- * Nothing here is reachable from a released command. A composition is
- * admitted only by {@link admitPackageFfi}, which the package's entry
- * point does not export, and only together with the root preview.
+ * Only a composition that sets both `experimentalUserFfi` and
+ * `experimentalPackageFfi` reaches this, and only with `--ffi FILE`.
  * Nothing here writes the approval file or says how to approve.
  */
 
@@ -37,6 +36,7 @@ import {
   type ByteRange,
   type Diagnostic,
   type FfiApprovalDecision,
+  type FfiApprovalEdge,
   type ModuleFileObservation,
   type ModuleGraph,
   type ModuleRequestRecord,
@@ -53,6 +53,7 @@ import {
   resolveFileModule,
   snapshotPackageFfi,
   type PackageFfiDeclaration,
+  type PackageFfiIdentity,
   type PackageFfiInstance,
   type PackageFfiRequest,
 } from "@oseo/host";
@@ -63,15 +64,17 @@ import {
   ffiApprovalFileName,
   ffiApprovalLocationProblem,
   ffiApprovalSizeLimit,
+  formatFfiReview,
   linkedFfiApprovalDifference,
   observeFfiBinding,
   parseFfiApproval,
+  unusedFfiApprovals,
   type FfiApproval,
   type FfiApprovalGrant,
   type FfiApprovalRefusal,
   type FfiBindingObservation,
 } from "./ffi-approval.ts";
-import type { NativeRuntimeComposition } from "./index.ts";
+import type { PreparedProviderSdk } from "./native-inputs.ts";
 import {
   declare,
   isRootProjectModule,
@@ -82,28 +85,6 @@ import {
   type UserFfi,
   type UserModule,
 } from "./user-ffi.ts";
-
-const admitted = new WeakSet<object>();
-
-/**
- * Let one composition object build approved bindings of installed
- * packages. This is the only switch, it is per object, and the package's
- * entry point does not export it: a test or a later unit reaches it by
- * file path inside this repository.
- */
-export function admitPackageFfi(
-  composition: NativeRuntimeComposition,
-): NativeRuntimeComposition {
-  admitted.add(composition);
-  return composition;
-}
-
-/** Whether {@link admitPackageFfi} marked this very object. */
-export function admitsPackageFfi(
-  composition: NativeRuntimeComposition,
-): boolean {
-  return admitted.has(composition);
-}
 
 /** Why something cannot be used, in words for a diagnostic. */
 interface Refused {
@@ -272,6 +253,33 @@ type Place =
   | { readonly kind: "instance"; readonly observed: Observed }
   | Refused;
 
+/**
+ * What settles the requests that the graph's own rules leave open. A build
+ * asks the approval file. A review admits and notes each one, and returns
+ * text instead of anything that could be built.
+ */
+interface Judge {
+  /** Why every request is refused before it is looked at. */
+  readonly refusal?: string;
+  /**
+   * Settle one binding for the package that declares it and the root
+   * project, or for a wrapper. A string refuses.
+   */
+  settle(
+    observed: FfiBindingObservation,
+    wrapper: PackageFfiIdentity | undefined,
+  ): string | undefined;
+}
+
+/** A graph that reaches a package binding, with every request settled. */
+interface Examined<J extends Judge> {
+  readonly judge: J;
+  /** The first request that reaches a binding. */
+  readonly covered: FfiApprovalEdge;
+  /** Every instance on a path to a binding. */
+  readonly used: readonly Observed[];
+}
+
 /** No source states the version before the link: see *F7-03.md*. */
 const systemBinding =
   "It binds a system library. A library gives its symbols versions that " +
@@ -385,6 +393,283 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
     return owner;
   }
 
+  /**
+   * Check every request that reaches a package binding. The graph's own
+   * rules come first and the judge settles what they leave open. Nothing
+   * is returned for a graph that holds no such binding, and then the judge
+   * is not opened.
+   */
+  async function examine<J extends Judge>(
+    graph: ModuleGraph,
+    entryRoot: ModuleRootObservation | undefined,
+    sdk: PreparedProviderSdk | undefined,
+    open: () => Promise<J>,
+  ): Promise<Examined<J> | undefined> {
+    const requests = graph.requests ?? [];
+    const nodes = new Map(graph.modules.map((n) => [n.canonicalId, n]));
+    /**
+     * A request enters an instance by the package's name, through no
+     * export map but the instance's own, or from a module of that
+     * instance. For a file path into a package, the resolver names the
+     * instance only if it met the package before, so a path would make
+     * the answer depend on the order of requests.
+     */
+    const enters = (request: ModuleRequestRecord): boolean => {
+      const entered = packageRoot(nodes.get(request.targetId)?.observation);
+      const from = packageRoot(nodes.get(request.referrer.id)?.observation);
+      if (entered == null || from === entered) return true;
+      const selected = request.observation?.package;
+      return (
+        selected?.rootUrl === entered &&
+        selected.requestedName != null &&
+        (request.observation?.selection ?? []).every(
+          (step) =>
+            step.map !== "exports" || step.manifestUrl === selected.manifestUrl,
+        )
+      );
+    };
+    // An erased import made no request, and it was erased on what was
+    // known when its module was parsed. It holds only if the finished
+    // graph has one declaring package for the binding, the importer is
+    // a module of it, and nothing comes into that package but by its
+    // name. Then every module of the package is parsed after the
+    // package was observed, in any order of discovery.
+    for (const { importerId, bindingId, specifier } of dropped) {
+      const owner = declared.get(bindingId)?.owner.instance.rootUrl;
+      const within = (id: string) =>
+        packageRoot(nodes.get(id)?.observation) === owner;
+      const sound =
+        !contested.has(bindingId) &&
+        within(importerId) &&
+        (!within(graph.entryId) ||
+          packageRoot(entryRoot?.observation) === owner) &&
+        requests.every((r) => !within(r.targetId) || enters(r));
+      if (!sound) {
+        throw new RegistrationError(
+          at(
+            specifier,
+            importerId,
+            `The type-only import of ${quote(specifier.value)} names the ` +
+              `package binding ${quote(bindingId)}, which only a module ` +
+              "of the one package that declares it can name.",
+          ),
+        );
+      }
+    }
+    const present = graph.modules
+      .map((node) => node.canonicalId)
+      .filter((id) => declared.get(id)?.module != null);
+    if (present.length === 0) return undefined;
+    const { edges } = ffiApprovalEdges(graph, present);
+    const judge = await open();
+
+    const instances = new Map<string, Promise<Observed | Refused>>();
+    /** Observe an instance once and compare every module it loaded. */
+    const observeInstance = async (
+      rootUrl: string,
+    ): Promise<Observed | Refused> => {
+      const digest = observedManifestDigest(graph, entryRoot, rootUrl);
+      const known = roots.get(rootUrl);
+      const changed = refused(
+        `The manifest of the package at ${quote(rootUrl)} changed ` +
+          "during the build.",
+      );
+      if (digest == null) return changed;
+      let observed: Observed;
+      if (known?.kind === "observed") {
+        if (known.request.manifestDigest !== digest) return changed;
+        observed = known;
+      } else {
+        const request = {
+          packageRootUrl: rootUrl,
+          projectRootUrl,
+          manifestDigest: digest,
+        };
+        const instance = await snapshotPackageFfi(request);
+        if (instance.kind === "refused") return refused(instance.message);
+        observed = { kind: "observed", request, instance };
+      }
+      for (const node of graph.modules) {
+        // A reserved module has no bytes. Its declaration is compared
+        // as a file of the snapshot, which is where its text came from.
+        if (declared.has(node.canonicalId)) continue;
+        if (node.observation?.package?.rootUrl !== rootUrl) continue;
+        const read = node.observation.sourceDigest;
+        const covered = packageFfiFileDigest(
+          observed.instance,
+          node.canonicalId,
+        );
+        if (read == null || read !== covered) {
+          return refused(
+            `The module ${quote(node.canonicalId)} was not read from ` +
+              "the bytes that the identity of its package covers.",
+          );
+        }
+      }
+      return observed;
+    };
+
+    const places = new Map<string, Promise<Place>>();
+    const locate = async (id: string): Promise<Place> => {
+      const owner = packageRoot(nodes.get(id)?.observation);
+      if (owner === null) {
+        return refused(
+          `The module ${quote(id)} belongs to a package whose ` +
+            "directory is unknown.",
+        );
+      }
+      if (owner != null) {
+        // The entry is selected before any request. Unless it was
+        // observed as a module of this package then, the order of
+        // discovery decides whether the package was known when its
+        // modules were parsed.
+        if (
+          id === graph.entryId &&
+          packageRoot(entryRoot?.observation) !== owner
+        ) {
+          return refused(
+            `The entry ${quote(id)} was not selected as a module of ` +
+              `the package at ${quote(owner)}.`,
+          );
+        }
+        let found = instances.get(owner);
+        if (found == null) {
+          found = observeInstance(owner);
+          instances.set(owner, found);
+        }
+        const observed = await found;
+        return observed.kind === "refused"
+          ? observed
+          : { kind: "instance", observed };
+      }
+      // A real path does not show that a request came through a link,
+      // so the path that selected the module is checked as well.
+      const selections = [
+        ...(id === graph.entryId ? [entryRoot?.observation] : []),
+        ...requests
+          .filter((request) => request.targetId === id)
+          .map((request) => request.observation),
+      ];
+      const urls = [id, ...selections.map((seen) => seen?.selectedUrl)];
+      for (const url of urls) {
+        // eslint-disable-next-line no-await-in-loop -- Stops at the first.
+        if (url != null && !(await isRootProjectModule(ffi.root, url))) {
+          return refused(
+            `The module ${quote(id)} is neither a module of the root ` +
+              "project nor a module of an installed package.",
+          );
+        }
+      }
+      return { kind: "root" };
+    };
+    const place = (id: string): Promise<Place> => {
+      let found = places.get(id);
+      if (found == null) {
+        found = locate(id);
+        places.set(id, found);
+      }
+      return found;
+    };
+
+    /** Every binding of a declaration, as this build observed it. */
+    const observe = (
+      id: string,
+    ): readonly (FfiBindingObservation | FfiApprovalRefusal | Refused)[] => {
+      const { owner, entry, module } = declared.get(id)!;
+      return module!.declaration.bindings.map((binding) =>
+        sdk == null
+          ? refused("The build has no SDK for the binding.")
+          : observeFfiBinding({
+              instance: owner.instance,
+              declaration: entry.path,
+              binding,
+              target: ffi.target,
+              provider: { kind: "sdk", sdk },
+            }),
+      );
+    };
+    const observations = new Map(present.map((id) => [id, observe(id)]));
+
+    /** Decide one importer and one declaration. A string refuses. */
+    const decide = async (
+      importerId: string,
+      bindingId: string,
+    ): Promise<string | undefined> => {
+      if (judge.refusal != null) return judge.refusal;
+      if (contested.has(bindingId)) return contestedBinding;
+      const where = await place(importerId);
+      if (where.kind === "refused") return where.message;
+      const owner = declared.get(bindingId)!.owner.instance;
+      const wrapper =
+        where.kind === "instance" &&
+        where.observed.instance.rootUrl !== owner.rootUrl
+          ? where.observed.instance.identity
+          : undefined;
+      const direct = edges.some(
+        (edge) =>
+          edge.bindingId === bindingId &&
+          edge.request.targetId === bindingId &&
+          edge.request.referrer.id === importerId,
+      );
+      // A raw binding never leaves the instance that declares it.
+      if (direct && (where.kind !== "instance" || wrapper != null)) {
+        return (
+          "Only a module of the package that declares a binding can " +
+          "import it."
+        );
+      }
+      for (const seen of observations.get(bindingId)!) {
+        if (seen.kind === "refused") return seen.message;
+        const refusal = judge.settle(seen, wrapper);
+        if (refusal != null) return refusal;
+      }
+      return undefined;
+    };
+
+    const decisions: FfiApprovalDecision[] = [];
+    const decided = new Set<string>();
+    for (const { request, bindingId } of edges) {
+      const importerId = request.referrer.id;
+      const entered = packageRoot(nodes.get(request.targetId)?.observation);
+      if (request.targetId !== bindingId && !enters(request)) {
+        throw new RegistrationError(
+          at(
+            request,
+            importerId,
+            `The import of ${quote(request.specifier.value)} reaches the ` +
+              `package binding ${quote(bindingId)} through the package ` +
+              `at ${quote(entered ?? "")}, which it does not select by ` +
+              "name.",
+          ),
+        );
+      }
+      const key = `${importerId}\n${bindingId}`;
+      if (decided.has(key)) continue;
+      decided.add(key);
+      // eslint-disable-next-line no-await-in-loop -- Decisions are ordered.
+      const refusal = await decide(importerId, bindingId);
+      decisions.push({
+        bindingId,
+        importerId,
+        ...(refusal != null && { refusal }),
+      });
+    }
+    const [first] = checkFfiApprovalGraph(graph, present, decisions);
+    if (first != null) throw new RegistrationError(first);
+    const [covered] = edges;
+    if (covered == null) {
+      // A binding that no request reaches is the entry of the build.
+      throw new Error("A package binding cannot be built by itself.");
+    }
+    const used: Observed[] = [];
+    for (const found of instances.values()) {
+      // eslint-disable-next-line no-await-in-loop -- Already settled.
+      const observed = await found;
+      if (observed.kind === "observed") used.push(observed);
+    }
+    return { judge, covered, used };
+  }
+
   const packages: PackageBindings = {
     async observe(observation) {
       const { rootUrl, manifestUrl } = observation?.package ?? {};
@@ -434,281 +719,42 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
     },
 
     async approve(graph, entryRoot, sdk) {
-      const requests = graph.requests ?? [];
-      const nodes = new Map(graph.modules.map((n) => [n.canonicalId, n]));
-      /**
-       * A request enters an instance by the package's name, through no
-       * export map but the instance's own, or from a module of that
-       * instance. For a file path into a package, the resolver names the
-       * instance only if it met the package before, so a path would make
-       * the answer depend on the order of requests.
-       */
-      const enters = (request: ModuleRequestRecord): boolean => {
-        const entered = packageRoot(nodes.get(request.targetId)?.observation);
-        const from = packageRoot(nodes.get(request.referrer.id)?.observation);
-        if (entered == null || from === entered) return true;
-        const selected = request.observation?.package;
-        return (
-          selected?.rootUrl === entered &&
-          selected.requestedName != null &&
-          (request.observation?.selection ?? []).every(
-            (step) =>
-              step.map !== "exports" ||
-              step.manifestUrl === selected.manifestUrl,
-          )
-        );
-      };
-      // An erased import made no request, and it was erased on what was
-      // known when its module was parsed. It holds only if the finished
-      // graph has one declaring package for the binding, the importer is
-      // a module of it, and nothing comes into that package but by its
-      // name. Then every module of the package is parsed after the
-      // package was observed, in any order of discovery.
-      for (const { importerId, bindingId, specifier } of dropped) {
-        const owner = declared.get(bindingId)?.owner.instance.rootUrl;
-        const within = (id: string) =>
-          packageRoot(nodes.get(id)?.observation) === owner;
-        const sound =
-          !contested.has(bindingId) &&
-          within(importerId) &&
-          (!within(graph.entryId) ||
-            packageRoot(entryRoot?.observation) === owner) &&
-          requests.every((r) => !within(r.targetId) || enters(r));
-        if (!sound) {
-          throw new RegistrationError(
-            at(
-              specifier,
-              importerId,
-              `The type-only import of ${quote(specifier.value)} names the ` +
-                `package binding ${quote(bindingId)}, which only a module ` +
-                "of the one package that declares it can name.",
-            ),
-          );
-        }
-      }
-      const present = graph.modules
-        .map((node) => node.canonicalId)
-        .filter((id) => declared.get(id)?.module != null);
-      if (present.length === 0) return undefined;
-      const { edges } = ffiApprovalEdges(graph, present);
-      // The one read that every decision of this build uses.
-      const approval = readApproval(await readApprovalFile(ffi.root));
-
-      const instances = new Map<string, Promise<Observed | Refused>>();
-      /** Observe an instance once and compare every module it loaded. */
-      const observeInstance = async (
-        rootUrl: string,
-      ): Promise<Observed | Refused> => {
-        const digest = observedManifestDigest(graph, entryRoot, rootUrl);
-        const known = roots.get(rootUrl);
-        const changed = refused(
-          `The manifest of the package at ${quote(rootUrl)} changed ` +
-            "during the build.",
-        );
-        if (digest == null) return changed;
-        let observed: Observed;
-        if (known?.kind === "observed") {
-          if (known.request.manifestDigest !== digest) return changed;
-          observed = known;
-        } else {
-          const request = {
-            packageRootUrl: rootUrl,
-            projectRootUrl,
-            manifestDigest: digest,
-          };
-          const instance = await snapshotPackageFfi(request);
-          if (instance.kind === "refused") return refused(instance.message);
-          observed = { kind: "observed", request, instance };
-        }
-        for (const node of graph.modules) {
-          // A reserved module has no bytes. Its declaration is compared
-          // as a file of the snapshot, which is where its text came from.
-          if (declared.has(node.canonicalId)) continue;
-          if (node.observation?.package?.rootUrl !== rootUrl) continue;
-          const read = node.observation.sourceDigest;
-          const covered = packageFfiFileDigest(
-            observed.instance,
-            node.canonicalId,
-          );
-          if (read == null || read !== covered) {
-            return refused(
-              `The module ${quote(node.canonicalId)} was not read from ` +
-                "the bytes that the identity of its package covers.",
-            );
-          }
-        }
-        return observed;
-      };
-
-      const places = new Map<string, Promise<Place>>();
-      const locate = async (id: string): Promise<Place> => {
-        const owner = packageRoot(nodes.get(id)?.observation);
-        if (owner === null) {
-          return refused(
-            `The module ${quote(id)} belongs to a package whose ` +
-              "directory is unknown.",
-          );
-        }
-        if (owner != null) {
-          // The entry is selected before any request. Unless it was
-          // observed as a module of this package then, the order of
-          // discovery decides whether the package was known when its
-          // modules were parsed.
-          if (
-            id === graph.entryId &&
-            packageRoot(entryRoot?.observation) !== owner
+      const examined = await examine(graph, entryRoot, sdk, async () => {
+        // The one read that every decision of this build uses.
+        const approval = readApproval(await readApprovalFile(ffi.root));
+        const grants: FfiApprovalGrant[] = [];
+        return {
+          approval,
+          grants,
+          ...(approval.kind === "refused" && { refusal: approval.message }),
+          settle(
+            seen: FfiBindingObservation,
+            wrapper: PackageFfiIdentity | undefined,
           ) {
-            return refused(
-              `The entry ${quote(id)} was not selected as a module of ` +
-                `the package at ${quote(owner)}.`,
-            );
-          }
-          let found = instances.get(owner);
-          if (found == null) {
-            found = observeInstance(owner);
-            instances.set(owner, found);
-          }
-          const observed = await found;
-          return observed.kind === "refused"
-            ? observed
-            : { kind: "instance", observed };
-        }
-        // A real path does not show that a request came through a link,
-        // so the path that selected the module is checked as well.
-        const selections = [
-          ...(id === graph.entryId ? [entryRoot?.observation] : []),
-          ...requests
-            .filter((request) => request.targetId === id)
-            .map((request) => request.observation),
-        ];
-        const urls = [id, ...selections.map((seen) => seen?.selectedUrl)];
-        for (const url of urls) {
-          // eslint-disable-next-line no-await-in-loop -- Stops at the first.
-          if (url != null && !(await isRootProjectModule(ffi.root, url))) {
-            return refused(
-              `The module ${quote(id)} is neither a module of the root ` +
-                "project nor a module of an installed package.",
-            );
-          }
-        }
-        return { kind: "root" };
-      };
-      const place = (id: string): Promise<Place> => {
-        let found = places.get(id);
-        if (found == null) {
-          found = locate(id);
-          places.set(id, found);
-        }
-        return found;
-      };
-
-      /** Every binding of a declaration, as this build observed it. */
-      const observe = (
-        id: string,
-      ): readonly (FfiBindingObservation | FfiApprovalRefusal | Refused)[] => {
-        const { owner, entry, module } = declared.get(id)!;
-        return module!.declaration.bindings.map((binding) =>
-          sdk == null
-            ? refused("The build has no SDK for the binding.")
-            : observeFfiBinding({
-                instance: owner.instance,
-                declaration: entry.path,
-                binding,
-                target: ffi.target,
-                provider: { kind: "sdk", sdk },
-              }),
-        );
-      };
-      const observations = new Map(present.map((id) => [id, observe(id)]));
-
-      const grants: FfiApprovalGrant[] = [];
-      /** Decide one importer and one declaration. A string refuses. */
-      const decide = async (
-        importerId: string,
-        bindingId: string,
-      ): Promise<string | undefined> => {
-        if (approval.kind === "refused") return approval.message;
-        if (contested.has(bindingId)) return contestedBinding;
-        const where = await place(importerId);
-        if (where.kind === "refused") return where.message;
-        const owner = declared.get(bindingId)!.owner.instance;
-        const wrapper =
-          where.kind === "instance" &&
-          where.observed.instance.rootUrl !== owner.rootUrl
-            ? where.observed.instance.identity
-            : undefined;
-        const direct = edges.some(
-          (edge) =>
-            edge.bindingId === bindingId &&
-            edge.request.targetId === bindingId &&
-            edge.request.referrer.id === importerId,
-        );
-        // A raw binding never leaves the instance that declares it.
-        if (direct && (where.kind !== "instance" || wrapper != null)) {
-          return (
-            "Only a module of the package that declares a binding can " +
-            "import it."
-          );
-        }
-        for (const seen of observations.get(bindingId)!) {
-          if (seen.kind === "refused") return seen.message;
-          const result =
-            wrapper == null
-              ? checkFfiApproval(approval, seen)
-              : checkFfiWrapperApproval(approval, wrapper, seen);
-          if (result.kind === "refused") return result.message;
-          grants.push(result);
-        }
-        return undefined;
-      };
-
-      const decisions: FfiApprovalDecision[] = [];
-      const decided = new Set<string>();
-      for (const { request, bindingId } of edges) {
-        const importerId = request.referrer.id;
-        const entered = packageRoot(nodes.get(request.targetId)?.observation);
-        if (request.targetId !== bindingId && !enters(request)) {
-          throw new RegistrationError(
-            at(
-              request,
-              importerId,
-              `The import of ${quote(request.specifier.value)} reaches the ` +
-                `package binding ${quote(bindingId)} through the package ` +
-                `at ${quote(entered ?? "")}, which it does not select by ` +
-                "name.",
-            ),
-          );
-        }
-        const key = `${importerId}\n${bindingId}`;
-        if (decided.has(key)) continue;
-        decided.add(key);
-        // eslint-disable-next-line no-await-in-loop -- Decisions are ordered.
-        const refusal = await decide(importerId, bindingId);
-        decisions.push({
-          bindingId,
-          importerId,
-          ...(refusal != null && { refusal }),
-        });
-      }
-      const [first] = checkFfiApprovalGraph(graph, present, decisions);
-      if (first != null) throw new RegistrationError(first);
+            if (approval.kind === "refused") return approval.message;
+            const result =
+              wrapper == null
+                ? checkFfiApproval(approval, seen)
+                : checkFfiWrapperApproval(approval, wrapper, seen);
+            if (result.kind === "refused") return result.message;
+            grants.push(result);
+            return undefined;
+          },
+        };
+      });
+      if (examined == null) return undefined;
+      const {
+        covered,
+        judge: { approval, grants },
+        used,
+      } = examined;
+      if (approval.kind === "refused") throw new Error(approval.message);
       // A later finding is not about one request. It is reported at the
       // first request that the approval covered.
-      const [covered] = edges;
-      if (approval.kind === "refused" || covered == null) {
-        // A binding that no request reaches is the entry of the build.
-        throw new Error("A package binding cannot be built by itself.");
-      }
       const witness = covered.request;
       const fail = (message: string): never => {
         throw new RegistrationError(at(witness, witness.referrer.id, message));
       };
-      const used: Observed[] = [];
-      for (const found of instances.values()) {
-        // eslint-disable-next-line no-await-in-loop -- Already settled.
-        const observed = await found;
-        if (observed.kind === "observed") used.push(observed);
-      }
       return {
         emission: at(
           witness,
@@ -716,6 +762,13 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
           `The import of ${quote(witness.specifier.value)} reaches the ` +
             `package binding ${quote(covered.bindingId)}, which is built ` +
             "only by the build and run commands.",
+        ),
+        unused: unusedFfiApprovals(approval, ffi.target.name, grants).map(
+          (entry) =>
+            `${join(ffi.root, ffiApprovalFileName)}: note: This build did ` +
+            `not use the approval of ${quote(entry.binding)} in ` +
+            `${quote(entry.declaration)} of the package at ` +
+            `${quote(entry.instancePath)} for target '${entry.target}'.`,
         ),
         async recheck() {
           const again = await readApprovalFile(ffi.root);
@@ -756,6 +809,37 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
           }
         },
       };
+    },
+
+    async review(graph, entryRoot, sdk) {
+      const examined = await examine(graph, entryRoot, sdk, async () => {
+        const wrappers = new Map<string, PackageFfiIdentity>();
+        const through = new Map<FfiBindingObservation, Set<string>>();
+        return {
+          wrappers,
+          through,
+          settle(
+            seen: FfiBindingObservation,
+            wrapper: PackageFfiIdentity | undefined,
+          ) {
+            const paths = through.get(seen) ?? new Set<string>();
+            through.set(seen, paths);
+            if (wrapper != null) {
+              paths.add(wrapper.instancePath);
+              wrappers.set(wrapper.instancePath, wrapper);
+            }
+            return undefined;
+          },
+        };
+      });
+      const { through, wrappers } = examined?.judge ?? {};
+      return formatFfiReview(
+        Array.from(through ?? [], ([observed, paths]) => ({
+          observed,
+          wrappers: [...paths],
+        })),
+        [...(wrappers?.values() ?? [])],
+      );
     },
   };
 

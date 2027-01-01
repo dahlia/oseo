@@ -209,15 +209,19 @@ test(
       const plain = dump();
       assert.equal(plain.status, 1);
       assert.match(plain.stderr, /OSEO3001.*could not be read/u);
-      // An empty registration serves bindings of installed packages, and
-      // the published command does not admit those.
+      // An empty registration serves bindings of installed packages. It
+      // opens nothing of the project's own.
       writeFileSync(
         manifest,
         JSON.stringify({ declarations: [], importers: [] }),
       );
       const packages = dump("--ffi", manifest);
       assert.equal(packages.status, 1);
-      assert.match(packages.stderr, /OSEO3002.*Expected root FFI/u);
+      assert.match(packages.stderr, /OSEO3001.*could not be read/u);
+      const registered = ["--ffi", manifest, entry];
+      const review = runBuiltCli("build", "--dump-ffi", ...registered);
+      assert.equal(review.status, 1);
+      assert.match(review.stderr, /OSEO3001.*could not be read/u);
 
       writeFileSync(manifest, JSON.stringify({ ...registration, version: 1 }));
       const unknown = dump("--ffi", manifest);
