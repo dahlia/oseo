@@ -2,12 +2,14 @@ Math-scalar adoption record
 ===========================
 
 The packaged [`math-scalar` unit](../../runtime-type2/UNITS.md#math-scalar)
-meets every limit of the [adoption protocol](./PROTOCOL.md), including the
-[timing limits](#timing) on an exclusive host. The unit is adopted: the default
-runtime uses the TypeScript bodies from runtime ABI `m5-172`. The C control
-stays in the tests until the stack use on `macos-aarch64` has been compared
-with it; the [attempt's protocol](../PROTOCOL.md#what-stays-open) requires that
-comparison before a preview opens.
+passed the [adoption limits](./PROTOCOL.md) on `linux-x86_64-gnu`, including
+the [timing limits](#timing) on an exclusive host. The default runtime on the
+integration branch has used the TypeScript bodies since ABI `m5-172`.
+
+The later [macOS stack comparison](./MACOS-STACK.md#result) failed
+`peak-stack`. In the optimized mixed program, one dispatch used 896 bytes
+against 576 in C. The [preview gate](../PROTOCOL.md#what-stays-open) still
+requires a pass. Keep the C control and the comparison harness.
 
 The unit's tests passed on `macos-aarch64` in `checked` and `optimized` builds
 and with the host C sanitizers, in
@@ -163,18 +165,19 @@ recorded verdict again. No timing from the shared development host is recorded
 here or was used.
 
 
-What adoption deletes
----------------------
+What a pass would remove
+------------------------
 
-After the stack comparison on `macos-aarch64`, one commit removes what exists
-only for the control:
+Only after the macOS stack comparison passes can a commit remove the files
+and tests that exist only for the control.
 
  -  *control.ts* and *control.c.txt* in *tests/scalar-entry/math/*;
  -  the control's side of *compare.ts*, and the limits test in
     *tests/runtime-scalar-entry.test.ts* that compares with it;
  -  *build.ts*, *replay.sh*, *env.sh*, *measure.py*, *compare.py*, *observe.c*,
     *gate.ts*, and *failures.c* next to the [attempt's record](../README.md),
-    and *stage.ts* and *time.py* here. The records then name the last revision
+    and *stage.ts*, *time.py*, *observe-macos.c*, *observer.sh*, and
+    *stack-test.S* here. The records then name the last revision
     that has them.
 
 The generator, its check, the comparison with the host under both
