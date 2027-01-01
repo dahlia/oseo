@@ -9,10 +9,10 @@ xcrun mig -arch arm64 -server exceptions.c -sheader exceptions.h \
 clang -arch arm64 -O2 -Wall -Werror -I. -c "$here/observe-macos.c" -o observe.o
 for kind in normal worse; do
     flags=-UWORSE
-    bytes=32 depth=2 peak=96 steps=12
+    bytes=32 depth=2 peak=96 steps=18
     if [[ $kind == worse ]]; then
         flags=-DWORSE
-        bytes=64 depth=3 peak=128 steps=17
+        bytes=64 depth=3 peak=128 steps=23
     fi
     clang -arch arm64 "$flags" "$here/stack-test.S" observe.o -o toy
     nm toy | awk '$2 == "T" && ($3 == "_dispatch" || $3 == "_callback") {

@@ -18,7 +18,8 @@ static int watched;
 static struct { uint64_t pc, sp; } stack[calls];
 static int depth, dispatch;
 static uint64_t peak, steps, previous, previous_sp, previous_lr;
-static uint64_t indirect;
+static uint64_t expected_pc;
+static int branch;
 static uint32_t op;
 static struct event {
     int dispatch, watch;
@@ -66,28 +67,48 @@ static uint64_t destination(uint32_t field, int bits) {
     return previous + ((offset ^ sign) - sign) * 4;
 }
 
-/* An omitted trap can hide a frame even when the link register matches.
- * Check the next PC and the unmodified SP across every branch. */
-static void check_step(uint32_t op, uint64_t pc, uint64_t sp) {
-    uint64_t target_pc;
-    int conditional = 0;
-    if ((op & 0x7c000000) == 0x14000000) { /* B, BL */
-        target_pc = destination(op, 26);
-    } else if ((op & 0xff000000) == 0x54000000 ||
-        (op & 0x7e000000) == 0x34000000) { /* B.cond, CBZ, CBNZ */
-        target_pc = destination(op >> 5, 19);
-        conditional = 1;
-    } else if ((op & 0x7e000000) == 0x36000000) { /* TBZ, TBNZ */
-        target_pc = destination(op >> 5, 14);
-        conditional = 1;
-    } else if ((op & 0xfe000000) == 0xd6000000) {
-        target_pc = indirect;
-    } else {
-        if (pc != previous + 4) _exit(114);
-        return;
+static uint64_t reg_value(const arm_thread_state64_t *state, unsigned reg) {
+    if (reg < 29) return state->__x[reg];
+    if (reg == 29) return arm_thread_state64_get_fp(*state);
+    if (reg == 30) return arm_thread_state64_get_lr(*state);
+    return 0; /* XZR */
+}
+
+static int condition(unsigned code, unsigned flags) {
+    int n = (flags >> 31) & 1, z = (flags >> 30) & 1;
+    int c = (flags >> 29) & 1, v = (flags >> 28) & 1;
+    int tests[] = {z, c, n, v, c && !z, n == v, n == v && !z};
+    return code >= 14 || (tests[code >> 1] ^ (code & 1));
+}
+
+/* Require the exact successor. Accepting either side of a conditional
+ * branch could conceal an omitted call through its return. */
+static uint64_t successor(const arm_thread_state64_t *state) {
+    branch = 1;
+    if ((op & 0x7c000000) == 0x14000000) /* B, BL */
+        return destination(op, 26);
+    if ((op & 0xfe000000) == 0xd6000000) {
+        unsigned reg = (op >> 5) & 31;
+        /* RETAA and RETAB encode 31 and take the link register. */
+        uint64_t addr = reg_value(state, reg == 31 ? 30 : reg);
+        /* Strip the signature from our copy of the code address. */
+        __asm__("xpaci %0" : "+r"(addr));
+        return addr;
     }
-    if (sp != previous_sp ||
-        (pc != target_pc && !(conditional && pc == previous + 4))) _exit(114);
+    int nonzero = (op >> 24) & 1;
+    if ((op & 0xff000000) == 0x54000000) { /* B.cond */
+        if (condition(op & 15, state->__cpsr))
+            return destination(op >> 5, 19);
+    } else if ((op & 0x7e000000) == 0x34000000) { /* CBZ, CBNZ */
+        uint64_t value = reg_value(state, op & 31);
+        if (!(op >> 31)) value = (uint32_t)value;
+        if ((value != 0) == nonzero) return destination(op >> 5, 19);
+    } else if ((op & 0x7e000000) == 0x36000000) { /* TBZ, TBNZ */
+        unsigned bit = ((op >> 26) & 32) | ((op >> 19) & 31);
+        if (((reg_value(state, op & 31) >> bit) & 1) == nonzero)
+            return destination(op >> 5, 14);
+    } else branch = 0;
+    return previous + 4;
 }
 
 static void record(int watch, uint64_t bytes, uint64_t extra) {
@@ -115,7 +136,7 @@ static void sample(uint64_t pc, uint64_t sp, uint64_t lr,
         depth = 1;
     } else {
         ++steps;
-        check_step(op, pc, sp);
+        if (pc != expected_pc || (branch && sp != previous_sp)) _exit(114);
         if (links(op)) {
             if (lr != previous + 4 || depth >= calls) _exit(103);
             stack[depth].sp = sp;
@@ -143,20 +164,13 @@ static void sample(uint64_t pc, uint64_t sp, uint64_t lr,
         for (int i = 1; i < watched; ++i)
             if (pc == addresses[i]) record(i, bytes, depth);
     }
-    if (depth) {
-        memcpy(&op, (void *)pc, sizeof op);
-        if ((op & 0xfe000000) == 0xd6000000) {
-            unsigned reg = (op >> 5) & 31;
-            /* RETAA and RETAB encode 31 and take the link register. */
-            indirect = reg < 29 ? state->__x[reg] :
-                reg == 29 ? arm_thread_state64_get_fp(*state) : lr;
-            /* Strip the signature from our copy of the code address. */
-            __asm__("xpaci %0" : "+r"(indirect));
-        }
-    }
     previous_sp = sp;
     previous_lr = lr;
     previous = pc;
+    if (depth) {
+        memcpy(&op, (void *)pc, sizeof op);
+        expected_pc = successor(state);
+    }
     arm(depth != 0);
 }
 

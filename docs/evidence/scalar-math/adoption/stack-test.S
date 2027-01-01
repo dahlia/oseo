@@ -21,6 +21,10 @@ _dispatch:
 Lwrapper:
     stp x29, x30, [sp, #-32]!
 #endif
+    mov w11, #1
+    cbz w11, Ldone
+    bl Ltemporary
+Ldone:
     adr x9, Ltail
 #ifdef WORSE
     paciza x9
@@ -39,4 +43,8 @@ _callback:
     ret x10
 Lrestore:
     add sp, sp, #64
+    ret
+Ltemporary:
+    sub sp, sp, #16
+    add sp, sp, #16
     ret
