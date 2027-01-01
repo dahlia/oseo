@@ -62,6 +62,7 @@ import {
 } from "@oseo/parser-babel";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { readRuntimeAsset } from "./cli-assets.ts";
 import { emitFfiCapabilityDeclarations } from "./ffi-capability-emitters.ts";
 
 /**
@@ -479,7 +480,7 @@ export async function readPrivateIntrinsicHeader(
   if (url.protocol === "file:") {
     return await readGeneratedInput(host, url.href, true);
   }
-  const source = await host.readTextFile(url);
+  const source = await readRuntimeAsset(host, url);
   return { source, inputDigest: await sha256Hex(source) };
 }
 

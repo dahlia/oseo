@@ -118,10 +118,32 @@ async function smoke(archive: string, version: string, zig?: string) {
       run(execution, wrapper, [...wrapperArgs, oseo, ...args]);
     assert.deepEqual(offline(["--version"]).trim(), version);
     assert.match(offline(["build", "--help"]), /--emit-c/u);
+    const installed = join(cwd, "installed");
+    const nodeModules = join(cwd, "node_modules");
+    await Promise.all([mkdir(installed), mkdir(nodeModules)]);
+    await Promise.all([
+      writeFile(
+        join(installed, "package.json"),
+        JSON.stringify({
+          name: "smoke-package",
+          version: "1.0.0",
+          type: "module",
+          exports: "./index.js",
+        }),
+      ),
+      writeFile(
+        join(installed, "index.js"),
+        "export const answer = { n: 42 };\n",
+      ),
+      symlink("../installed", join(nodeModules, "smoke-package")),
+    ]);
     const source = join(cwd, "demo.ts");
     await writeFile(
       source,
-      "const answer: number = 6 * 7; console.log(answer);\n" +
+      'import { answer } from "smoke-package";\n' +
+        'import { answer as direct } from "./installed/index.js";\n' +
+        "const value: number = answer.n;\n" +
+        "console.log(answer === direct, value);\n" +
         'console.log(encodeURI("# 💡"), encodeURIComponent("# 💡"));\n',
     );
     assert.match(offline(["build", "--emit-c", source]), /#include/u);
@@ -137,7 +159,7 @@ async function smoke(archive: string, version: string, zig?: string) {
     const verify = (name: string) =>
       assert.equal(
         run(environment, join(cwd, name), []),
-        "42\n#%20%F0%9F%92%A1 %23%20%F0%9F%92%A1\n",
+        "true 42\n#%20%F0%9F%92%A1 %23%20%F0%9F%92%A1\n",
       );
     let override = zig;
     if (override == null) {
