@@ -24,7 +24,8 @@
  *     node tools/smoke-ffi.ts ZIG OSEO [ARG...]
  *
  * `ZIG` is an installed Zig executable. `OSEO` and its arguments are the
- * command to test, such as `node node_modules/@oseo/cli/dist/main.js`.
+ * command to test, such as `node "$PWD/node_modules/@oseo/cli/dist/main.js"`.
+ * The command runs in the project's directory, so its paths must be absolute.
  */
 
 import assert from "node:assert/strict";
