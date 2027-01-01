@@ -177,7 +177,6 @@ const sharedParsers = {
   ffi: optional(
     option("--ffi", stringValue({ metavar: "FILE" }), {
       description: message`Register root-project FFI bindings (experimental).`,
-      hidden: true,
     }),
   ),
   module: moduleParser,

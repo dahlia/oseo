@@ -124,6 +124,17 @@ test("built CLI generates and serves shell completion in both forms", () => {
   assert.match(invalid.stderr, /not-a-shell/u);
 });
 
+test("built npm CLI lists and completes the experimental --ffi", () => {
+  for (const command of ["run", "build"]) {
+    const help = runBuiltCli(command, "--help");
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /^ +--ffi FILE .*\(experimental\)\.$/mu);
+    const completed = runBuiltCli("completion", "bash", command, "--f");
+    assert.equal(completed.status, 0, completed.stderr);
+    assert.equal(completed.stdout.trim(), "--ffi");
+  }
+});
+
 test("built ESM packages compose through public exports", () => {
   assert.equal(describeTarget("linux-x86_64-gnu").executableFormat, "elf");
   assert.match(

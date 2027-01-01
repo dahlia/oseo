@@ -66,7 +66,7 @@ test("embedded CLI shows the FFI status and license in help", () => {
     assert.equal(parsed.value.stderr, "");
     const output = parsed.value.stdout;
     assert.match(output, /Root-project FFI is experimental\.$/mu);
-    assert.doesNotMatch(output, /--ffi/u);
+    assert.match(output, /^ +--ffi FILE .*\(experimental\)\.$/mu);
     assert.match(output, /Copyright \(C\) 2026 Hong Minhee/u);
     assert.match(output, /ABSOLUTELY NO WARRANTY/u);
     assert.match(output, /GNU GPL, version 3 or later/u);
