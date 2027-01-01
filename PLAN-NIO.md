@@ -209,7 +209,11 @@ kernel or worker has stopped touching its buffers.
 
 [*PLAN-GC.md*](./PLAN-GC.md) owns any pinned or stable heap space and measures
 its collector cost. This plan owns whether an operation copies into native
-storage or requests that facility. The first adapter should not make a general
+storage or requests that facility. Before the
+[nursery experiment](./PLAN-GC.md#generational-collector-investigation), record
+which buffers use copies, stable native storage or pinning and when
+cancellation or completion releases each one. Include the retained bytes and
+pin duration in the comparison. The first adapter should not make a general
 pinning API a prerequisite when bounded native storage satisfies the same
 lifetime contract.
 

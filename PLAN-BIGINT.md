@@ -443,6 +443,21 @@ programs, constant pools, and runtime roots may share the value.
 
 ### Collector ownership
 
+The [Perceus experiment](./PLAN-GC.md#ownership-and-storage-reuse)
+first compares direct construction in fresh storage with the copy in
+`publish_bigint()`. A helper that can return its input supplies no evidence
+of fresh storage. In particular, a single remaining reference never licenses
+a write through an operand.
+
+Before experimenting with reuse, document a private consuming operation
+that ends the old value's lifetime before initializing a new one. Keep
+the ordinary arithmetic interface read-only. Require an explicit revision
+or successor to [ADR 0023](./docs/adr/0023-bigint-representation.md)
+before adopting any change to the immutable representation. Preserve
+normalization, the resource ceiling, failure order and all forced collection
+checks. If reuse fails these checks, allocate a separate result. Keep the copy
+in `publish_bigint()` unless direct construction passes independently.
+
 An immediate BigInt is not a collector edge. A heap BigInt is published through
 the existing tag-5 boundary and receives an explicit heap kind. An inline limb
 array contains no `OseoValue` edges, so tracing marks the object without

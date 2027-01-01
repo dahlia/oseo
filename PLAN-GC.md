@@ -12,23 +12,29 @@ self-checks remain TODOs.
 Status
 ------
 
-Implementation status: planned, with an implemented reference collector. Oseo
-currently uses a precise, non-moving, stop-the-world mark-and-sweep collector
-with linked explicit root frames. That collector remains the correctness
-baseline while this plan turns it into a measured production policy and
-defines the evidence needed for any later generational, moving, incremental,
-parallel, or concurrent collector.
+Oseo completed [M5](./docs/m5c-closure/m5-exit-report.md) and the
+[follow-up language work](./docs/m5c-closure/language-exit-report.md) with a
+precise, non-moving, stop-the-world mark-and-sweep collector. It uses linked
+root frames and supports weak collections and finalization. In ordinary runs,
+the runtime collects only when it destroys the context.
 
-The first checkpoint may proceed during M5 because it changes allocation and
-collector infrastructure without adding language semantics. Later checkpoints
-depend on representative M5 and M6 workloads. This plan does not reserve a
-numbered milestone or select a moving collector before those measurements
-exist.
+The next checkpoint keeps that collector and adds memory accounting, automatic
+collection under allocation pressure, and a checked heap limit. The tracer will
+visit mutable slots, and the compiler will identify live roots at each
+safepoint. This work has no numbered milestone. Any decision to move objects
+awaits measurements from the current language corpus and representative M6
+workloads.
+
+The [delivery order](#delivery-order) targets a production collector in 2027.
+Start each dependent task as soon as its prerequisites pass, even if that
+moves the entire schedule forward. The
+[runtime experiments](./PLAN-PERF.md#runtime-experiments) measure how much
+allocation remains after changes to strings, numeric code and ownership.
 
 This plan is governed by [*WHITEPAPER.md*](./WHITEPAPER.md),
 [*DESIGN.md*](./DESIGN.md), [*ROADMAP.md*](./ROADMAP.md),
 [*PLAN-BACKEND.md*](./PLAN-BACKEND.md),
-[*docs/language-profile-m5.md*](./docs/language-profile-m5.md),
+[ECMAScript 2026 language profile](./docs/language-profile-es2026.md),
 [*PLAN-M6.md*](./PLAN-M6.md), [*PLAN-NIO.md*](./PLAN-NIO.md),
 [*PLAN-PT.md*](./PLAN-PT.md), [*PLAN-WASM.md*](./PLAN-WASM.md),
 [ADR 0006](./docs/adr/0006-root-stack-and-safepoints.md), and
@@ -55,11 +61,12 @@ strategy that uses host-managed references, requires its own representation
 decision under [*PLAN-WASM.md*](./PLAN-WASM.md) rather than an accidental copy
 of the native collector.
 
-The likely long-term shape is a copying nursery beside a non-moving old
-generation and separate large or pinned storage. That shape is a hypothesis,
-not an accepted decision. Oseo adopts it only if measured allocation lifetimes
-show that minor collection avoids enough full-heap work to pay for relocation,
-barriers, promotion, and target-specific metadata.
+Each agent has its own heap. All realms in that agent share it under
+[ADR 0026](./docs/adr/0026-agent-clusters-and-shared-memory.md) and
+[ADR 0027](./docs/adr/0027-realms-beyond-the-initial-realm.md).
+Measure how many objects survive after the compiler eliminates avoidable
+allocations. Those lifetimes will help determine whether a copying nursery
+would save enough tracing to cover relocation, barriers and promotion.
 
 
 Non-goals
@@ -84,12 +91,10 @@ buffers keep explicit close, completion, and ownership rules. Collection may
 make an unreachable wrapper eligible for cleanup, but a finalizer cannot prove
 that a kernel or worker has stopped using a resource.
 
-This plan does not itself expose weak references, finalization, or ephemerons
-to JavaScript. The M5 `ephemeron-tracing-checkpoint` first designs and
-implements weak-edge tracing, clearing, and finalization scheduling here.
-The M5b `weak-collections` node then exposes that collector contract as
-WeakMap, WeakSet, WeakRef, and FinalizationRegistry with their own standards
-evidence.
+This plan adds no JavaScript APIs. The
+[M5 language profile](./docs/language-profile-m5.md) records the original
+coverage of `WeakMap`, `WeakSet`, `WeakRef`, and `FinalizationRegistry`.
+Changes to collection policy must preserve their observable semantics.
 
 
 Implemented baseline
@@ -105,9 +110,11 @@ The current collector:
  -  marking uses an iterative work list, so deep and cyclic graphs do not
     recurse on the native stack;
  -  collection can run at every declared safepoint; and
- -  deterministic allocation failure, root-budget failure, strict warnings,
-    address sanitization, and undefined-behavior sanitization are covered by
-    ordinary tests.
+ -  ordinary tests exercise allocation and root-budget failures.
+
+Native builds enforce strict warnings. The
+[sanitizer audit](./docs/sanitizer-activity.md) identifies which runs actually
+instrumented the runtime.
 
 The baseline is deliberately simple. Each published object joins one allocation
 list, each object is allocated separately, and every collection marks all
@@ -148,17 +155,16 @@ Every collector policy preserves the following rules:
     at the documented boundary.
 
 Collection remains private and unobservable except through specified language
-features such as future weak references or finalization. Test counters and
+features such as weak references or finalization. Test counters and
 diagnostic records are removed before differential output comparison.
 
 
 Ephemeron and finalization checkpoint
 -------------------------------------
 
-The M5b `ephemeron-tracing-checkpoint` extends the non-moving collector with
-the weak-edge phase order that later JavaScript weak collections consume. It
-does not install `WeakMap`, `WeakSet`, `WeakRef`, or `FinalizationRegistry`
-intrinsics or expose their source-level operations.
+M5b introduced weak edges in two steps. The `ephemeron-tracing-checkpoint`
+implemented tracing, clearing, and cleanup scheduling in the runtime.
+The `weak-collections` component exposed those operations to JavaScript.
 
 One marked ephemeron table strongly reaches its entry records but not their
 keys or values. An entry discovered before its key parks on a collector-only
@@ -168,13 +174,8 @@ fixed point without repeated full passes. A key-value cycle with no independent
 strong path therefore dies, while an activated value may reveal a key that
 activates another table.
 
-The table's entry chain exists for collector traversal and clearing, not as a
-source-level lookup index. The later weak-collections component must add an
-address-keyed index for JavaScript operations and keep it synchronized when
-the collector unlinks dead entries. The private weak-target inspection helper
-does not implement `WeakRef.prototype.deref` or retain a target for the rest of
-the current job. That component also owns the `KeepDuringJob` root, its clear
-checkpoint, and the resulting runtime ABI increment before exposing `WeakRef`.
+The collector follows each table's entry chain to find and clear entries.
+JavaScript lookups use a separate index.
 
 Only after that fixed point does the collector clear an unmarked weak target
 and unlink an ephemeron entry whose key stayed unmarked, so the same sweep
@@ -189,27 +190,26 @@ retain one dead cell per registration.
 
 Collection performs no allocation and invokes no callback during those phases.
 The private cleanup dequeue writes the registry and holdings into caller-owned
-root slots without collecting; the later JavaScript-facing component must turn
-those records into scheduled cleanup jobs at an explicit runtime checkpoint.
-This separates reachability and clearing from callback execution and keeps
-collection forced at every safepoint sound.
+root slots without collecting. The native event loop runs cleanup jobs at a
+later checkpoint. This separation keeps forced collection at every safepoint
+sound because the collector never invokes user code.
 
-The M5b `weak-collections` node completes those reservations without changing
-the phase order. Each ephemeron table owns an open-addressed index keyed by
-heap address, and each entry carries an untraced back link. A source-level
-delete unlinks its entry and tombstones the index slot immediately. When the
-collector unlinks an entry whose key died, it tombstones that slot in the same
-pass, which needs no allocation.
+Each ephemeron table owns an open-addressed index keyed by heap address, and
+each entry carries an untraced back link. A source-level delete unlinks its
+entry and tombstones the index slot immediately. When the collector unlinks an
+entry whose key died, it tombstones that slot in the same pass without
+allocating.
 
 Finalization cells carry a weak unregister token that clears with the other
 weak edges. Unregistration marks matching live and queued cells consumed; the
 cleanup dequeue skips a consumed cell, and compaction keeps a consumed cell
 that is still queued alive until then.
 
-The context's KeptAlive set is a root set filled by `WeakRef` construction and
-`deref`. The job queue clears it before every promise job, so each reaction ends
-the set of the script, timer callback, or earlier reaction before it, including
-the reactions an internal await drains.
+The private inspection helper reads a weak target without retaining it.
+Constructing a `WeakRef` or calling `WeakRef.prototype.deref()` adds a live
+target to the context's `KeptAlive` root set. The job queue clears it before
+every promise job, so each reaction ends the set of the script, timer callback,
+or earlier reaction before it, including the reactions an internal await drains.
 
 The native event loop clears it again after the script or a timer callback and
 every promise job it enabled, and the same checkpoint then runs one cleanup job
@@ -264,7 +264,7 @@ records enough information to:
 
  -  identify fixed and variable object size;
  -  enumerate strong `OseoValue` slots;
- -  classify future weak or ephemeron edges;
+ -  classify weak or ephemeron edges;
  -  release non-GC storage owned by the object;
  -  identify large, pinned, executable-artifact, or other special treatment;
     and
@@ -329,10 +329,33 @@ allowance, and the configured heap limit. Exact constants are measurement
 inputs, not ABI. Tests can replace the adaptive policy with a deterministic
 threshold.
 
-An allocation that cannot be satisfied may request one full collection and
-retry once when doing so is safe. A second failure returns the owned allocation
-failure. Arithmetic that computes object, backing-store, or heap sizes is
-checked before allocation.
+Record one owner for each physical allocation. For shared native storage,
+record the physical allocation once. Until a sharing policy is approved, charge
+its full size against each holding agent's limit and report those charges
+separately. Reserve space before allocation, including overlapping buffers
+during growth. Check all size arithmetic. Commit each successful resize
+separately. For example, if the string table grows `entries` but fails to grow
+`hashes`, the larger `entries` buffer still counts even though the logical
+capacity has not changed. Release only the unused reservation.
+
+Start with a growth allowance equal to the larger of a minimum increment
+and a fraction of the last live size, capped by the remaining budget.
+Allocation debt schedules collection at the next declared safepoint.
+It never allows a request to exceed the hard limit. If the request itself
+would exceed the limit, collect only if the site is a declared safepoint
+with complete roots. Otherwise refuse the request. Recheck the limit
+before allocating. For a real allocation failure at a safe site, collect and
+retry once. Allow at most one full collection per request, including a
+collection before allocation. If recovery has already run, the retry fails, or
+the site cannot safely collect, return the owned failure. Audit roots and
+reacquire raw pointers on every retry path.
+
+Preserve the allocation order in the reference failure tests. An injected
+failure returns immediately. In
+[the heap fixture](./tests/fixtures/runtime-heap.c), failure on the second
+attempt must leave the count at two. Inject failures at each variant's own
+allocation sites as well. Test recovery from resource pressure separately,
+including both outcomes of the retry.
 
 Each collection records:
 
@@ -389,9 +412,9 @@ microbenchmarks alone. The initial corpus includes:
  -  deep, wide, cyclic, and heavily shared object graphs;
  -  closures, exceptions, constructors, modules, promises, continuations,
     queues, timers, and top-level `await`;
- -  M5 grammar-generated programs and applicable test262 cases;
- -  regular expression object, artifact, work-area, and result workloads when
-    that family lands; and
+ -  grammar-generated programs and applicable test262 cases for the
+    current language profile, including weak collections and finalization;
+ -  regular expression objects, matcher artifacts, work areas, and results; and
  -  compiler-core functions admitted by the self-hosting profile.
 
 M6 adds long-running server-style workloads with events, abort state, streams,
@@ -434,6 +457,82 @@ reviewed bound records the tradeoff rather than being reported as an
 unqualified win.
 
 
+Ownership and storage reuse
+---------------------------
+
+[Perceus]
+uses ownership and the last use of each value to place reference count
+operations. The garbage-free result assumes a cycle-free model. In
+[Koka's list example], an unshared node can supply the storage for the next
+result. A JavaScript `Array.prototype.map()` callback can read the original
+array after earlier iterations. Rewriting those elements in place would change
+what it sees. Start with private BigInt intermediates instead.
+
+[Perceus]: https://www.microsoft.com/en-us/research/wp-content/uploads/2020/11/perceus-tr-v4.pdf
+[Koka's list example]: https://koka-lang.github.io/koka/doc/book.html#sec-fbip
+
+### Separate copying from reuse
+
+Compare three builds at the same revision. B is the verified production
+mark-and-sweep baseline. In D, write an addition result directly into fresh
+storage instead of copying temporary limbs in `publish_bigint()`. Compare D
+with B first. If the remaining allocations still matter, compare D with D
+plus the static reuse experiment U. If direct construction is impractical,
+compare U with B and report the different control.
+
+In U, compute last uses backwards over normal, exceptional, cleanup, loop,
+suspension and resumption edges. Track fresh storage, aliases, outstanding
+borrows and escapes forwards to a fixed point. At joins require the same
+proof on every incoming edge. Treat a helper that can return an input as
+creating an alias. Discard the proof on an unknown call, capture, heap
+store, reentry or suspension. A type annotation cannot establish ownership.
+
+Before reusing storage, establish exclusive ownership across all
+realms, suspended frames, callbacks and runtime roots in the agent. Exclude
+shared native storage. Keep a borrowed value's owner rooted through the
+borrow. Check that each exit transfers or releases ownership exactly once
+and no later read uses the old value. In B and U, releasing a root leaves
+reclamation to tracing. Reject invalid metadata before execution. When
+proof fails, use the ordinary allocation path.
+
+The [BigInt storage contract](./PLAN-BIGINT.md#collector-ownership) applies
+before any destructive experiment. Keep physical capacity separate from
+normalized length. Check sign, carry, resource limits and input overlap
+before consuming storage. Finish all fallible work before the first write.
+Allow no safepoint during the update. Preserve the allocation header and
+list membership and never publish the same block twice.
+
+For `const t = x + 1n; return t + 2n;` with `x` equal to `7n`, force a
+collection between operations, recover `8n` from the root and check that the
+result is `10n`. Returning `[t, t + 2n]` must preserve `[8n, 10n]`. Exercise
+cross-realm aliases, input-returning helpers and carries that need more
+space. Record rejection reasons, avoided bytes and the cost of the checks.
+
+### When counting might help
+
+If static analysis often loses track of genuinely exclusive values, first
+simulate counts for a closed set of immutable leaves. Compare every copy,
+transfer and release with an independent enumeration of owning slots across
+the agent. Temporary root copies and borrows do not create owners. A single
+mismatch stops the experiment. The side table must hold weak entries and
+remove each entry before the allocator can reuse its address.
+
+Only then consider counted reuse (H), which pays for real count updates. Permit
+reuse only with one owner, no outstanding borrow and no escape. Permanently
+exclude exposed values and unknown or saturated counts. Tracing still
+determines reachability. Compare against U or, where U cannot apply, the same
+path in D or B with counting disabled.
+
+A heap-wide Perceus variant (P2) would require evidence across several heap
+kinds and an audit of every call, queue, helper and heap store. Estimate the
+cost of retaining the replacement before releasing the old reference,
+draining zero-count candidates iteratively and handling weak observers
+before reuse. Full tracing would still have to collect unreachable cycles,
+resolve ephemerons and rebuild survivor counts without double decrements.
+Counts cannot act as roots. Record maximum pause, release depth and peak
+queue length where applicable. Defer implementation to a separate decision.
+
+
 Generational collector investigation
 ------------------------------------
 
@@ -461,6 +560,13 @@ The remembered set records old-to-young edges. The probe compares card marking
 with any simpler precise set only if both use the same compiler-owned store
 inventory. A verification mode scans the old generation after each minor
 collection and fails if an edge was missing from the remembered set.
+
+In verification builds, scan for missing old-to-young edges before
+evacuation as well. Give a movable young object a single reference from
+an old field, force it to move and verify both the new address and the
+field's value. Rebuild or repair address-based ephemeron and `KeptAlive`
+indexes before the mutator resumes. Reject the probe if it cannot preserve
+these lookups.
 
 Relocation uses forwarding state and updates every root and heap slot through
 the slot visitor. A copied object cannot leave a stale interior pointer,
@@ -528,11 +634,10 @@ failure contracts.
 Relationship to other tracks
 ----------------------------
 
-M5 owns language semantics and standards coverage. This plan owns collector
-policy, memory accounting, tracing metadata, and collector-specific
-measurements. New M5 heap kinds use the descriptor and slot contracts, while
-the production mark-and-sweep checkpoint can proceed without changing the M5
-compatibility count.
+The language profiles record standards coverage. The production mark-and-sweep
+checkpoint leaves those compatibility counts unchanged. This plan covers
+collection policy, memory accounting, tracing metadata, and measurements.
+New heap kinds must use the descriptor and slot contracts.
 
 M6 supplies the first long-running web workloads likely to expose retained
 memory and tail pauses. API components still own their JavaScript roots and
@@ -605,41 +710,56 @@ for a collector family is not a replacement trigger.
 Delivery order
 --------------
 
-1.  Freeze the collector measurement schema and add complete managed,
-    auxiliary, root, collector, and external-memory accounting.
-2.  Add an ordinary automatic collection policy, explicit heap limit,
-    collect-and-retry allocation path, and private per-cycle observations while
-    retaining non-moving mark-and-sweep.
-3.  Replace value-only marking with mutable slot visiting. Put heap-kind size,
-    tracing, and cleanup behind a complete descriptor inventory.
-4.  Implement safepoint-specific root liveness, slot reuse, dead-slot clearing,
-    and root-liveness replay for the C11 path.
-5.  Add heap verification and the ordinary, every-safepoint, tiny-heap,
-    selected-allocation, and failure-injection modes to the shared native and
-    property harness.
-6.  Measure the object-list and per-object-allocation baseline. Probe pages,
-    size classes, and a large-object path only where the observations justify
-    them.
-7.  Route heap pointer stores through an auditable compiler and runtime
-    boundary without adding barrier work to the reference collector.
-8.  Collect survival, root-density, allocation, fragmentation, throughput, and
-    pause evidence from the M5 corpus and the first representative M6
-    workloads.
-9.  If the generational entry criteria pass, build the bounded copying-nursery
-    probe with a non-moving old generation, large-object path, remembered set,
-    barrier verifier, forced promotion, and both execution targets.
-10. Record an architecture decision that selects, defers, or rejects the
-    generational design. Move selected production work into reviewable units
-    while the reference collector stays green.
-11. Investigate old-generation layout, incremental work, parallelism,
-    concurrency, stack maps, or general pinning only when a recorded trigger
-    names the cost each candidate should remove.
-12. Re-run the complete ordinary, standards, property, sanitizer, target, and
-    workload corpus before changing a default collector policy.
+The [2027 roadmap](./ROADMAP.md#garbage-collector-track) gives target
+windows. Advance immediately when the evidence is ready. A late baseline
+reduces the scope of the experiments. It never reduces the required checks.
 
-Each checkpoint updates its measurements and affected living documents. A
-rejected allocator, barrier, toolkit, or collector probe remains useful
-evidence and does not need to survive as production code.
+### Establish the baseline
+
+Freeze the measurement schema and record a short run of the reference
+collector with an external stop limit. Land accounting and safepoint audits
+before enabling automatic collection in private builds. Add mutable slots,
+descriptors, MIR root replay, dead-slot clearing and the verifier in
+separately reviewable changes. Run every [exit check](#exit-criteria)
+before freezing B as the control. Repeat a fixed live workload and compare
+bytes and object counts just after full collections. Investigate unexplained
+growth by owner. If only resident memory grows, separate native buffers
+from fragmentation.
+
+### Choose one further collector experiment
+
+Run the [ownership comparisons](#ownership-and-storage-reuse) and measure
+survival again. Choose at most one additional memory prototype under the
+[selection rules](./PLAN-PERF.md#screening-and-acceptance).
+
+ -  Try H if simulated counts agree and enough exclusive leaves remain.
+ -  Try pages or size classes (G2) if allocation, sweeping or fragmentation
+    dominates.
+ -  Try a copying nursery (G3) only after the
+    [entry criteria](#generational-collector-investigation) pass with
+    representative M6 evidence. First inventory pointer stores without adding
+    barrier work to B. Test forced promotion, remembered sets, pinned and large
+    objects on both execution targets.
+
+If none qualifies or the probe cannot finish in this stage, keep B. Record
+the missing evidence and what would reopen the choice.
+
+### Verify the default and recovery
+
+Compare the remaining configuration with B on long runs at the same
+revision. Record a provisional choice and its maintenance cost in an ADR.
+Obtain the required layout and collector decisions before adoption. Run
+the full ordinary, standards, property, sanitizer, target and workload
+corpus before changing a default. Keep the default change in its own commit.
+Rehearse rebuilding with B and replaying the same input in a fresh process.
+Do not convert a running heap. If B itself fails, restore the last verified
+artifact and leave the production checkpoint open.
+
+Confirm the choice during the
+[combined workload checks](./PLAN-PERF.md#combined-workloads). Preserve
+negative results and minimal reproductions even when experimental code is
+removed. Incremental work, parallelism, concurrent collection, stack maps and
+general pinning still require their own measured triggers.
 
 
 Documentation changes
@@ -658,9 +778,9 @@ native-I/O, dynamic-artifact, and REPL records change only when their own
 encoding or lifetime contracts are affected.
 
 [*ROADMAP.md*](./ROADMAP.md) records whether this track is at the reference,
-production mark-and-sweep, generational investigation, or selected
-implementation stage. Public CLI documentation names collector or heap options
-only after they are supported and tested interfaces.
+production mark-and-sweep, ownership or allocator experiments, generational
+investigation, or selected implementation stage. Public CLI documentation names
+collector or heap options only after they are supported and tested interfaces.
 
 
 Exit criteria

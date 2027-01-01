@@ -7,6 +7,10 @@ collection, and the event loop for Oseo's [supported language profile].
 Both npm and JSR ship the native assets as source files, not as a compiled
 library.
 
+The current collector traces explicit roots without moving objects.
+Ordinary runs collect at context teardown. The [collector plan] describes
+work on automatic collection and heap limits.
+
 To compile or run a JavaScript or TypeScript program, use the [Oseo CLI].
 It selects the runtime inputs for you. This package does not run JavaScript
 on its own or provide a stable C embedding API.
@@ -24,6 +28,7 @@ When redistributing an executable linked with the runtime, include
 any applicable [third-party notices].
 
 [supported language profile]: https://github.com/dahlia/oseo/blob/main/docs/using/features.md
+[collector plan]: https://github.com/dahlia/oseo/blob/main/PLAN-GC.md
 [Oseo CLI]: https://github.com/dahlia/oseo/blob/main/docs/using/install.md
 [runtime ABI history]: https://github.com/dahlia/oseo/blob/main/docs/development/package-runtime-c.md
 [third-party notices]: https://github.com/dahlia/oseo/blob/main/docs/runtime-support-surface.md#output-and-registry-notices
