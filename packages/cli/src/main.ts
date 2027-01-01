@@ -39,11 +39,20 @@ await runProgram<CliCommandContext>({
       return {
         resource: {
           async invoke(value) {
-            const result = await executeCliInvocation(value, {
-              args: [],
-              execution: { inheritStdin: true, inheritOutput: true },
-              version,
-            });
+            const result = await executeCliInvocation(
+              value,
+              {
+                args: [],
+                execution: { inheritStdin: true, inheritOutput: true },
+                version,
+              },
+              undefined,
+              undefined,
+              undefined,
+              // The published command opens the root-project preview. It
+              // does not admit bindings that installed packages declare.
+              { experimentalUserFfi: true },
+            );
             if (result.stdout !== "") {
               process.stdout.write(result.stdoutBytes ?? result.stdout);
             }

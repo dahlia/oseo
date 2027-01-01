@@ -176,7 +176,7 @@ const sharedParsers = {
   ),
   ffi: optional(
     option("--ffi", stringValue({ metavar: "FILE" }), {
-      description: message`Experimental root FFI registration (closed).`,
+      description: message`Register root-project FFI bindings (experimental).`,
       hidden: true,
     }),
   ),

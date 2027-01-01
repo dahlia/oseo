@@ -23,7 +23,7 @@
  *
  * Nothing here is reachable from a released command. A composition is
  * admitted only by {@link admitPackageFfi}, which the package's entry
- * point does not export, and only together with the closed root preview.
+ * point does not export, and only together with the root preview.
  * Nothing here writes the approval file or says how to approve.
  */
 

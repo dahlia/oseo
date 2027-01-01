@@ -41,7 +41,7 @@ export const cliMetadata: ProgramMetadata = {
     "https://github.com/dahlia/oseo/issues",
   )}.`,
   footer: [
-    ...message`Root-project FFI is experimental. The preview is closed.`,
+    ...message`Root-project FFI is experimental.`,
     lineBreak(),
     lineBreak(),
     ...licenseFooter,

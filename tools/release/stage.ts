@@ -33,6 +33,7 @@ import process from "node:process";
 import { parse } from "@babel/parser";
 
 import { packNpmPackages } from "../check-packages.ts";
+import { smokeFfi } from "../smoke-ffi.ts";
 import { parsedObject } from "../structured-data.ts";
 import { isNumber, isObject, isString } from "../value-kinds.ts";
 import { inventory, seal } from "./artifacts.ts";
@@ -96,6 +97,12 @@ async function smokeNpm(
     if (encoded !== "#%20%F0%9F%92%A1 %23%20%F0%9F%92%A1\n") {
       throw new Error("Installed npm CLI produced unexpected Encode output.");
     }
+    const ffi = join(cwd, "ffi");
+    mkdirSync(ffi);
+    const main = join(cwd, "node_modules/@oseo/cli/dist/main.js");
+    await smokeFfi(ffi, zig, { command: [process.execPath, main] }, [
+      "checked",
+    ]);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

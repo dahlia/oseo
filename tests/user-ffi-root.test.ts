@@ -18,7 +18,6 @@
 
 /* eslint-disable no-await-in-loop -- Mutations and builds must be ordered. */
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import {
   link,
   mkdir,
@@ -48,6 +47,13 @@ import {
   type CompilerHost,
 } from "../packages/compiler/src/index.ts";
 import { createDenoHost, createNodeHost } from "../packages/host/src/index.ts";
+import {
+  ffiProjectOutput,
+  ffiProjectProvider,
+  ffiProjectSources,
+  writeFfiProject,
+} from "../tools/smoke-ffi.ts";
+import { createNativeCliRunner } from "./native-cli-runner.ts";
 import { runNativeCli } from "./native-cli.ts";
 import {
   hostCcLane,
@@ -62,12 +68,7 @@ const nativeTarget = targetForExecutionHost(host.executionHost!);
 const skip = nativeTarget == null ? "requires a supported native host" : false;
 const preview = { experimentalUserFfi: true };
 const macSanitizer = hostCcLane && nativeTarget?.name === "macos-aarch64";
-const math = `// @oseo-ffi-version 1
-// @oseo-ffi-include "math.h"
-// @oseo-ffi ldexp
-// @oseo-ffi-abi (double, int) -> double
-export function scale(value: number, exponent: number): number;
-`;
+const math = ffiProjectSources["math.ffi.d.ts"];
 const call = 'import { scale } from "./math.ffi.js";\n';
 const registration = {
   declarations: ["math.ffi.d.ts"],
@@ -99,7 +100,7 @@ function args(root: string, ...options: string[]) {
 }
 
 test(
-  "only an opted-in development build can resolve the binding",
+  "only a composition that opts in can resolve the binding",
   { skip },
   async () => {
     await project(async (root) => {
@@ -109,7 +110,7 @@ test(
         args: args(root, "build", "--dump-mir"),
       };
       const closed = await runNativeCli(request, host);
-      assert.match(closed.stderr, /OSEO3002.*--ffi.*experimental.*closed/u);
+      assert.match(closed.stderr, /OSEO3002.*--ffi.*experimental.*not enable/u);
       const missing = await runNativeCli(
         { version: "test", args: ["build", "--dump-mir", entry] },
         host,
@@ -392,22 +393,16 @@ test(
   },
 );
 
-const hash = (bytes: string | Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex");
-
 async function fixture(root: string, target: TargetDescription, weak = false) {
-  const header = "int add_one(int);\nint user_calls(void);\n";
   const source = join(root, "provider.c");
   await writeFile(
     source,
-    header +
-      `static int calls;
-${weak ? "__attribute__((weak)) " : ""}int add_one(int n) {
-  ++calls;
-  return n < 100 ? n + 1 : n;
-}
-int user_calls(void) { return calls; }
-`,
+    weak
+      ? ffiProjectProvider.replace(
+          "\nint add_one(int n) {",
+          "\n__attribute__((weak)) int add_one(int n) {",
+        )
+      : ffiProjectProvider,
   );
   const plan = nativeToolchain.createBuildPlan({
     buildConfiguration: nativeBuildConfiguration,
@@ -422,56 +417,7 @@ int user_calls(void) { return calls; }
     assert.equal(result.exitStatus, 0, result.stderr);
   }
   const bytes = await readFile(plan.runtimeArchivePath!);
-  await mkdir(join(root, "sdk"));
-  await writeFile(join(root, "sdk", "add.h"), header);
-  await writeFile(join(root, "sdk", "add.a"), bytes);
-  const sdk = {
-    directory: "sdk",
-    id: "test-1",
-    target: target.name,
-    headers: [{ name: "add.h", sha256: hash(header) }],
-    archives: [{ name: "add.a", sha256: hash(bytes) }],
-    deploymentDependencies: [],
-  };
-  const manifest = {
-    declarations: ["add.ffi.d.ts", "math.ffi.d.ts"],
-    importers: ["main.ts", "other.js"],
-    sdk,
-  };
-  await writeFile(join(root, "ffi.json"), JSON.stringify(manifest));
-  await writeFile(
-    join(root, "add.ffi.d.ts"),
-    `// @oseo-ffi-version 2
-// @oseo-ffi-include "add.h"
-// @oseo-ffi add_one
-// @oseo-ffi-abi (int) -> int
-export function inc(n: number): number;
-// @oseo-ffi user_calls
-// @oseo-ffi-abi () -> int
-export function calls(): number;
-`,
-  );
-  await writeFile(
-    join(root, "other.js"),
-    `import { inc as next } from "./add.ffi.js";
-export function other(n) { return next(n); }`,
-  );
-  await writeFile(
-    join(root, "main.ts"),
-    call +
-      `import { inc, calls } from "./add.ffi.js";
-import { other } from "./other.js";
-function typed(n: number) { return inc(n); }
-function shadow(inc) { return inc(9); }
-console.log(typed(2), other(3), scale(2, 3), shadow(x => x));
-for (const f of [typed, other]) {
-  try { f({valueOf() { console.log("converted"); }}); }
-  catch (e) { console.log(e.name); }
-  try { f(0.5); } catch (e) { console.log(e.name); }
-}
-console.log(calls());`,
-  );
-  return manifest;
+  return await writeFfiProject(root, target.name, bytes);
 }
 
 test("publication preserves the closed SDK directory", { skip }, async () => {
@@ -617,6 +563,45 @@ test(
   },
 );
 
+test("the project needs a row of the matrix", { skip }, async () => {
+  await project(async (root) => {
+    await fixture(root, nativeTarget!);
+    const before = await readdir(root);
+    const offline: CompilerHost = {
+      ...host,
+      async run() {
+        throw new Error("Unexpected tool.");
+      },
+    };
+    const { adapter: _, ...unnamed } = nativeToolchain;
+    for (const [toolchain, label] of [
+      [{ ...nativeToolchain, adapter: "other" }, "other"],
+      [unnamed, "(unnamed)"],
+    ] as const) {
+      const row = (provider: string, kind: string) =>
+        `target '${nativeTarget!.name}', toolchain '${label}', provider kind ` +
+        `'${provider}', link kind '${kind}', ` +
+        `build configuration '${nativeBuildConfiguration}'`;
+      const run = createNativeCliRunner(toolchain, nativeBuildConfiguration);
+      const result = await run(
+        { version: "test", args: args(root, "run") },
+        offline,
+        undefined,
+        undefined,
+        preview,
+      );
+      assert.equal(result.exitStatus, 1);
+      assert.equal(
+        result.stderr,
+        `${join(root, "ffi.json")}:1:1: error[OSEO3002]: ` +
+          "The supported native input combinations have no row for " +
+          `${row("system", "dynamic")}; or for ${row("sdk", "static")}.\n`,
+      );
+      assert.deepEqual(await readdir(root), before);
+    }
+  });
+});
+
 test(
   "typed and untyped calls share checks and verified providers",
   { skip },
@@ -674,8 +659,7 @@ test(
           return await host.run(request);
         },
       };
-      const expected =
-        "3 4 16 9\nTypeError\nRangeError\nTypeError\nRangeError\n2\n";
+      const expected = ffiProjectOutput;
       for (const forced of [false, true]) {
         const result = await runNativeCli(
           {

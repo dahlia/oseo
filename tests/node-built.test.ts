@@ -19,10 +19,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { runCli } from "../packages/cli/dist/index.js";
 import { describeTarget } from "../packages/compiler/dist/index.js";
+import { ffiProjectSources } from "../tools/smoke-ffi.ts";
 
 function runBuiltCli(...args: readonly string[]) {
   const cli = fileURLToPath(
@@ -157,3 +162,58 @@ test("built npm CLI reports Optique argument errors", () => {
   assert.match(result.stderr, /Unexpected option/u);
   assert.match(result.stderr, /--unknown/u);
 });
+
+// The registration is checked against the host's own native target.
+const ffiHost = ["linux-x64", "darwin-arm64"].includes(
+  `${process.platform}-${process.arch}`,
+);
+
+test(
+  "built npm CLI opens root-project FFI only through --ffi",
+  { skip: ffiHost ? false : "requires a supported native host" },
+  () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "oseo-built-ffi-")));
+    try {
+      const entry = join(root, "main.ts");
+      const manifest = join(root, "ffi.json");
+      writeFileSync(
+        join(root, "math.ffi.d.ts"),
+        ffiProjectSources["math.ffi.d.ts"],
+      );
+      writeFileSync(
+        entry,
+        'import { scale } from "./math.ffi.js"; scale(3, 2);',
+      );
+      const registration = {
+        declarations: ["math.ffi.d.ts"],
+        importers: ["main.ts"],
+      };
+      writeFileSync(manifest, JSON.stringify(registration));
+      const dump = (...args: string[]) =>
+        runBuiltCli("build", "--dump-mir", ...args, entry);
+
+      const opened = dump("--ffi", manifest);
+      assert.equal(opened.status, 0, opened.stderr);
+      assert.match(opened.stdout, /oseo_ffi_user_/u);
+      const plain = dump();
+      assert.equal(plain.status, 1);
+      assert.match(plain.stderr, /OSEO3001.*could not be read/u);
+      // An empty registration serves bindings of installed packages, and
+      // the published command does not admit those.
+      writeFileSync(
+        manifest,
+        JSON.stringify({ declarations: [], importers: [] }),
+      );
+      const packages = dump("--ffi", manifest);
+      assert.equal(packages.status, 1);
+      assert.match(packages.stderr, /OSEO3002.*Expected root FFI/u);
+
+      writeFileSync(manifest, JSON.stringify({ ...registration, version: 1 }));
+      const unknown = dump("--ffi", manifest);
+      assert.equal(unknown.status, 1);
+      assert.match(unknown.stderr, /OSEO3002.*registration fields/u);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  },
+);

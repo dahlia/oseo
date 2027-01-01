@@ -31,6 +31,8 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import process from "node:process";
 
+import { smokeFfi } from "./smoke-ffi.ts";
+
 interface SmokeEnvironment {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
@@ -162,6 +164,10 @@ async function smoke(archive: string, version: string, zig?: string) {
       env: { ...env, XDG_CACHE_HOME: emptyCache },
     });
     verify("override");
+    const ffi = join(scratch, "ffi");
+    await mkdir(ffi);
+    const command = [wrapper, ...wrapperArgs, oseo] as const;
+    await smokeFfi(ffi, override, { command, env }, ["optimized"]);
     console.log(`Passed SEA smoke: ${basename(archive)}`);
   } finally {
     await rm(scratch, { force: true, recursive: true });

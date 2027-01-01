@@ -490,13 +490,14 @@ test(
       );
       assert.match(emitted.stderr, /counter\.ffi\.js", which is built only/u);
 
-      // The released command line refuses the option. Without it, the
+      // An embedder that opens nothing refuses the option. Without it, the
       // reserved module of the package still cannot be read. Neither
-      // half of the composition admits a package binding alone.
+      // half of the composition admits a package binding alone, and the
+      // published command composes only the first half.
       const args = ["run", "--module", "--ffi", join(app, "ffi.json"), main];
       const request = { version: "test", args };
       const closed = await runNativeCli(request, host);
-      assert.match(closed.stderr, /OSEO3002.*--ffi.*experimental.*closed/u);
+      assert.match(closed.stderr, /OSEO3002.*--ffi.*experimental.*not enable/u);
       const plain = await runNativeCli(
         { version: "test", args: ["build", "--module", "--dump-mir", main] },
         host,
@@ -505,7 +506,7 @@ test(
       assert.match(plain.stderr, /OSEO3001.*could not be read/u);
       for (const [composition, refusal] of [
         [{ experimentalUserFfi: true }, /OSEO3002.*Expected root FFI/u],
-        [admitPackageFfi({}), /OSEO3002.*--ffi.*experimental.*closed/u],
+        [admitPackageFfi({}), /OSEO3002.*--ffi.*experimental.*not enable/u],
       ] as const) {
         const half = await runNativeCli(
           request,

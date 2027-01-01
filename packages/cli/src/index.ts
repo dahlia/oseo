@@ -366,7 +366,8 @@ function closedFfi(sourceId: string): CliResult {
   return diagnosticResult({
     ...hostDiagnostic(
       sourceId,
-      "The --ffi option is experimental. The preview is closed.",
+      "The --ffi option is experimental, and this composition does not " +
+        "enable it.",
     ),
     code: "OSEO3002",
   });
@@ -2868,7 +2869,10 @@ export async function runNativeCli(
 export interface NativeRuntimeComposition {
   /** A local directory containing project inputs installed by a host. */
   readonly projectRootUrl?: string;
-  /** Any embedder can opt in. Released commands leave the preview closed. */
+  /**
+   * Admit `--ffi FILE`, the experimental root-project preview. The published
+   * command sets it. An embedder that does not set it refuses the option.
+   */
   readonly experimentalUserFfi?: boolean;
   /**
    * Receives what module discovery observed, on success and on failure. An

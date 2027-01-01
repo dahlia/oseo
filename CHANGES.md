@@ -20,6 +20,10 @@ To be released.
     TypeScript and generated into the bundled C runtime.
  -  Importing `oseo:private/string` from user code reports the missing
     module with `OSEO1001`.
+ -  `oseo run` and `oseo build` accept the experimental `--ffi FILE`, which
+    lets a root project call C functions through `*.ffi.d.ts` declarations.
+    The declaration syntax and the registration file can change in any
+    release. Bindings declared by installed packages are still unavailable.
 
 
 Version 0.1.0
