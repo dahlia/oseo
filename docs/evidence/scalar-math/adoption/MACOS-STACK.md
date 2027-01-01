@@ -248,3 +248,38 @@ To check just the observer, run the following from the repository root.
 ~~~~ sh
 bash docs/evidence/scalar-math/adoption/observer.sh "$(mktemp -d)"
 ~~~~
+
+
+Diagnostic after the verdict
+----------------------------
+
+### Method
+
+Can the C control meet `peak-stack` against itself? Use only the six
+original C executables on the same M1, with the original observer, inputs
+and environment. Keep the verdict above. No diagnostic result replaces it.
+
+Run 30 new processes per build, program and collection mode. Use 12 for
+each Clang combination and for Zig checked `math` with forced collection.
+Those five cases showed no variation in the first three C runs. Number
+each process before launch. Keep every complete trace. Log a rejection
+and fill only its empty position with the same binary. Require the original
+event counts, output, and live calls.
+
+Group consecutive runs into disjoint triples. Pair triple 1 with 2, 3 with
+4, and so on. Use the earlier triple as the reference and the later one
+as the challenger. Apply [*compare.py*](../compare.py) unchanged, with
+C in both roles. A comparison fails if any dispatch's largest displacement
+in the second triple exceeds its largest in the first. Report failures per
+build, program and mode, the number of varying dispatches, and the largest
+increase. Also count failures over all ordered pairs of distinct triples.
+Those comparisons reuse data and are not independent.
+
+For each combination where peaks varied in either the original C runs or
+the new ones, build a separate copy of the C control with diagnostic
+logging. Run at least 12 processes. At the first occurrence of each
+dispatch's maximum, save the instruction that set it and the live return
+addresses and stack displacements back through the dispatcher. Resolve
+images and symbols after observation. Compare the frames in the executable
+and in libraries. Report any variation that this separate build cannot
+reproduce or explain. It cannot identify the exact path of an earlier run.
