@@ -12,6 +12,9 @@ toolchain links it with the Oseo runtime.
  -  The [architecture decision records] document choices such as the C11 and
     Zig boundary, generic values, and native target support.
  -  The [roadmap] separates measured milestones from future work.
+ -  The [runtime optimization survey](./runtime-optimization-survey.md)
+    lists the implementation precedents and experiments behind the 2027
+    collector and performance plans.
 
 [whitepaper]: ../overview/white-paper.md
 [design document]: ./compiler-design.md
