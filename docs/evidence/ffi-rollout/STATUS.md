@@ -1,16 +1,16 @@
 FFI rollout status
 ==================
 
-As of 2027-01-01, 34 of the 38 units in the [work graph](./WORK-GRAPH.md)
-have landed on the integration branch. F7-04 comes next, and F8-01 to F8-03
-wait for it.
+As of 2026-12-31, 33 of the 38 units in the [work graph](./WORK-GRAPH.md)
+have landed on the integration branch. The other five, F6-05, F7-04, and
+F8-01 to F8-03, wait for `G-STAGE1`, either directly or through a unit they
+depend on.
 
-The FFI fixtures of every landed unit except F6-05 passed on `macos-aarch64` in
-`checked` builds, and those of the runtime and user FFI tests also in
-`optimized` builds. The [macOS record](./MACOS.md) has the results and what is
-still missing. Only the
-[`math-scalar` timing](../scalar-math/adoption/README.md#timing) comes from an
-exclusive host.
+The FFI fixtures of every landed unit passed on `macos-aarch64` in `checked`
+builds, and those of the runtime and user FFI tests also in `optimized` builds.
+The [macOS record](./MACOS.md) has the results and what is still missing. Only
+the [`math-scalar` timing](../scalar-math/adoption/README.md#timing) comes from
+an exclusive host.
 
 
 Finished units
