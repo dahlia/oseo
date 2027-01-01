@@ -116,8 +116,12 @@ What stays open
 
  -  No provider SDK was built with the host C compiler on macOS, and no row
     admits one.
- -  The *user-ffi-root* tests now expect system bindings to build under the host
-    C compiler on macOS. No CI run has tested that yet.
+ -  The *user-ffi-root* tests passed under the host C compiler in
+    [a later run][root] at `0462861f8`: 23 passed, and the static musl
+    cross-link was skipped. That lane emits the C of a system binding and
+    refuses SDK bindings. It does not execute the system binding.
  -  The FFI property files have no `optimized` run on macOS.
  -  Only `math-scalar` has stack and slot figures on macOS. Its peak limit
     remains unmet.
+
+[root]: https://github.com/dahlia/oseo/actions/runs/53112770105/job/164608759226
