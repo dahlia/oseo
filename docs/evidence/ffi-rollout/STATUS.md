@@ -1,16 +1,16 @@
 FFI rollout status
 ==================
 
-As of 2026-12-31, 33 of the 38 units in the [work graph](./WORK-GRAPH.md)
-have landed on the integration branch. The other five, F6-05, F7-04, and
-F8-01 to F8-03, wait for `G-STAGE1`, either directly or through a unit they
-depend on.
+As of 2027-01-01, 34 of the 38 units in the [work graph](./WORK-GRAPH.md)
+have landed on the integration branch. F7-04 comes next, and F8-01 to F8-03
+wait for it.
 
-The FFI fixtures of every landed unit passed on `macos-aarch64` in `checked`
-builds, and those of the runtime and user FFI tests also in `optimized` builds.
-The [macOS record](./MACOS.md) has the results and what is still missing. Only
-the [`math-scalar` timing](../scalar-math/adoption/README.md#timing) comes from
-an exclusive host.
+The FFI fixtures of every landed unit except F6-05 passed on `macos-aarch64` in
+`checked` builds, and those of the runtime and user FFI tests also in
+`optimized` builds. The [macOS record](./MACOS.md) has the results and what is
+still missing. Only the
+[`math-scalar` timing](../scalar-math/adoption/README.md#timing) comes from an
+exclusive host.
 
 
 Finished units
@@ -31,9 +31,9 @@ Step 5 has all eight trusted extensions and their five probes on
 
 Step 6 has the native input snapshot ([F6-01](./F6-01.md)), the symbol
 checks ([F6-02](./F6-02.md)), and the
-[supported combinations](./COMBINATIONS.md). The hidden `--ffi FILE` option
-([F6-03](./F6-03.md)) registers a root project's bindings in development
-builds, and a released CLI refuses it.
+[supported combinations](./COMBINATIONS.md). The `--ffi FILE` option
+([F6-03](./F6-03.md)) registers a root project's bindings. It is experimental,
+and [F6-05](./F6-05.md) opened it in the published CLI.
 
 Step 7 has the package declaration and locked identity
 ([F7-01](./F7-01.md)), the approval record ([F7-02](./F7-02.md)), and its
@@ -75,8 +75,7 @@ Maintainer decisions of 2026-12-29
 ----------------------------------
 
 The maintainer chose `--ffi FILE` for [F6-03](./F6-03.md). Root-project
-FFI is experimental. Help says so without listing the option. The released
-CLI refuses it until F6-05 opens the preview.
+FFI is experimental. Help says so without listing the option.
 
 The maintainer also settled the gates that the work graph lists under
 [blocked steps](./WORK-GRAPH.md#blocked-steps) as follows.

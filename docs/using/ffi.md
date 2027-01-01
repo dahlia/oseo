@@ -1,31 +1,30 @@
 Experimental root-project FFI
 =============================
 
-**Root-project FFI is experimental.** The preview is closed. The released
-CLI hides `--ffi FILE` and refuses it with `OSEO3002`. Any embedder that
-calls `runNativeCli()` or `executeCliInvocation()` can enable the experiment
-by passing `experimentalUserFfi: true` in its composition. The embedder must
-trust the project that supplies the manifest. The registration format
-still awaits the maintainer's decision.
-[F6-05](../evidence/ffi-rollout/WORK-GRAPH.md#f6-05-open-the-root-project-preview)
-owns the release decision. Ordinary builds read no registration file.
+**Root-project FFI is experimental.** The declaration syntax, the
+registration file, and the option can change in any release. A project that
+uses them may need edits when it updates Oseo.
 
-The experiment lets a root project call synchronous C functions from
-JavaScript and TypeScript. A declaration describes the ABI. The project
-chooses the declaration files, the modules allowed to call them, and any
-native code to link. Review the code and headers before approving them.
-A native library runs with the program's privileges. The compiler can
-check a prototype but cannot prove that C respects a buffer's bounds or
-releases a borrowed address before returning.
+With `--ffi FILE`, `oseo run` and `oseo build` let a root project call
+synchronous C functions from JavaScript and TypeScript. A declaration
+describes the ABI. The registration file selects the declaration files, the
+modules allowed to call them, and any native code to link. Without the option,
+Oseo reads no registration file and the output of a build is unchanged.
+
+Review the code and headers before you register them. A native library runs
+with the program's privileges. The compiler can check a prototype but cannot
+prove that C respects a buffer's bounds or releases a borrowed address before
+returning.
+
+Bindings that an installed package declares are not available, with or without
+the option.
 
 
 A system function
 -----------------
 
-The [development test](../../tests/user-ffi-root.test.ts) passes
-`experimentalUserFfi: true` in the trusted composition and supplies
-`--ffi ffi.json` to `run` or `build`. For a system binding,
-*ffi.json* can contain just these lists.
+This project calls the C function `ldexp()` from the system's math library. Its
+registration file, *ffi.json*, needs two lists.
 
 ~~~~ json
 {
@@ -34,14 +33,7 @@ The [development test](../../tests/user-ffi-root.test.ts) passes
 }
 ~~~~
 
-All three files must exist. Paths are relative to the directory containing
-*ffi.json*. This directory defines the root. The files must be regular,
-have a single hard link and use their real paths. Paths through
-*node\_modules/*, nested packages, symbolic links and parent directories
-are refused. Only the listed importers can import raw bindings.
-
-In *math.ffi.d.ts*, declare the C function `ldexp()` under the name
-`scale()`.
+In *math.ffi.d.ts*, declare `ldexp()` under the name `scale()`.
 
 ~~~~ ts
 // @oseo-ffi-version 1
@@ -51,58 +43,87 @@ In *math.ffi.d.ts*, declare the C function `ldexp()` under the name
 export function scale(value: number, exponent: number): number;
 ~~~~
 
-The declaration supplies a virtual module at *math.ffi.js*. A real file
-there is an error. Both *main.ts* and *other.js* can use a named import
-and call it directly.
+The declaration supplies a virtual module at *math.ffi.js*. A real file there
+is an error. Both registered modules can use a named import and call it
+directly. This is *main.ts*:
 
-~~~~ js
+~~~~ ts
 import { scale as multiply } from "./math.ffi.js";
-console.log(multiply(2, 3)); // 16
+import { double } from "./other.js";
+
+console.log(multiply(2, 3), double(21)); // 16 42
 ~~~~
 
-Passing a string instead of a number raises `TypeError`. A fractional
-exponent raises `RangeError`. These checks apply equally in both files,
-even if a type annotation promises an integer. The adapter calls no
-JavaScript conversion hooks.
+And this is *other.js*:
 
-Use a local function to wrap a call. A raw binding cannot be saved as a
-value, re-exported, called with spread or optional chaining, used as a
-tag, or constructed. Neither `import type { scale }` nor
-`import { type scale }` loads a registered binding. If the import also
-names a value, the usual access checks apply. A dependency cannot import
-the binding or reach it through a wrapper. The same restriction applies to
-`import()`, even if the wrapper has already been imported statically.
+~~~~ js
+import { scale } from "./math.ffi.js";
+
+export function double(value) {
+  return scale(value, 1);
+}
+~~~~
+
+Pass the registration file to either command:
+
+~~~~ sh
+oseo run --ffi ffi.json main.ts
+oseo build --ffi ffi.json -o program main.ts
+~~~~
+
+Passing a string instead of a number raises `TypeError`. A fractional exponent
+raises `RangeError`. These checks apply equally in both files, even if a type
+annotation promises an integer. The adapter calls no JavaScript conversion
+hooks.
+
+The [system inventory](../../packages/compiler/src/ffi-inventory.ts) lists the
+system functions that Oseo accepts. A root project can bind `memcmp()`,
+`ldexp()`, and `frexp()` with their reviewed signatures. Any other function
+needs a static archive.
 
 
 Static archives
 ---------------
 
-The [system inventory](../../packages/compiler/src/ffi-inventory.ts)
-admits `memcmp()`, `ldexp()`, and `frexp()` with their reviewed
-signatures. For a project archive, add an `sdk` object to *ffi.json*.
-The following example shows the fields. Replace each placeholder with
-the lowercase SHA-256 digest of that file's bytes.
+To call your own C code, compile it into a static archive and add an `sdk`
+object to the registration file. In this example, *sdk/add.h* holds the
+declaration `int add_one(int);` and *add.c* defines the function:
+
+~~~~ c
+#include "sdk/add.h"
+
+int add_one(int n) {
+  return n + 1;
+}
+~~~~
+
+Build the archive and print the digests that the registration needs:
+
+~~~~ sh
+cc -O2 -c add.c -o add.o
+ar rcs sdk/add.a add.o
+sha256sum sdk/add.h sdk/add.a
+~~~~
+
+On macOS, use `shasum -a 256` in place of `sha256sum`. Put the two digests in
+*ffi.json*:
 
 ~~~~ json
 {
   "declarations": ["add.ffi.d.ts"],
-  "importers": ["main.ts", "other.js"],
+  "importers": ["main.ts"],
   "sdk": {
     "directory": "sdk",
     "id": "add-1",
     "target": "linux-x86_64-gnu",
-    "headers": [{ "name": "add.h", "sha256": "<header digest>" }],
-    "archives": [{ "name": "add.a", "sha256": "<archive digest>" }],
+    "headers": [{ "name": "add.h", "sha256": "HEADER_DIGEST" }],
+    "archives": [{ "name": "add.a", "sha256": "ARCHIVE_DIGEST" }],
     "deploymentDependencies": []
   }
 }
 ~~~~
 
-The directory must contain exactly the listed headers and self-contained
-archives. Choose an output path outside this directory. Each bound symbol
-needs one strong, unversioned definition.
-For example, *add.h* can declare `int add_one(int);` and *add.a* can
-define it. In *add.ffi.d.ts* the function then looks like this.
+The declaration in *add.ffi.d.ts* names the header in the SDK:
 
 ~~~~ ts
 // @oseo-ffi-version 2
@@ -112,32 +133,131 @@ define it. In *add.ffi.d.ts* the function then looks like this.
 export function inc(n: number): number;
 ~~~~
 
-The [declaration plan](../../PLAN-FFI.md#pilot-signature-notation) covers
-version 1. Version 2 also admits checked integer carriers, bounded byte
-ranges, scalar output slots and borrowed UTF-16. Never retain a borrowed
-address or reenter Oseo from a provider. Handles, completion, leases,
-C strings, formatting and private compiler operations stay internal.
+The SDK directory must contain exactly the listed headers and archives, and the
+archives must be self-contained. Write the output outside this directory. Each
+bound symbol needs one strong, unversioned definition. If a listed file's
+bytes change, the build fails until you update its digest.
 
-The [combination matrix](../evidence/ffi-rollout/COMBINATIONS.md) lists
-targets, build configurations, providers and deployment requirements.
-Only `executed` rows have native execution evidence. A `link-only` row
-can produce an image for inspection. A missing or `pending` row stops
-the build before any C tool runs.
 
-Both `build --emit-c` and `build --dump-mir` reject `--target`. The
-experiment checks the registration against the execution host in those
-modes. For example, a Linux x86-64 host cannot emit C for a manifest
-that selects a `linux-aarch64-musl` SDK. Use native executable mode with
-`build --target linux-aarch64-musl` to cross-link that project.
+Registration file
+-----------------
 
-The compiler builds each adapter separately against the staged runtime
-headers. It rebuilds these units even on a runtime archive cache hit.
-For `build --emit-c`, standard output holds the program alone. The
-compiler writes *user\_ffi\_0.c* beside *ffi.json* for the first
-declaration, *user\_ffi\_1.c* for the second, and so on, skipping modules
-with no value import. It refuses to overwrite a file. To link these
-units separately, use the same runtime headers and archive, stage SDK
-headers under *oseo-sdk/* and link the approved archives in order.
+The file is one JSON object without comments. Its directory is the root of the
+project, and every path in it is relative to that directory.
+
+| Field          | Required | Value                                              |
+| -------------- | -------- | -------------------------------------------------- |
+| `declarations` | Yes      | Nonempty list of _\*.ffi.d.ts_ paths               |
+| `importers`    | Yes      | Nonempty list of modules that may import a binding |
+| `sdk`          | No       | The headers and static archives to link            |
+
+An `sdk` object needs all six of its fields:
+
+| Field                    | Value                                               |
+| ------------------------ | --------------------------------------------------- |
+| `directory`              | Path of the directory with the headers and archives |
+| `id`                     | A name for this SDK, such as `add-1`                |
+| `target`                 | The one native target that the archives are for     |
+| `headers`                | List of objects with `name` and `sha256`            |
+| `archives`               | The same kind of list, in link order                |
+| `deploymentDependencies` | List of what the program needs on its host, or `[]` |
+
+`sha256` is the lowercase hexadecimal SHA-256 digest of the file's bytes.
+
+An unknown field at any level fails the build with `OSEO3002`, so a misspelled
+or newer field is never ignored. The format has no version field while it is
+experimental.
+
+Each declaration and importer must be a regular file with a single hard link,
+registered by its real path. Paths through *node\_modules/*, nested packages,
+symbolic links, and parent directories are refused.
+
+
+Declarations
+------------
+
+The comments above each function give the C header, the symbol, and the ABI.
+Version 1 accepts `int`, `double`, and `size_t` parameters, read-only
+`bytes[name]` buffers, and `int`, `double`, or `void` results. The
+[pilot notation](../../PLAN-FFI.md#pilot-signature-notation) describes it in
+full.
+
+Version 2 also accepts these descriptors:
+
+ -  [Integers](../evidence/ffi-rollout/F4-03.md): the fixed-width C types,
+    `unsigned int`, `ssize_t`, and `off_t`. `int64_t` and `uint64_t` use
+    `bigint` unless the descriptor adds `as safe`; the others use `number`.
+ -  [Byte ranges](../evidence/ffi-rollout/F4-04.md): `in`, `out`, or `inout`
+    before `bytes[name]` or `ubytes[name]`, for an `ArrayBuffer` or a
+    `Uint8Array`.
+ -  [Output slots](../evidence/ffi-rollout/F4-05.md): `out int` and other
+    scalars. The call returns an array with the C result first. A `status`
+    result returns the slots only when C returns zero.
+ -  [UTF-16 text](../evidence/ffi-rollout/F4-06.md): `utf16[name]` lends the
+    string's code units to C.
+
+The name in brackets is the `size_t` parameter that bounds the range. For
+example, `(in ubytes[size], size_t) -> int` describes a C function that takes
+a `const unsigned char *` and a `size_t`.
+
+A provider must not retain a borrowed address or call back into Oseo. The
+compiler refuses descriptors for handles, completion, leases, C strings, and
+formatting, which only the runtime can use.
+
+
+Calls and imports
+-----------------
+
+Use a local function to wrap a call. A raw binding cannot be saved as a value,
+re-exported, called with spread or optional chaining, used as a tag, or
+constructed. Neither `import type { scale }` nor `import { type scale }` loads
+a registered binding. If the import also names a value, the usual access checks
+apply.
+
+Only the listed importers can import a binding. A dependency cannot import it
+or reach it through a wrapper. No module, listed or not, can use `import()` to
+load a binding or a module that leads to one, even if that module has already
+been imported statically.
+
+
+Targets and output
+------------------
+
+The [combination matrix](../evidence/ffi-rollout/COMBINATIONS.md) lists the
+targets, build configurations, and providers that Oseo accepts, with what each
+one adds to the program's deployment requirements. Programs for
+`linux-x86_64-gnu` and `macos-aarch64` have native execution evidence. Those
+for `linux-aarch64-musl` were only linked and inspected. A combination that is
+missing from the matrix, or still awaits evidence, stops the build before any C
+tool runs.
+
+An SDK belongs to one target, so a build for another target refuses it. Use a
+separate registration file for each target. A build with an SDK also refuses to
+start while variables such as `SDKROOT`, `CPATH`, or `LIBRARY_PATH` are set,
+because they could change what the C tools read.
+
+Both `build --emit-c` and `build --dump-mir` reject `--target` and check the
+registration against the execution host. For example, on a Linux x86-64 host,
+`build --emit-c` refuses a registration that selects a `linux-aarch64-musl` SDK.
+Use `build --target linux-aarch64-musl` to cross-link that project.
+
+The compiler builds each adapter separately against the staged runtime headers.
+It rebuilds these units even on a runtime archive cache hit. For
+`build --emit-c`, standard output holds the program alone. The compiler writes
+*user\_ffi\_0.c* beside the registration file for the first declaration,
+*user\_ffi\_1.c* for the second, and so on, skipping modules with no value
+import. It refuses to overwrite a file. To link these units separately, use the
+same runtime headers and archive, stage SDK headers under *oseo-sdk/*, and link
+the approved archives in order.
+
+
+Embedders
+---------
+
+A program that calls `runNativeCli()` or `executeCliInvocation()` refuses
+`--ffi` with `OSEO3002` until its composition passes
+`experimentalUserFfi: true`. The embedder must trust the project that supplies
+the registration file.
 
 
 Approval file for package bindings

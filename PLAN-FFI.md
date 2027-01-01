@@ -715,6 +715,8 @@ Pilot and rollout
     missing or unapproved inputs before running C tools. Compile and link
     from the same verified snapshot. Check archives for symbols that can
     collide with the runtime or the target's system libraries.
+    [F6-05](./docs/evidence/ffi-rollout/F6-05.md) opened the preview in the
+    published CLI as an experiment.
 7.  Extend the preview to installed packages after the resolver and
     first installed ESM checkpoint in [*PLAN-PKG.md*](./PLAN-PKG.md)
     land. The [package FFI decisions][package-ffi-decisions] define

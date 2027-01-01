@@ -15,8 +15,9 @@ support. To use an existing Zig installation, pass `--zig PATH` to
 `oseo build` or `oseo run`. Help, version, completion, and text-only output
 do not download Zig.
 
-[Root-project FFI](./ffi.md) is experimental. The preview is closed, so
-the released CLI hides `--ffi FILE` and refuses it with `OSEO3002`.
+[Root-project FFI](./ffi.md) is experimental. Pass `--ffi FILE` to
+`oseo run` or `oseo build` to register C functions that the project can call.
+Help names the experiment but does not list the option.
 
 
 Command syntax
@@ -63,6 +64,7 @@ shell completion script with `oseo completion bash` (or
 | ---------------------------- | -------------------------------------------- |
 | `--dump-mir`                 | Print Oseo's textual MIR without compiling C |
 | `--emit-c`                   | Print the generated C11 translation unit     |
+| `--ffi FILE`                 | Register C bindings (experimental)           |
 | `-o PATH`, `--output PATH`   | Retain a native executable at PATH           |
 | `--build-config CONFIG`      | Select checked or optimized native output    |
 | `--module`                   | Compile the source as an ECMAScript module   |
@@ -383,6 +385,7 @@ The current diagnostic classes are:
 | `OSEO1001` | Valid syntax is outside the current language profile |
 | `OSEO2001` | Execution crossed a defined runtime boundary         |
 | `OSEO3001` | The host could not provide a required capability     |
+| `OSEO3002` | Root-project FFI registration or use was refused     |
 
 An unreadable source file, a toolchain process that cannot start, or a failed
 native host workflow produces `OSEO3001`. Oseo reports an owned diagnostic

@@ -48,8 +48,9 @@ On 2026-12-29 the [maintainer](./docs/evidence/ffi-rollout/STATUS.md)
 chose `--ffi FILE` for the
 [experimental root-project FFI](./docs/using/ffi.md). The option selects
 a registration manifest for `run`, its root shortcut, and `build`. Help
-labels FFI experimental without listing the option. The released CLI
-refuses it with `OSEO3002` until F6-05 opens the preview.
+labels FFI experimental without listing the option. The published npm
+package and the standalone archives accept it. An embedder of the CLI must
+enable it in its composition, and is refused with `OSEO3002` otherwise.
 
 
 Original boundary
