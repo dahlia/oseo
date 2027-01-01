@@ -1130,6 +1130,12 @@ export interface FfiReviewedBinding {
   readonly wrappers: readonly string[];
 }
 
+/** The text of a listing, for a person to review. */
+export interface FfiReview {
+  readonly kind: "review";
+  readonly text: string;
+}
+
 /**
  * List what one build observed, for a person to review: each wrapper, and
  * each binding with its owner. A record is spelled as the approval file
@@ -1138,40 +1144,81 @@ export interface FfiReviewedBinding {
  * The result is not an approval and {@link parseFfiApproval} refuses it.
  * It names no format version, and an SDK of the project stands with the one
  * version observed, where an approval has the range that a person chooses.
+ * Records that no approval file could hold together are refused as the
+ * reader of that file refuses them.
  */
 export function formatFfiReview(
   bindings: readonly FfiReviewedBinding[],
   wrappers: readonly PackageFfiIdentity[],
-): string {
+): FfiReview | FfiApprovalRefusal {
   const identities = new Map<string, PackageFfiIdentity>(
     [...wrappers, ...bindings.map(({ observed }) => observed.instance)].map(
       (identity) => [identity.instancePath, identity],
     ),
   );
-  return layOut({
-    observed: [...identities.values()]
-      .toSorted((a, b) => compareText(a.instancePath, b.instancePath))
-      .map((identity) =>
-        plainPackage(
-          identity,
-          bindings
-            .filter(
-              ({ observed }) =>
-                observed.instance.instancePath === identity.instancePath,
-            )
-            .toSorted((a, b) =>
-              compareText(bindingKey(a.observed), bindingKey(b.observed)),
-            )
-            .map(({ observed, wrappers: through }) =>
-              plainBinding(
-                observed,
-                plainObservedInputs(observed.nativeInputs),
-                through,
-              ),
+  const packages = [...identities.values()].toSorted((a, b) =>
+    compareText(a.instancePath, b.instancePath),
+  );
+  const owned = (identity: PackageFfiIdentity) =>
+    bindings
+      .filter(
+        ({ observed }) =>
+          observed.instance.instancePath === identity.instancePath,
+      )
+      .toSorted((a, b) =>
+        compareText(bindingKey(a.observed), bindingKey(b.observed)),
+      );
+  if (packages.length > 0) {
+    // A person can copy the records only if some file can hold them all, and
+    // the reader decides that. Any range stands in for the one to choose.
+    const held = parseFfiApproval(
+      new TextEncoder().encode(
+        formatFfiApproval(
+          packages.map((identity) => ({
+            ...identity,
+            bindings: owned(identity).map(
+              ({ observed, wrappers: through }) => ({
+                declaration: observed.declaration,
+                binding: observed.binding,
+                target: observed.target,
+                provider: observed.provider,
+                linkKind: observed.linkKind,
+                symbol: observed.symbol,
+                symbolVersion: observed.symbolVersion,
+                nativeInputs:
+                  observed.nativeInputs?.owner === "project"
+                    ? {
+                        owner: "project",
+                        sdk: observed.nativeInputs.sdk,
+                        versions: { atLeast: "0", below: "1" },
+                        deploymentDependencies:
+                          observed.nativeInputs.deploymentDependencies,
+                      }
+                    : observed.nativeInputs,
+                wrappers: through,
+              }),
             ),
+          })),
         ),
       ),
+    );
+    if (held.kind === "refused") return held;
+  }
+  const listing = layOut({
+    observed: packages.map((identity) =>
+      plainPackage(
+        identity,
+        owned(identity).map(({ observed, wrappers: through }) =>
+          plainBinding(
+            observed,
+            plainObservedInputs(observed.nativeInputs),
+            through,
+          ),
+        ),
+      ),
+    ),
   });
+  return { kind: "review", text: listing };
 }
 
 function parse(bytes: Uint8Array): FfiApproval {

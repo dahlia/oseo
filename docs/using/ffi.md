@@ -455,10 +455,10 @@ points needs it.
 `oseo build --dump-ffi` lists the package bindings that the module graph
 reaches, and nothing else. It requires `--ffi`, and accepts `--target` because
 an approval covers one target. It runs no package code and no C compiler, and
-writes only to standard output. It does not read the approval file, so the list
-is the same before and after an approval. A graph that no approval could admit,
-such as one with an `import()` of a wrapper, is refused as in a build. Without
-a package binding the list is empty.
+writes only to standard output. It does not consult the approval file, so the
+list is the same before and after an approval. A graph that no approval could
+admit, such as one with an `import()` of a wrapper, is refused. Without a
+package binding the list is empty.
 
 
 Embedders

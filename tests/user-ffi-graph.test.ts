@@ -627,6 +627,33 @@ test(
       }
       await unchanged();
 
+      // Two paths that differ only in case cannot be approved together. A
+      // file system that does not tell them apart has only one of them.
+      if (process.platform === "linux") {
+        for (const name of ["foo", "Foo"]) {
+          const source = join(app, "ws", name);
+          const installed = join(modules, name === "foo" ? "lower" : "upper");
+          await write(source, {
+            "package.json": JSON.stringify({
+              name: installed.endsWith("lower") ? "lower" : "upper",
+              version: "1.0.0",
+              type: "module",
+              exports: "./index.js",
+            }),
+            "index.js": 'import "counter";\n',
+          });
+          await symlink(source, installed);
+        }
+        await write(app, { "main.ts": 'import "lower";\n' });
+        assert.match((await review()).stdout, /"ws\/foo"/u);
+        await write(app, { "main.ts": 'import "lower";\nimport "upper";\n' });
+        await refuses(
+          review,
+          join(app, "main.ts"),
+          /No approval file can hold the packages\..*differ only in case/u,
+        );
+      }
+
       // A name that could hide text is shown by its numbers.
       await cp(join(modules, "counter"), join(modules, "caf\u00e9"), {
         recursive: true,

@@ -833,13 +833,19 @@ export function withPackageFfi(ffi: UserFfi, runtime: RuntimeInput): UserFfi {
         };
       });
       const { through, wrappers } = examined?.judge ?? {};
-      return formatFfiReview(
+      const listing = formatFfiReview(
         Array.from(through ?? [], ([observed, paths]) => ({
           observed,
           wrappers: [...paths],
         })),
         [...(wrappers?.values() ?? [])],
       );
+      if (listing.kind === "review") return listing.text;
+      const message =
+        "No approval file can hold the packages. " + listing.message;
+      if (examined == null) throw new Error(message);
+      const { request } = examined.covered;
+      throw new RegistrationError(at(request, request.referrer.id, message));
     },
   };
 

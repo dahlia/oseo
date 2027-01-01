@@ -457,6 +457,12 @@ const mutations: readonly Mutation[] = [
     test: review,
   },
   {
+    check: "F7-04: a review refuses records that no file could hold",
+    file: approval,
+    edits: [['if (held.kind === "refused") return held;', ""]],
+    test: review,
+  },
+  {
     check: "F7-04: an approval that the build did not use is named",
     file: cli,
     edits: [
