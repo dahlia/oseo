@@ -1172,6 +1172,64 @@ test("supplied FFI user inputs can have an unused file identity", async () => {
   assert.ok(invalid.stderr.includes(entryUrl.href));
 });
 
+test("a supplied input with a rounded number is told apart", async () => {
+  const declaration = new URL("bytes.ffi.d.ts", entryUrl);
+  const prelude = new URL("prelude.js", mainModuleUrl);
+  const rounded = Number(0x1234_0000_0001_2345n);
+  const entryText = "declare const own: 1;";
+  const invoke = (ambiguous: string, diskText: string | undefined) => {
+    const state = fixture(entrySource);
+    return runNativeCli(
+      {
+        args: [
+          "build",
+          "--emit-c",
+          "--module",
+          "--script",
+          prelude.href,
+          mainModuleUrl,
+        ],
+        source: "export {};",
+        scriptSource: "0;",
+        version: "0.0.0",
+      },
+      {
+        ...state.host,
+        describeFile: async (path) => ({
+          device: 1,
+          inode:
+            path === fileURLToPath(declaration) || path === ambiguous
+              ? rounded
+              : 2,
+          realPath: path,
+          size: 1,
+          modifiedAtMilliseconds: 0,
+        }),
+        async readTextFile(path) {
+          if (path === fileURLToPath(declaration)) return entryText;
+          if (path === ambiguous && diskText != null) return diskText;
+          throw new Error("permission denied");
+        },
+      },
+      state.toolchain,
+      undefined,
+      { runtime: ffiRuntimeForUrl(declaration) },
+    );
+  };
+  for (const input of [mainModuleUrl, prelude]) {
+    const path = fileURLToPath(input);
+    // eslint-disable-next-line no-await-in-loop -- Check each guarded input.
+    const distinct = await invoke(path, "0;");
+    assert.equal(distinct.exitStatus, 0, distinct.stderr);
+    for (const diskText of [entryText, undefined]) {
+      // eslint-disable-next-line no-await-in-loop -- Independent examples.
+      const shared = await invoke(path, diskText);
+      assert.equal(shared.exitStatus, 1);
+      assert.match(shared.stderr, /so it cannot be checked/u);
+    }
+  }
+});
+
 test("disk entry and prelude consume only identity-checked text", async () => {
   const state = fixture(entrySource);
   const declaration = new URL("bytes.ffi.d.ts", entryUrl);
