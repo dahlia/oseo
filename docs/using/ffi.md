@@ -90,10 +90,11 @@ object to the registration file. In this example, *sdk/add.h* holds the
 declaration `int add_one(int);` and *add.c* defines the function:
 
 ~~~~ c
+#include <limits.h>
 #include "sdk/add.h"
 
 int add_one(int n) {
-  return n + 1;
+  return n < INT_MAX ? n + 1 : n;
 }
 ~~~~
 
@@ -185,8 +186,10 @@ full.
 Version 2 also accepts these descriptors:
 
  -  [Integers](../evidence/ffi-rollout/F4-03.md): the fixed-width C types,
-    `unsigned int`, `ssize_t`, and `off_t`. `int64_t` and `uint64_t` use
-    `bigint` unless the descriptor adds `as safe`; the others use `number`.
+    `unsigned int`, `size_t`, `ssize_t`, and `off_t`. `int64_t` and `uint64_t`
+    use `bigint` unless the descriptor adds `as safe`. `size_t`, `ssize_t`, and
+    `off_t` use `number` unless it adds `as bigint`. The others always use
+    `number`.
  -  [Byte ranges](../evidence/ffi-rollout/F4-04.md): `in`, `out`, or `inout`
     before `bytes[name]` or `ubytes[name]`, for an `ArrayBuffer` or a
     `Uint8Array`.
