@@ -868,7 +868,7 @@ function guardPrivateRuntimeEntries(
       // Either side without an identity could be the same file under
       // another name, so the import is refused rather than guessed at.
       if (entry === false) return await loader.load(canonicalId, referrer);
-      if (known == null) return unidentified();
+      if (known == null || entries.includes(undefined)) return unidentified();
       // Two rounded numbers that agree leave the text to tell them apart. An
       // import is judged by the text that the loader read, so a file replaced
       // in between cannot slip through. A primary input was read before.

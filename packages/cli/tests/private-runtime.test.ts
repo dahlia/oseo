@@ -1440,6 +1440,72 @@ test("an import with a rounded number is told apart by its text", async () => {
   }
 });
 
+test("a rounded number is compared with every private entry", async () => {
+  const rounded = Number(0x1234_0000_0001_2345n);
+  const secondUrl = new URL("second-entry.ts", entryUrl);
+  const secondPath = fileURLToPath(secondUrl);
+  const secondSource = `${entrySource}// The second entry.\n`;
+  const importWith = async (loadedText: string, secondIsKnown = true) => {
+    const state = fixture(entrySource);
+    let loads = 0;
+    const result = await runModule(
+      state,
+      'import "./other.mjs";\n',
+      {
+        getRuntimeInput: () => ({
+          ...defaultComponents.runtime.getRuntimeInput(),
+          generatedInputs: [
+            entry,
+            {
+              ...entry,
+              name: "runtime_private_second_entry.c",
+              symbol: "oseo_private_entry_second",
+              url: secondUrl,
+            },
+          ],
+        }),
+      },
+      {
+        ...state.host,
+        describeFile: async (path) => {
+          const described = await state.host.describeFile?.(path);
+          if (described == null) return undefined;
+          if (path === secondPath && !secondIsKnown) return undefined;
+          return [entryPath, secondPath, otherModulePath].includes(path)
+            ? { ...described, inode: rounded }
+            : described;
+        },
+        async readTextFile(path) {
+          if (String(path) === pathToFileURL(otherModulePath).href) {
+            loads += 1;
+            return loadedText;
+          }
+          if (path === entryPath) return entrySource;
+          if (path === secondPath || String(path) === secondUrl.href) {
+            return secondSource;
+          }
+          return await state.host.readTextFile(path);
+        },
+      },
+    );
+    return { loads, result };
+  };
+  const { result: distinct } = await importWith("export {};\n");
+  assert.equal(distinct.exitStatus, 0, distinct.stderr);
+  // An entry that cannot be identified settles the refusal without a read.
+  for (const [text, known, reads] of [
+    [entrySource, true, 1],
+    [secondSource, true, 1],
+    ["export {};\n", false, 0],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- Independent examples.
+    const { loads, result: shared } = await importWith(text, known);
+    assert.equal(shared.exitStatus, 1);
+    assert.match(shared.stderr, /so it cannot be checked/u);
+    assert.equal(loads, reads);
+  }
+});
+
 test("duplicate FFI declarations identify the repeated source", async () => {
   const state = fixture(entrySource);
   const repeated = new URL("repeated.ffi.d.ts", entryUrl);
