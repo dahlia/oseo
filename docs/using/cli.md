@@ -17,7 +17,8 @@ do not download Zig.
 
 [Calling C functions](./ffi.md) is experimental. Pass `--ffi FILE` to
 `oseo run` or `oseo build` to register the functions that the project can call.
-`oseo build --dump-ffi` lists the bindings of installed packages for review.
+`oseo build --dump-ffi` lists the bindings from installed packages that a build
+would use, for review.
 
 
 Command syntax
