@@ -1403,7 +1403,7 @@ test("an import with a rounded number is told apart by its text", async () => {
   const importWith = (
     inode: number,
     entryText: string | undefined,
-    loadedText = otherText,
+    loadedText: string | null = otherText,
   ) => {
     const state = fixture(entrySource);
     return runModule(state, 'import "./other.mjs";\n', privateRuntime, {
@@ -1416,7 +1416,10 @@ test("an import with a rounded number is told apart by its text", async () => {
       },
       readTextFile: async (path) => {
         if (path === otherModulePath) return otherText;
-        if (String(path) === otherModuleUrl) return loadedText;
+        if (String(path) === otherModuleUrl) {
+          if (loadedText == null) throw new Error("permission denied");
+          return loadedText;
+        }
         if (path !== entryPath) return await state.host.readTextFile(path);
         if (entryText == null) throw new Error("permission denied");
         return entryText;
@@ -1427,6 +1430,9 @@ test("an import with a rounded number is told apart by its text", async () => {
   assert.equal(distinct.exitStatus, 0, distinct.stderr);
   const neighbor = await importWith(rounded, entrySource);
   assert.equal(neighbor.exitStatus, 0, neighbor.stderr);
+  const unread = await importWith(rounded, entrySource, null);
+  assert.equal(unread.exitStatus, 1);
+  assert.match(unread.stderr, /The module source could not be read/u);
   // The last file is replaced by the entry before the loader reads it.
   for (const [entryText, loadedText] of [
     [otherText, otherText],
