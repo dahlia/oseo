@@ -101,9 +101,10 @@ as already available.
 The mise pnpm dependency provider checks the root and package manifests,
 *pnpm-workspace.yaml*, and *pnpm-lock.yaml* before every `mise run`. It
 performs a frozen install only when the inputs have changed or *node\_modules/*
-is missing. Run `mise deps` to synchronize dependencies without starting a
-repository task. Do not add task-level install dependencies that duplicate this
-provider.
+is missing. In CI, *tools/install-dependencies.ts* repeats an install whose
+download failed, for up to 6.5 minutes; elsewhere the first failure is final.
+Run `mise deps` to synchronize dependencies without starting a repository task.
+Do not add task-level install dependencies that duplicate this provider.
 
 The workspace uses this toolchain:
 

@@ -45,7 +45,7 @@ sources = [
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
 ]
-run = "pnpm install --frozen-lockfile"
+run = "node tools/install-dependencies.ts"
 
 [tasks.build]
 description = "Build every npm package as validated ESM"
