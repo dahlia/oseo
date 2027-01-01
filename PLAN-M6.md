@@ -313,8 +313,12 @@ linked artifacts, runtime support layer, and dynamic execution engine.
 
 Long-running group workloads also record live and peak memory, allocation
 rate, collection pauses, and tail latency through [*PLAN-GC.md*](./PLAN-GC.md).
-Those observations may open a collector investigation; no M6 group selects a
-collector by itself.
+Keep representative service inputs apart from the workloads used to
+choose [runtime candidates](./PLAN-PERF.md#combined-workloads).
+Synthetic queues, timers and buffers can expose leaks early. They cannot
+satisfy the M6 workload requirement for a nursery probe. Record survival
+again after any allocation reductions before attributing a pause to the
+collector. No M6 group selects a collector by itself.
 
 
 Delivery order

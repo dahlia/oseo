@@ -16,11 +16,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type { CompilerHost } from "@oseo/compiler";
 import { readFile } from "node:fs/promises";
 
 // The SEA build substitutes these file-backed distribution adapters.
-export { createNodeHost } from "@oseo/host";
 export { cRuntimeProvider } from "@oseo/runtime-c";
+
+/** Read a runtime asset through the host used for the build. */
+export function readRuntimeAsset(
+  host: CompilerHost,
+  url: URL,
+): Promise<string> {
+  return host.readTextFile(url);
+}
 
 /** Read the version stamped into the CLI package manifest. */
 export async function readCliVersion(): Promise<string> {

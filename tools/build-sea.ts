@@ -67,7 +67,6 @@ function sourceBundle(version: string): Rolldown.Plugin {
       if (id !== virtualAdapter) return;
       return `
 import { getAsset } from "node:sea";
-import { createNodeHost as createFileHost } from "@oseo/host";
 const runtime = ${JSON.stringify({
         abiVersion: runtime.abiVersion,
         assets: runtime.assets.map(({ kind, name }) => ({ kind, name })),
@@ -81,16 +80,10 @@ export const cRuntimeProvider = {
   getRuntimeInput: () => ({ abiVersion: runtime.abiVersion, assets }),
 };
 export const readCliVersion = () => ${JSON.stringify(version)};
-export function createNodeHost(options) {
-  const host = createFileHost(options);
-  return {
-    ...host,
-    async readTextFile(path) {
-      const name = path instanceof URL ? keys.get(path.href) : undefined;
-      if (name != null) return getAsset(name, "utf8");
-      return await host.readTextFile(path);
-    },
-  };
+export async function readRuntimeAsset(host, url) {
+  const name = keys.get(url.href);
+  if (name != null) return getAsset(name, "utf8");
+  return await host.readTextFile(url);
 }
 `;
     },

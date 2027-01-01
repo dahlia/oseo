@@ -131,6 +131,13 @@ the behavior used to enumerate roots. A backend owns only its encoding of the
 compiler-provided root and safepoint facts. Adding a backend neither forks the
 heap nor requires a collector rewrite.
 
+For the [numeric](./PLAN-PERF.md#numeric-representations-n1) and
+[ownership](./PLAN-GC.md#ownership-and-storage-reuse) experiments, MIR
+will need to record range facts, guards, borrows and transfers. A backend must
+preserve operation-by-operation rounding, root visibility and the point
+where a miss rejoins generic code. It cannot infer ownership from a
+register's last use or repeat an observable conversion.
+
 ### Toolchain boundary
 
 A backend produces an explicit artifact or an explicit request for a separate
