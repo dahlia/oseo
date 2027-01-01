@@ -17,7 +17,6 @@ do not download Zig.
 
 [Root-project FFI](./ffi.md) is experimental. Pass `--ffi FILE` to
 `oseo run` or `oseo build` to register C functions that the project can call.
-Help names the experiment but does not list the option.
 
 
 Command syntax

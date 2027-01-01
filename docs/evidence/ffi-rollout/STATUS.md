@@ -75,7 +75,9 @@ Maintainer decisions of 2026-12-29
 ----------------------------------
 
 The maintainer chose `--ffi FILE` for [F6-03](./F6-03.md). Root-project
-FFI is experimental. Help says so without listing the option.
+FFI is experimental. A
+[later decision](./F6-05.md#maintainer-decisions-of-2027-01-01) has help list
+the option with that label.
 
 The maintainer also settled the gates that the work graph lists under
 [blocked steps](./WORK-GRAPH.md#blocked-steps) as follows.

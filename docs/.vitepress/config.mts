@@ -187,6 +187,7 @@ const config = withMermaid(
             { text: "Installation", link: "/using/install" },
             { text: "Examples", link: "/using/examples" },
             { text: "CLI reference", link: "/using/cli" },
+            { text: "C functions (experimental)", link: "/using/ffi" },
             { text: "Supported features", link: "/using/features" },
           ],
         },

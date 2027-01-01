@@ -260,8 +260,8 @@ Embedders
 
 A program that calls `runNativeCli()` or `executeCliInvocation()` refuses
 `--ffi` with `OSEO3002` until its composition passes
-`experimentalUserFfi: true`. The embedder must trust the project that supplies
-the registration file.
+`experimentalUserFfi: true`. Its help lists the option either way. The embedder
+must trust the project that supplies the registration file.
 
 
 Approval file for package bindings
