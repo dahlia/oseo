@@ -19,10 +19,12 @@ for kind in normal worse; do
         print $1, substr($3, 2)
     }' | sort > toy.watch
     OBSERVE=toy.watch ./toy 2> "$kind.rows"
-    diff -u - "$kind.rows" <<ROWS
-1 callback $bytes $depth
-1 peak $peak $steps
-2 callback $bytes $depth
-2 peak $peak $steps
-ROWS
+    awk -v bytes="$bytes" -v depth="$depth" -v peak="$peak" -v steps="$steps" '
+        BEGIN {
+            for (i = 1; i <= 3000; ++i) {
+                print i, "callback", bytes, depth
+                print i, "peak", peak, steps
+            }
+        }
+    ' | diff -u - "$kind.rows"
 done

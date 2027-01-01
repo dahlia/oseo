@@ -5,8 +5,9 @@
 .p2align 2
 _main:
     stp x29, x30, [sp, #-16]!
+    .rept 3000
     bl _dispatch
-    bl _dispatch
+    .endr
     ldp x29, x30, [sp], #16
     mov w0, #0
     ret

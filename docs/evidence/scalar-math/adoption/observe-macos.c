@@ -35,8 +35,14 @@ static void check(kern_return_t result) {
  * BCR: all four instruction bytes, user mode, enabled. */
 static void arm(int stepping) {
     arm_debug_state64_t state = {0};
-    if (stepping) state.__mdscr_el1 = 1;
-    else {
+    if (stepping) {
+        /* Switching directly to SS can lose the step after the first
+         * instruction on M1. Clear the hardware breakpoint first. */
+        if (!steps)
+            check(thread_set_state(target, ARM_DEBUG_STATE64,
+                (thread_state_t)&state, ARM_DEBUG_STATE64_COUNT));
+        state.__mdscr_el1 = 1;
+    } else {
         state.__bvr[0] = addresses[0];
         state.__bcr[0] = (15 << 5) | (2 << 1) | 1;
     }
