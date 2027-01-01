@@ -61,14 +61,16 @@ The [`math-scalar` candidate](../scalar-math/README.md) is the first built-in to
 meet the frozen limits through a generated adapter on `linux-x86_64-gnu`. Its
 two scalar entries charge no slot, and its binding uses the `uint32_t` result of
 [F4-03](./F4-03.md). The runtime package has used the bodies since runtime ABI
-`m5-172`, under an [adoption protocol](../scalar-math/adoption/README.md) whose
-limits it met, including the timing limits measured on an exclusive host. The
-tests passed on `macos-aarch64` in `checked` and `optimized` builds, and the
-full local gate passed with it at commits `5130569c7`, `e4047621d`, and
-`b2810e030`. `G-STAGE1` still needs the unit's stack figures on
-`macos-aarch64`, because the
-[attempt's protocol](../scalar-math/PROTOCOL.md#what-stays-open) requires them
-before a preview opens.
+`m5-172`. It met the [adoption limits](../scalar-math/adoption/README.md) on
+Linux, including timing on an exclusive host. The tests passed on
+`macos-aarch64` in `checked` and `optimized` builds. The full local gate passed
+at commits `5130569c7`, `e4047621d`, and `b2810e030`.
+
+The [macOS stack comparison](../scalar-math/adoption/MACOS-STACK.md#result)
+failed `peak-stack` in 19 of 1,374 pairs. In the optimized mixed program with
+ordinary collection, dispatch 22 used 896 bytes against 576 in C. The
+[attempt's protocol](../scalar-math/PROTOCOL.md#what-stays-open) requires a
+pass before a preview opens. Keep the control while `G-STAGE1` stays open.
 
 
 Maintainer decisions of 2026-12-29

@@ -8,10 +8,11 @@ an exclusive host. `Math.round()` and `Math.sign()` moved with them, because the
 [`math-scalar` unit](../runtime-type2/UNITS.md#math-scalar) is judged whole, but
 their bodies call no provider.
 
-This attempt did not open a preview by itself. The
-[adoption record](./adoption/README.md) has the later results: the timing
-limits, native execution on `macos-aarch64`, and the full gates have passed, and
-the bodies are the default. Stack figures on `macos-aarch64` are still open.
+This attempt did not open a preview. The [adoption record](./adoption/README.md)
+covers the later passes on timing, native execution on `macos-aarch64`, and the
+full gates. The bodies became the default on the integration branch. The
+[macOS stack comparison](./adoption/MACOS-STACK.md#result) then failed
+`peak-stack`.
 
 The [screen](./SCREEN.md) and the [protocol](./PROTOCOL.md) were committed at
 `a511ab52`, before the candidate was written. The candidate is `b42b4029`. It
