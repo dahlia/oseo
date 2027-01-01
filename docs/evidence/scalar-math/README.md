@@ -8,8 +8,10 @@ an exclusive host. `Math.round()` and `Math.sign()` moved with them, because the
 [`math-scalar` unit](../runtime-type2/UNITS.md#math-scalar) is judged whole, but
 their bodies call no provider.
 
-This does not open a preview. Native execution on `macos-aarch64`, the timing
-limits, and the full gates are open, and the C helpers remain the default.
+This attempt did not open a preview by itself. The
+[adoption record](./adoption/README.md) has the later results: the timing
+limits, native execution on `macos-aarch64`, and the full gates have passed, and
+the bodies are the default. Stack figures on `macos-aarch64` are still open.
 
 The [screen](./SCREEN.md) and the [protocol](./PROTOCOL.md) were committed at
 `a511ab52`, before the candidate was written. The candidate is `b42b4029`. It
@@ -151,8 +153,8 @@ The first drafts of *failures.c* set the wrong attempt number, because
 discarded. The driver was corrected without a change to the candidate.
 
 
-What is open
-------------
+What was open after this attempt
+--------------------------------
 
  -  Behavior, callback stack, and peak stack on `macos-aarch64`. The observer is
     specific to Linux on x86-64, so that host needs another one.

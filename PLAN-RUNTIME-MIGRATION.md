@@ -256,12 +256,13 @@ binding uses a step 4 descriptor. If no attempt qualifies, both previews stay
 pending and this stage stays open.
 
 The [`math-scalar` attempt](./docs/evidence/scalar-math/README.md) meets every
-frozen limit that `linux-x86_64-gnu` can judge on a shared host, and so does its
-[packaged form](./docs/evidence/scalar-math/adoption/README.md). The default
-runtime uses the TypeScript bodies from `m5-172` while the timing limits and an
-`optimized` run on `macos-aarch64` are open. Until they pass, the unit is not
-adopted, its C control stays in the tests, and the previews stay pending. If a
-limit fails, the C helpers return.
+frozen limit on `linux-x86_64-gnu` that needs no exclusive host, and its
+[packaged form](./docs/evidence/scalar-math/adoption/README.md) meets all of
+them there, including the timing limits measured on an exclusive host. The
+unit's tests also passed on `macos-aarch64`, so the TypeScript bodies are
+adopted from `m5-172`. The previews stay pending until the attempt's stack
+figures exist for `macos-aarch64`, and the C control stays in the tests until
+then.
 
 ### Migrate Type 3 in dependency order
 

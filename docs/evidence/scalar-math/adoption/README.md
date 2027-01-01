@@ -2,12 +2,12 @@ Math-scalar adoption record
 ===========================
 
 The packaged [`math-scalar` unit](../../runtime-type2/UNITS.md#math-scalar)
-meets every limit of the [adoption protocol](./PROTOCOL.md) that
-`linux-x86_64-gnu` can judge on a shared host. The default runtime therefore
-uses the TypeScript bodies from runtime ABI `m5-172`. The unit is not adopted
-yet. The call cost and the cold and warm build limits are open, because they
-need an exclusive host. If one of them fails, the change is reverted and the C
-helpers return.
+meets every limit of the [adoption protocol](./PROTOCOL.md), including the
+[timing limits](#timing) on an exclusive host. The unit is adopted: the default
+runtime uses the TypeScript bodies from runtime ABI `m5-172`. The C control
+stays in the tests until the stack use on `macos-aarch64` has been compared
+with it; the [attempt's protocol](../PROTOCOL.md#what-stays-open) requires that
+comparison before a preview opens.
 
 The unit's tests passed on `macos-aarch64` in `checked` and `optimized` builds
 and with the host C sanitizers, in
@@ -47,7 +47,7 @@ Result
 | `behavior`                      | Passed in three builds; the unit's tests also pass in Deno    |
 | `build`                         | Passed in three builds, with the `linux-aarch64-musl` link    |
 | `cost`, executable size         | At most 1.0010 of the control's size                          |
-| `cost`, calls and builds        | Open                                                          |
+| `cost`, calls and builds        | Passed on the first attempt, on an exclusive host             |
 
 The three builds are Zig optimized, Zig checked, and GCC checked. The resource
 figures come from the first run of *replay.sh* against the packaged form, and
@@ -75,6 +75,29 @@ scripts, whose first run counts, are as frozen.
     from, computes every figure from the raw samples, and judges each limit
     alone. An eligible failure stands even if a repetition passes. No comparison
     had been judged.
+
+
+Timing
+------
+
+[*timing.json.txt*](./timing.json.txt) has every sample. *time.py* compared the
+two sides at commit `b276fe185` on 2027-01-01, on an Amazon EC2 `m5zn.metal`
+instance with no other workload. It is a bare-metal server with a Xeon Platinum
+8252C, and it ran Ubuntu 24.04 with the `performance` clock governor.
+
+| Criterion      | Candidate/C | Limit |
+| -------------- | ----------: | ----: |
+| Primitive call |      0.9681 |  1.10 |
+| Coercion call  |      0.9984 |  1.10 |
+| Error call     |      1.0217 |  1.10 |
+| Mixed call     |      0.9771 |  1.10 |
+| Cold build     |      1.0018 |  1.15 |
+| Warm build     |      0.9903 |  1.10 |
+
+The first attempt was eligible, so there was no second one. Every median
+absolute deviation was below 0.2% of the median for calls and 0.5% for builds,
+and other processes used less than 0.001 CPUs. The four executables were at
+most 1.0010 times the control's size, as before.
 
 
 Replay
@@ -135,16 +158,16 @@ verdict. `OSEO_MATH_BENCHMARK_CPU` selects the CPU that runs the calls.
 |           3 | Nothing was measured: the host was busy or a requirement was missing |
 |           4 | An error stopped the run                                             |
 
-Commit the result file next to this record whatever the verdict is.
-`time.py --judge FILE` prints the verdict again.
-
-No timing from the shared development host is recorded here or was used.
+`time.py --judge docs/evidence/scalar-math/adoption/timing.json.txt` prints the
+recorded verdict again. No timing from the shared development host is recorded
+here or was used.
 
 
 What adoption deletes
 ---------------------
 
-After the open items pass, one commit removes what exists only for the control:
+After the stack comparison on `macos-aarch64`, one commit removes what exists
+only for the control:
 
  -  *control.ts* and *control.c.txt* in *tests/scalar-entry/math/*;
  -  the control's side of *compare.ts*, and the limits test in

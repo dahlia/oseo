@@ -8,8 +8,9 @@ depend on.
 
 The FFI fixtures of every landed unit passed on `macos-aarch64` in `checked`
 builds, and those of the runtime and user FFI tests also in `optimized` builds.
-The [macOS record](./MACOS.md) has the results and what is still missing. No
-timing in these records comes from an exclusive host.
+The [macOS record](./MACOS.md) has the results and what is still missing. Only
+the [`math-scalar` timing](../scalar-math/adoption/README.md#timing) comes from
+an exclusive host.
 
 
 Finished units
@@ -61,11 +62,13 @@ meet the frozen limits through a generated adapter on `linux-x86_64-gnu`. Its
 two scalar entries charge no slot, and its binding uses the `uint32_t` result of
 [F4-03](./F4-03.md). The runtime package has used the bodies since runtime ABI
 `m5-172`, under an [adoption protocol](../scalar-math/adoption/README.md) whose
-remaining limits this host cannot judge. The unit's tests passed on
-`macos-aarch64` in `checked` and `optimized` builds, and the full local gate
-passed with it at commits `5130569c7`, `e4047621d`, and `b2810e030`. `G-STAGE1`
-still needs the timing limits, which take an exclusive host. If a limit fails,
-the C helpers return.
+limits it met, including the timing limits measured on an exclusive host. The
+tests passed on `macos-aarch64` in `checked` and `optimized` builds, and the
+full local gate passed with it at commits `5130569c7`, `e4047621d`, and
+`b2810e030`. `G-STAGE1` still needs the unit's stack figures on
+`macos-aarch64`, because the
+[attempt's protocol](../scalar-math/PROTOCOL.md#what-stays-open) requires them
+before a preview opens.
 
 
 Maintainer decisions of 2026-12-29
