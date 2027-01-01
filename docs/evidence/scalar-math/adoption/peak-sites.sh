@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Build a separate observer for C controls only. Leave the original intact.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+out=${1:?output directory}
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+sed '
+    /^static atomic_int count;$/a\
+#include "peak-sites.h"
+    /if (bytes > peak) peak = bytes;/a\
+        trace_peak(pc, bytes, state);
+    /target = mach_thread_self();/i\
+    locate_image();
+    /^static void report(void) {/a\
+    print_sites();
+' "$here/observe-macos.c" > "$out/observe-sites.c"
+cd "$out"
+sdk=$(xcrun --show-sdk-path)
+xcrun mig -arch arm64 -server exceptions.c -sheader exceptions.h \
+    -user /dev/null -header /dev/null "$sdk/usr/include/mach/exc.defs"
+clang -arch arm64 -O2 -Wall -Werror -I"$here" -c observe-sites.c -o observe.o
+
+# A few dispatches suffice here. The original fixture exceeds the
+# diagnostic buffer, which holds one run of the longer Math program.
+sed 's/\.rept 3000/.rept 3/' "$here/stack-test.S" > test-sites.S
+for variant in normal worse; do
+    flags=-UWORSE
+    bytes=96 chain='32 0'
+    if [[ $variant == worse ]]; then
+        flags=-DWORSE
+        bytes=128 chain='64 32 0'
+    fi
+    clang -arch arm64 "$flags" test-sites.S observe.o -o test-sites
+    watch=$variant.watch
+    nm test-sites | awk '$2 == "T" && $3 == "_dispatch" {
+        print $1, substr($3, 2)
+    }' > "$watch"
+    OBSERVE=$watch ./test-sites 2> "$variant.rows"
+    awk -v bytes="$bytes" -v chain="$chain" '
+        BEGIN {
+            n = split(chain, links)
+            for (i = 1; i <= 3; ++i) {
+                print "peak", i, bytes, bytes, "callback+0"
+                for (j = 1; j <= n; ++j) print "return", i, links[j]
+            }
+        }
+    ' | diff -u - <(awk '
+        $1 == "peak" { print $1, $2, $3, $4, $6; next }
+        { print $1, $2, $3 }
+    ' "$watch.paths")
+done
