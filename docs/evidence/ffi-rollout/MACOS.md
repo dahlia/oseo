@@ -101,14 +101,22 @@ were a Windows job and the job that collects the native results.
 Stack use of `math-scalar`
 --------------------------
 
-A separate
-[comparison on an Apple M1](../scalar-math/adoption/MACOS-STACK.md#result)
+The first
+[stack comparison on an Apple M1](../scalar-math/adoption/MACOS-STACK.md#result)
 tested the packaged unit against the C control in both Zig builds and with
 Apple Clang and sanitizers. Of 1,374 `peak-stack` comparisons, 19
 failed, all in the two Zig builds. Callback displacements,
 live-call counts, and the limit tests matched in all builds. Dispatch 22 of the
 optimized mixed program with ordinary collection used 896 bytes against 576 in
 C. The CI jobs above tested execution and did not measure these peaks.
+
+The maintainer approved a
+[second attempt](../scalar-math/adoption/MACOS-SECOND.md#result) on
+2027-01-02. It passed on the same M1. In Zig, every executable peak and
+every displacement at a library entry matched C. Requests and free order
+matched too. This rule does not bound stack use inside libraries. Zig
+whole-dispatch peaks rose in 17 pairs and fell in 13. All 458 Clang peaks
+matched under the original rule.
 
 
 What stays open
@@ -121,7 +129,6 @@ What stays open
     cross-link was skipped. That lane emits the C of a system binding and
     refuses SDK bindings. It does not execute the system binding.
  -  The FFI property files have no `optimized` run on macOS.
- -  Only `math-scalar` has stack and slot figures on macOS. Its peak limit
-    remains unmet.
+ -  Only `math-scalar` has stack and slot figures on macOS.
 
 [root]: https://github.com/dahlia/oseo/actions/runs/53112770105/job/164608759226

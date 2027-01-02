@@ -199,3 +199,92 @@ and raising a Clang peak. Raising only a Zig whole-dispatch peak left the
 verdict unchanged. Changing an enclosing symbol or introducing an unmapped
 operation, a missing file or a truncated trace produced an unresolved
 result. No candidate process had run under this method.
+
+
+Result
+------
+
+The second attempt passed. Commit `3a7357f06` froze the protocol, map,
+observer, scorer and tests before the first candidate build. Both selections
+came from that commit. The first complete comparison returned zero. All 72
+processes completed without a retry. The first attempt's failure stands.
+
+All 916 Zig executable peaks and all 3,768 library entry displacements
+matched C exactly. The operations, paired sites, request sizes, allocation
+ordinals and free order matched. The transfers included 1,068 calls to
+`calloc`, 336 to `malloc` and 1,448 to `free`, including 58 null frees.
+No dispatch called `realloc` or an aligned allocator. The observer also
+paired the `realloc` calls outside dispatches.
+
+All 458 Clang whole-dispatch peaks matched. Across the three builds all
+384 callback displacements and the live counts at 1,374 body comparisons
+and 864 provider entries matched. All limit lines and mixed digests
+matched. The restoration checks passed.
+
+In Zig the whole-dispatch peaks were **higher in 17 pairs and lower in 13**.
+The candidate would have failed the first attempt's rule again. The table
+gives maximum bytes across each case and counts *dispatches* with higher
+and lower whole peaks. A single number means equal maxima. Otherwise C
+comes first. Clang uses only the original observer.
+
+| Build         | Input | Collection | Executable | Transfers |     Whole | Higher | Lower |
+| ------------- | ----- | ---------- | ---------: | --------: | --------: | -----: | ----: |
+| Zig optimized | math  | ordinary   |       1584 |       903 | 1840/1856 |      4 |     4 |
+| Zig optimized | math  | forced     |       1664 |      1008 |      1840 |      3 |     2 |
+| Zig optimized | mixed | ordinary   |       1584 |       160 |      1856 |      4 |     0 |
+| Zig optimized | mixed | forced     |       1664 |       228 | 1920/1856 |      1 |     2 |
+| Zig checked   | math  | ordinary   |       3328 |       546 |      3328 |      2 |     3 |
+| Zig checked   | math  | forced     |       3696 |       651 |      3696 |      0 |     0 |
+| Zig checked   | mixed | ordinary   |       2640 |       102 |      2912 |      3 |     2 |
+| Zig checked   | mixed | forced     |       3104 |       170 |      3104 |      0 |     0 |
+| Clang         | math  | ordinary   |            |           |      7856 |      0 |     0 |
+| Clang         | math  | forced     |            |           |      7856 |      0 |     0 |
+| Clang         | mixed | ordinary   |            |           |      6880 |      0 |     0 |
+| Clang         | mixed | forced     |            |           |      7184 |      0 |     0 |
+
+Apple's allocator set all 17 higher peaks. Thirteen were in
+`nanov2_allocate_from_block` and four in
+`_tiny_check_and_zero_inline_meta_from_freelist`. The largest difference
+came at dispatch 8 in optimized `mixed` with ordinary collection.
+The executable used 544 bytes on both sides. Both entered `calloc(2, 8)`
+at 528 bytes and freed allocation 4,849 at 512 bytes. C peaked at 576 in
+each run. The candidate peaked at 896, 576 and 576. Its first run went
+through `nanov2_allocate_outlined` and `nanov2_find_block_and_allocate`
+to `nanov2_allocate_from_block`. The traces do not show what made the
+allocator take this path.
+
+The checked Zig provider again entered 16 bytes deeper at 240 points
+and 16 bytes shallower at 48. At `math` dispatch 20 with ordinary collection,
+both product bodies entered at 496. C reached the provider at 544 and
+the candidate at 560, each three calls deep. Both executable maxima were
+2,752 bytes in `oseo_internal_allocate_heap_bytes`. No library transfer
+carried the increase. The pass does not imply identical frames or bound
+stack use inside system libraries.
+
+The host on 2027-01-02 was the [first attempt's M1](./MACOS-STACK.md#result)
+running macOS 15.8.4 (24H326). I verified Zig 0.17.1, Apple Clang 17.0.0
+(`clang-1700.6.4.2`), SDK 26.2, mise 2026.12.22, pnpm 12.26.0, Node.js
+24.22.3 and Python 3.9.6. The two packaged files matched the adoption
+digests before and after measurement. Each pair had identical emitted
+user C and distinct executables. All executable digests stayed unchanged.
+
+
+Reading the figures
+-------------------
+
+[*macos-second.txt*](./macos-second.txt) gives every pair, C first.
+Each section names the build, input and collection mode. Repeated entries
+follow execution order. Byte counts and ordinals are decimal. Symbol and
+image offsets are hexadecimal.
+
+ -  `d` gives the dispatch number, two whole peaks and, for Zig, two
+    executable peaks. Slashes show the three whole readings when they
+    differed. Use the largest. A `high` line names the instruction that
+    set the higher candidate peak in Apple's allocator.
+ -  `c` gives callback bytes. `b` gives body live counts. `p` gives provider
+    live counts followed by the two entry displacements.
+ -  `x` gives the transfer number within the process, target number,
+    two site numbers and two displacements. Look up the target and each
+    site's branch and return in the opening lines. Allocator rows append
+    the consumed and created ordinals (zero for none), then the request
+    operands. The `ldexp` rows append the low 32 bits of the exponent.

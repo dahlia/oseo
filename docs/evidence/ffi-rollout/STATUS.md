@@ -66,11 +66,13 @@ Linux, including timing on an exclusive host. The tests passed on
 `macos-aarch64` in `checked` and `optimized` builds. The full local gate passed
 at commits `5130569c7`, `e4047621d`, and `b2810e030`.
 
-The [macOS stack comparison](../scalar-math/adoption/MACOS-STACK.md#result)
-failed `peak-stack` in 19 of 1,374 pairs. In the optimized mixed program with
-ordinary collection, dispatch 22 used 896 bytes against 576 in C. The
-[attempt's protocol](../scalar-math/PROTOCOL.md#what-stays-open) requires a
-pass before a preview opens. Keep the control while `G-STAGE1` stays open.
+The
+[first macOS stack comparison](../scalar-math/adoption/MACOS-STACK.md#result)
+failed `peak-stack` in 19 of 1,374 pairs. The maintainer approved a
+[second attempt](../scalar-math/adoption/MACOS-SECOND.md#result) on 2027-01-02.
+It passed. All 916 Zig executable peaks and 3,768 library entry displacements
+matched C. That rule does not bound stack use inside libraries. All 458 Clang
+whole-dispatch peaks matched. Keep the C control while `G-STAGE1` stays open.
 
 
 Maintainer decisions of 2026-12-29

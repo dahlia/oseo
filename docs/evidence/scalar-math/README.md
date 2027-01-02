@@ -11,8 +11,12 @@ their bodies call no provider.
 This attempt did not open a preview. The [adoption record](./adoption/README.md)
 covers the later passes on timing, native execution on `macos-aarch64`, and the
 full gates. The bodies became the default on the integration branch. The
-[macOS stack comparison](./adoption/MACOS-STACK.md#result) then failed
-`peak-stack`.
+[first macOS stack comparison](./adoption/MACOS-STACK.md#result) failed
+`peak-stack`. The maintainer approved a
+[second attempt](./adoption/MACOS-SECOND.md#result) on 2027-01-02. It passed
+with Zig stack limits inside the executable and at every library entry.
+Those limits do not bound stack use inside the libraries. Clang kept the
+whole-dispatch limit.
 
 The [screen](./SCREEN.md) and the [protocol](./PROTOCOL.md) were committed at
 `a511ab52`, before the candidate was written. The candidate is `b42b4029`. It
