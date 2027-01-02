@@ -65,8 +65,8 @@ test("embedded CLI shows the FFI status and license in help", () => {
     assert.equal(parsed.value.exitStatus, 0);
     assert.equal(parsed.value.stderr, "");
     const output = parsed.value.stdout;
-    assert.match(output, /FFI is experimental.*preview is closed/u);
-    assert.doesNotMatch(output, /--ffi/u);
+    assert.match(output, /^FFI is experimental\.$/mu);
+    assert.match(output, /^ +--ffi FILE .*\(experimental\)\.$/mu);
     assert.match(output, /Copyright \(C\) 2026 Hong Minhee/u);
     assert.match(output, /ABSOLUTELY NO WARRANTY/u);
     assert.match(output, /GNU GPL, version 3 or later/u);
@@ -89,7 +89,7 @@ test("embedded CLI shows the FFI status and license in help", () => {
   });
 });
 
-test("the released CLI refuses --ffi before reading the manifest", () => {
+test("an embedded CLI refuses --ffi before reading the manifest", () => {
   for (const command of [[], ["run"], ["build", "--emit-c"]]) {
     const request = {
       args: [...command, "--ffi", "ffi.json", "entry.ts"],
@@ -100,7 +100,7 @@ test("the released CLI refuses --ffi before reading the manifest", () => {
     assert.equal(parsed.value.ffi, "ffi.json");
     const result = runCli(request);
     assert.equal(result.exitStatus, 1);
-    assert.match(result.stderr, /OSEO3002.*--ffi.*experimental.*closed/u);
+    assert.match(result.stderr, /OSEO3002.*--ffi.*experimental.*not enable/u);
     assert.equal(result.stdout, "");
   }
 });

@@ -39,11 +39,24 @@ await runProgram<CliCommandContext>({
       return {
         resource: {
           async invoke(value) {
-            const result = await executeCliInvocation(value, {
-              args: [],
-              execution: { inheritStdin: true, inheritOutput: true },
-              version,
-            });
+            const result = await executeCliInvocation(
+              value,
+              {
+                args: [],
+                execution: { inheritStdin: true, inheritOutput: true },
+                version,
+              },
+              undefined,
+              undefined,
+              undefined,
+              // The published command opens both FFI previews. A binding of
+              // an installed package still needs the project's approval.
+              {
+                experimentalUserFfi: true,
+                experimentalPackageFfi: true,
+                reportNote: (note) => process.stderr.write(`${note}\n`),
+              },
+            );
             if (result.stdout !== "") {
               process.stdout.write(result.stdoutBytes ?? result.stdout);
             }

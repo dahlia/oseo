@@ -26,12 +26,15 @@
  *
  * The script edits source files in place, one mutation at a time, and
  * writes the originals back after every run and when it is interrupted.
- * Run it from the repository root on a tree where those files are
+ * Run it from the root of a built repository where those files are
  * committed, so `git checkout` can recover it whatever happens:
  *
  *     node docs/evidence/ffi-rollout/f7-03/mutations.ts
  *
  * An argument limits the run to the checks whose names contain it.
+ *
+ * F7-04 opened the preview and moved the checks of the graph into a part
+ * that a review shares. Its own checks are the last rows.
  *
  * It prints one Markdown table row per mutation. A mutation listed as
  * expected to survive has no test that can fail in this composition, and
@@ -48,6 +51,7 @@ const graph = "packages/compiler/src/ffi-approval-graph.ts";
 const packages = "packages/cli/src/user-ffi-packages.ts";
 const preview = "packages/cli/src/user-ffi.ts";
 const cli = "packages/cli/src/index.ts";
+const approval = "packages/cli/src/ffi-approval.ts";
 const packageTests = [
   "packages/compiler/tests/ffi-approval-graph.test.ts",
   "packages/compiler/tests/ffi-approval-graph.property.test.ts",
@@ -71,6 +75,7 @@ const names = "one module under two names";
 const instance = "an instance is what the graph names";
 const file = "the approval file is one regular file";
 const system = "a system library stays refused";
+const review = "a review lists what an approval needs";
 
 const mutations: readonly Mutation[] = [
   {
@@ -174,17 +179,27 @@ const mutations: readonly Mutation[] = [
   },
   {
     check: "Only an admitted composition builds a package binding",
-    file: packages,
-    edits: [["return admitted.has(composition);", "return true;"]],
+    file: cli,
+    edits: [
+      [
+        "experimentalPackageFfi: admitsPackages = false,",
+        "experimentalPackageFfi: admitsPackages = true,",
+      ],
+    ],
     test: chain,
   },
   {
     check: "An unread approval file refuses every request",
     file: packages,
     edits: [
+      ["if (judge.refusal != null) return judge.refusal;", ""],
       [
         'if (approval.kind === "refused") return approval.message;',
         'if (approval.kind === "refused") return undefined;',
+      ],
+      [
+        'if (approval.kind === "refused") throw new Error(approval.message);',
+        "",
       ],
     ],
     test: chain,
@@ -413,10 +428,67 @@ const mutations: readonly Mutation[] = [
     ],
     test: system,
   },
+  {
+    check: "F7-04: a review needs the second opt-in",
+    file: cli,
+    edits: [
+      ['if (invocation.mode === "dump-ffi" && !admitsPackages)', "if (false)"],
+    ],
+    test: review,
+  },
+  {
+    check: "F7-04: a review refuses a graph that no approval could admit",
+    file: packages,
+    edits: [["if (first != null) throw new RegistrationError(first);", ""]],
+    test: review,
+  },
+  {
+    check: "F7-04: a review names the version of an SDK and no range",
+    file: approval,
+    edits: [
+      ["version: inputs.version,", 'versions: { atLeast: "1", below: "2" },'],
+    ],
+    test: review,
+  },
+  {
+    check: "F7-04: a review lists the wrappers on the way to a binding",
+    file: packages,
+    edits: [["paths.add(wrapper.instancePath);", ""]],
+    test: review,
+  },
+  {
+    check: "F7-04: a review refuses a definition that no build can use",
+    file: preview,
+    edits: [
+      [
+        "checkDefinitions(archived, sdk);\n  return listing;",
+        "return listing;",
+      ],
+    ],
+    test: review,
+  },
+  {
+    check: "F7-04: a review refuses records that no file could hold",
+    file: approval,
+    edits: [['if (held.kind === "refused") return held;', ""]],
+    test: review,
+  },
+  {
+    check: "F7-04: an approval that the build did not use is named",
+    file: cli,
+    edits: [
+      [
+        "for (const note of user?.approval?.unused ?? []) " +
+          "reportNote?.(note);",
+        "",
+      ],
+    ],
+    test: "a build names an approval that it does not use",
+  },
 ];
 
 const originals = new Map(
-  [graph, packages, preview, cli].map((path) => [
+  [graph, packages, preview, cli, approval].map((path) => [
     path,
     readFileSync(path, "utf8"),
   ]),
@@ -433,13 +505,17 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-/** The names of the tests of some files that fail in the current tree. */
-function failures(files: readonly string[]): readonly string[] {
-  const run = spawnSync(
+function runTests(files: readonly string[]) {
+  return spawnSync(
     process.execPath,
     ["--test", "--test-concurrency=1", "--test-reporter=tap", ...files],
     { encoding: "utf8", maxBuffer: 1 << 28, timeout: 900_000 },
   );
+}
+
+/** The names of the tests of some files that fail in the current tree. */
+function failures(files: readonly string[]): readonly string[] {
+  const run = runTests(files);
   // A run that was stopped names no test, so its mutation counts as one
   // that survived.
   if (run.error != null || run.signal != null) return [];
@@ -450,9 +526,12 @@ function failures(files: readonly string[]): readonly string[] {
 }
 
 for (const files of [packageTests, nativeTests]) {
-  const baseline = failures(files);
-  if (baseline.length > 0) {
-    console.error(`The unmodified tests of ${files} fail:`, baseline);
+  // The status also covers a file that does not load, as in a tree whose
+  // packages are not built. It names no test, so every mutation would
+  // seem to survive.
+  const baseline = runTests(files);
+  if (baseline.status !== 0) {
+    console.error(`The unmodified tests of ${files} fail:\n`, baseline.stdout);
     process.exit(1);
   }
 }

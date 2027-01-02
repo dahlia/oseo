@@ -1,10 +1,10 @@
 FFI rollout status
 ==================
 
-As of 2027-01-02, 33 of the 38 units in the [work graph](./WORK-GRAPH.md)
-have landed on the integration branch. The other five are F6-05, F7-04, and
-F8-01 to F8-03. `G-STAGE1`, the gate that they waited for, closed on
-2027-01-02.
+As of 2027-01-02, 35 of the 38 units in the [work graph](./WORK-GRAPH.md)
+have landed on the integration branch. The other three are F8-01 to F8-03.
+`G-STAGE1` closed that day, and F6-05 and F7-04 landed after it. Nothing of
+this stage is released.
 
 The FFI fixtures of every landed unit passed on `macos-aarch64` in `checked`
 builds, and those of the runtime and user FFI tests also in `optimized` builds.
@@ -31,14 +31,15 @@ Step 5 has all eight trusted extensions and their five probes on
 
 Step 6 has the native input snapshot ([F6-01](./F6-01.md)), the symbol
 checks ([F6-02](./F6-02.md)), and the
-[supported combinations](./COMBINATIONS.md). The hidden `--ffi FILE` option
-([F6-03](./F6-03.md)) registers a root project's bindings in development
-builds, and a released CLI refuses it.
+[supported combinations](./COMBINATIONS.md). The `--ffi FILE` option
+([F6-03](./F6-03.md)) registers a root project's bindings. It is experimental,
+and [F6-05](./F6-05.md) opened it in the published CLI.
 
 Step 7 has the package declaration and locked identity
 ([F7-01](./F7-01.md)), the approval record ([F7-02](./F7-02.md)), and its
-enforcement over the module graph ([F7-03](./F7-03.md)). The CLI does not use
-any of them yet.
+enforcement over the module graph ([F7-03](./F7-03.md)). [F7-04](./F7-04.md)
+has the change that opens them in the published CLI, and the maintainer
+[approved its format](./F7-04.md#maintainer-decisions-of-2027-01-02).
 
 
 What the reverse entry costs
@@ -85,8 +86,9 @@ Maintainer decisions of 2026-12-29
 ----------------------------------
 
 The maintainer chose `--ffi FILE` for [F6-03](./F6-03.md). Root-project
-FFI is experimental. Help says so without listing the option. The released
-CLI refuses it until F6-05 opens the preview.
+FFI is experimental. A
+[later decision](./F6-05.md#maintainer-decisions-of-2027-01-01) has help list
+the option with that label.
 
 The maintainer also settled the gates that the work graph lists under
 [blocked steps](./WORK-GRAPH.md#blocked-steps) as follows.

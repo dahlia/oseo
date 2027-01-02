@@ -15,8 +15,10 @@ support. To use an existing Zig installation, pass `--zig PATH` to
 `oseo build` or `oseo run`. Help, version, completion, and text-only output
 do not download Zig.
 
-[Root-project FFI](./ffi.md) is experimental. The preview is closed, so
-the released CLI hides `--ffi FILE` and refuses it with `OSEO3002`.
+[Calling C functions](./ffi.md) is experimental. Pass `--ffi FILE` to
+`oseo run` or `oseo build` to register the functions that the project can call.
+`oseo build --dump-ffi` lists the bindings from installed packages that a build
+would use, for review.
 
 
 Command syntax
@@ -63,6 +65,8 @@ shell completion script with `oseo completion bash` (or
 | ---------------------------- | -------------------------------------------- |
 | `--dump-mir`                 | Print Oseo's textual MIR without compiling C |
 | `--emit-c`                   | Print the generated C11 translation unit     |
+| `--dump-ffi`                 | List package bindings (experimental)         |
+| `--ffi FILE`                 | Register C bindings (experimental)           |
 | `-o PATH`, `--output PATH`   | Retain a native executable at PATH           |
 | `--build-config CONFIG`      | Select checked or optimized native output    |
 | `--module`                   | Compile the source as an ECMAScript module   |
@@ -74,9 +78,9 @@ shell completion script with `oseo completion bash` (or
 | `--help`                     | Print help generated from the CLI grammar    |
 | `--version`                  | Print the lockstep Oseo package version      |
 
-`--dump-mir` and `--emit-c` belong to `build` and are mutually exclusive.
-Text modes reject `--output`, `--target`, `--build-config`, `--zig`, and
-`--no-runtime-archive-reuse`.
+`--dump-mir`, `--emit-c`, and `--dump-ffi` belong to `build` and are mutually
+exclusive. Text modes reject `--output`, `--target`, `--build-config`, `--zig`,
+and `--no-runtime-archive-reuse`, except that `--dump-ffi` accepts `--target`.
 
 `--build-config checked|optimized` selects the native configuration. `run`
 defaults to `checked`; `build` defaults to `optimized`. Unknown options,
@@ -383,6 +387,7 @@ The current diagnostic classes are:
 | `OSEO1001` | Valid syntax is outside the current language profile |
 | `OSEO2001` | Execution crossed a defined runtime boundary         |
 | `OSEO3001` | The host could not provide a required capability     |
+| `OSEO3002` | Root-project FFI registration or use was refused     |
 
 An unreadable source file, a toolchain process that cannot start, or a failed
 native host workflow produces `OSEO3001`. Oseo reports an owned diagnostic

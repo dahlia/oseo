@@ -28,13 +28,13 @@ import type { ProgramHookContext } from "@optique/discover/command";
 /** Parsed workflow boundary used by typed command modules and embedders. */
 export interface CliInvocation {
   readonly command: "run" | "build";
-  readonly mode: "execute" | "dump-mir" | "emit-c";
+  readonly mode: "execute" | "dump-mir" | "emit-c" | "dump-ffi";
   readonly buildConfiguration: NativeBuildConfiguration | undefined;
   /** Add executable package conditions without changing manifest order. */
   readonly extraConditions?: readonly string[];
   readonly programArgs: readonly string[];
   readonly output: string | undefined;
-  /** Manifest for the experimental root-project FFI. */
+  /** Registration file for the experimental FFI. */
   readonly ffi?: string | undefined;
   readonly module: boolean;
   readonly runtimeArchiveReuse: "enabled" | "disabled";
@@ -70,6 +70,12 @@ const modeParser = withDefault(
         description: message`Print generated C11 for supported source.`,
       }),
       () => "emit-c" as const,
+    ),
+    map(
+      flag("--dump-ffi", {
+        description: message`List package FFI to review (experimental).`,
+      }),
+      () => "dump-ffi" as const,
     ),
   ),
   "execute" as const,
@@ -176,8 +182,7 @@ const sharedParsers = {
   ),
   ffi: optional(
     option("--ffi", stringValue({ metavar: "FILE" }), {
-      description: message`Experimental root FFI registration (closed).`,
-      hidden: true,
+      description: message`Register FFI bindings (experimental).`,
     }),
   ),
   module: moduleParser,

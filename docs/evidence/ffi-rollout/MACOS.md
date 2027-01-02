@@ -119,16 +119,80 @@ whole-dispatch peaks rose in 17 pairs and fell in 13. All 458 Clang peaks
 matched under the original rule.
 
 
+Packaged commands
+-----------------
+
+On 2027-01-02 a rented Apple M1 with macOS 15.8.4 ran the packaged commands of
+[F7-04](./F7-04.md) for the first time on `macos-aarch64`. Both distributions
+were built on that host from commit `f56ee71c9`, in a new home directory, with
+Node.js 24.22.3, npm 11.19.1, pnpm 12.26.0, and Zig 0.17.1. Node.js 26.13.1
+built the archive.
+
+| Distribution and check                                                    | Configurations         | Result |
+| ------------------------------------------------------------------------- | ---------------------- | ------ |
+| [*smoke-sea.ts*](../../../tools/smoke-sea.ts), the archive                | `optimized`            | Passed |
+| [*smoke-ffi.ts*](../../../tools/smoke-ffi.ts), the extracted archive      | `checked`, `optimized` | Passed |
+| [*stage.ts*](../../../tools/release/stage.ts) `packages`, with its smoke  | `checked`              | Passed |
+| *smoke-ffi.ts*, the npm packages, packed and installed in a new directory | `checked`, `optimized` | Passed |
+
+*smoke-ffi.ts* covers the root project, whose program calls an SDK archive and
+the system's `ldexp()`, and the installed packages, once with npm and once with
+pnpm. The refusals that it checks are in [F6-05](./F6-05.md#the-probe) and
+[F7-04](./F7-04.md#the-probe).
+
+macOS has no `unshare`. The archive's commands ran under `sandbox-exec` with a
+profile that denies every network operation, and under it a `curl` request could
+not resolve a host name. That is a process sandbox, not a network namespace.
+The installed npm CLI of Oseo, npm, and pnpm ran outside it. The package
+managers used their offline modes, as on Linux. The temporary directory was
+behind a symbolic link, as macOS's default one is.
+
+
+FFI tests of the preview
+------------------------
+
+The same host ran the FFI tests at commit `9cd0d32c8`, which adds one test to
+the packaged revision. The host C compiler was Apple Clang 17.0.0 of the
+Command Line Tools.
+
+| Evidence                                                          | Build              | Result                 |
+| ----------------------------------------------------------------- | ------------------ | ---------------------- |
+| The FFI test files of *tests/* and the packages, and *node-built* | `checked`          | 582 passed, 7 skipped  |
+| The same files                                                    | `optimized`        | 582 passed, 7 skipped  |
+| The composed private entries                                      | both Zig builds    | 1 passed in each       |
+| The four *user-ffi* files and *ffi-approval*, Deno                | `checked`          | 438 passed, 4 ignored  |
+| The ten FFI property files, ordinary case budget                  | `optimized`        | 12 passed              |
+| `test:sanitizer:self`                                             | host C, sanitizers | 7 passed               |
+| `test:sanitizer:runtime`, both shards                             | host C, sanitizers | 146 passed, 26 skipped |
+
+The seven skips in each Zig build are tests that run only on Linux: three read a
+directory through its descriptor path, one has a file name that is not UTF-8,
+two belong to [symbol provenance](./F6-02.md), and one uses ThreadSanitizer. In
+the host C lane, most of the skipped tests need Zig to cross-link. That lane set
+`OSEO_HOST_CC=clang`, as the CI jobs do. No row admits an SDK there, so the
+tests that register one check only the refusal. That includes every test of
+*user-ffi-graph*, and so no package binding was built in that lane.
+
+The [new test](../../../tests/user-ffi-root.test.ts) runs a project with only a
+system binding. It passed in both Zig builds, under Deno, and in the host C
+lane, which had not run a system binding of a root project on macOS before. The
+Zig builds had run `ldexp()` in a project that also has an SDK binding.
+
+The durations of these runs were not recorded as evidence.
+
+
 What stays open
 ---------------
 
  -  No provider SDK was built with the host C compiler on macOS, and no row
     admits one.
- -  The *user-ffi-root* tests passed under the host C compiler in
-    [a later run][root] at `0462861f8`: 23 passed, and the static musl
-    cross-link was skipped. That lane emits the C of a system binding and
-    refuses SDK bindings. It does not execute the system binding.
- -  The FFI property files have no `optimized` run on macOS.
+ -  The [CI run][root] of the *user-ffi-root* tests under the host C compiler,
+    at `0462861f8`, had no test that executes a system binding. The test that
+    does has run only on the host above.
+ -  The FFI property files ran in `optimized` builds with the ordinary case
+    budget. They ran with the extended budget only in `checked` builds.
+ -  No CI job has run a packaged command with the preview on macOS. The release
+    jobs will.
  -  Only `math-scalar` has stack and slot figures on macOS.
 
 [root]: https://github.com/dahlia/oseo/actions/runs/53112770105/job/164608759226

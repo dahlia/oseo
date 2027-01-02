@@ -22,7 +22,7 @@
  * compose() below is that composition and is test code: it resolves the
  * package with the real resolver, takes the instance snapshot and the
  * native input snapshot, checks the approval file, and only then hands the
- * verified bytes to the closed root preview from a staged directory. It
+ * verified bytes to the root preview from a staged directory. It
  * is the order of calls that the graph enforcement has to keep, and it
  * opens nothing: the released CLI refuses the same project throughout.
  */

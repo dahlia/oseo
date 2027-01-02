@@ -716,6 +716,8 @@ Pilot and rollout
     missing or unapproved inputs before running C tools. Compile and link
     from the same verified snapshot. Check archives for symbols that can
     collide with the runtime or the target's system libraries.
+    [F6-05](./docs/evidence/ffi-rollout/F6-05.md) opened the preview in the
+    published CLI as an experiment.
 7.  Extend the preview to installed packages after the resolver and
     first installed ESM checkpoint in [*PLAN-PKG.md*](./PLAN-PKG.md)
     land. The [package FFI decisions][package-ffi-decisions] define
@@ -732,6 +734,9 @@ Pilot and rollout
     imports grant no native access. Apply approval checks to transitive value
     imports and re-exports. Reject dynamic paths to user bindings during the
     preview, including paths through a wrapper.
+    [F7-04](./docs/evidence/ffi-rollout/F7-04.md) has the change that opens
+    this preview in the published CLI as an experiment, for bindings to a
+    static archive that the root project registers.
 8.  Stabilize the declaration and registration formats after both previews,
     the runtime probes, and the trusted extensions pass. Prove compatibility,
     packaging, and recovery. Test packaged bindings in a fresh consumer

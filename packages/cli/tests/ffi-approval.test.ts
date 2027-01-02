@@ -34,6 +34,7 @@ import {
   ffiApprovalSizeLimit,
   ffiSdkVersion,
   formatFfiApproval,
+  formatFfiReview,
   linkedFfiApprovalDifference,
   observeFfiBinding,
   parseFfiApproval,
@@ -310,12 +311,69 @@ test("the module can read and compare an approval but not make one", () => {
     "ffiApprovalSizeLimit",
     "ffiSdkVersion",
     "formatFfiApproval",
+    "formatFfiReview",
     "linkedFfiApprovalDifference",
     "observeFfiBinding",
     "parseFfiApproval",
     "unusedFfiApprovals",
   ]);
   assert.equal(ffiApprovalFileName, "oseo-ffi-approval.json");
+});
+
+test("a review spells records as the file does and is no approval", () => {
+  const strange = { ...identity, instancePath: "node_modules/caf\u00e9" };
+  const moved = { ...owned, instance: strange };
+  const review = formatFfiReview(
+    [
+      { observed: system, wrappers: [wrapperIdentity.instancePath] },
+      { observed: external, wrappers: [] },
+      { observed: owned, wrappers: [] },
+      { observed: moved, wrappers: [] },
+    ],
+    [wrapperIdentity],
+  );
+  assert.ok(review.kind === "review");
+  const { text } = review;
+  refused(parseFfiApproval(encode(text)), "missing-field");
+  // Every line but the head and the SDK's version is the file's own.
+  const expected = formatFfiApproval([
+    { ...wrapperIdentity, bindings: [] },
+    { ...strange, bindings: [approved(moved)] },
+    {
+      ...identity,
+      bindings: [
+        approved(system, [wrapperIdentity.instancePath]),
+        approved(external),
+        approved(owned),
+      ],
+    },
+  ]);
+  const range = /^( +)"versions": \{\n.*\n.*\n +\},$/mu;
+  assert.match(expected, range);
+  assert.equal(
+    text,
+    expected
+      .replace('"oseoFfiApproval": 1,\n  "packages"', '"observed"')
+      .replace(range, '$1"version": "1.3",'),
+  );
+});
+
+test("a review refuses records that no approval file can hold", () => {
+  const upper = { ...wrapperIdentity, instancePath: "node_modules/Wrapper" };
+  const wrappers = [wrapperIdentity.instancePath, upper.instancePath];
+  const listing = (through: readonly PackageFfiIdentity[]) =>
+    formatFfiReview(
+      [{ observed: owned, wrappers: wrappers.slice(0, through.length) }],
+      through,
+    );
+  assert.equal(listing([wrapperIdentity]).kind, "review");
+  const held = listing([wrapperIdentity, upper]);
+  assert.ok(held.kind === "refused");
+  refused(held, "confusable-path", /differ only in case/u);
+  assert.deepEqual(formatFfiReview([], []), {
+    kind: "review",
+    text: '{\n  "observed": []\n}\n',
+  });
 });
 
 test("the canonical form is fixed text", () => {
