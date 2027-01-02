@@ -1741,14 +1741,13 @@ function emitCall(state: EmitState, operation: MirOperation): void {
     if (!/^oseo_ffi_[a-z0-9_]+_m[0-9]+_b[0-9]+$/u.test(name)) {
       throw new Error("Invalid internal FFI call target.");
     }
+    // One entry keeps boundBody() from cutting between the declaration and
+    // the call, which would leave the call without a declaration in scope.
     line(
       state,
       `extern OseoResult ${name}(` +
-        "OseoContext *, const OseoValue *, size_t);",
-    );
-    line(
-      state,
-      `result = ${name}(context, ${argumentsValue.name}, ` +
+        "OseoContext *, const OseoValue *, size_t);\n" +
+        `    result = ${name}(context, ${argumentsValue.name}, ` +
         `${argumentsValue.count});`,
     );
   } else if (target.kind === "builtin-export") {

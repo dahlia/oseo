@@ -228,6 +228,48 @@ test("private imports admit direct calls only", async () => {
   }
 });
 
+test("an outlined body declares every adapter that it calls", async () => {
+  const probe = await registration("probe", 0);
+  const module = { ...probe, trustedImporters: new Set([entry]) };
+  // Line numbers are part of the emitted C, so blank lines move the cuts
+  // that divide the body by a byte or more for each call.
+  for (let lines = 0; lines < 100; lines += 1) {
+    const source =
+      `import {count} from "./probe.ffi.js";${"\n".repeat(lines)}\n` +
+      `export function f() {\n${"count();\n".repeat(150)}}`;
+    const inspected = inspectPrivateFfiEntry({ source, sourceId: entry }, "f");
+    assert.deepEqual(inspected.diagnostics, []);
+    // eslint-disable-next-line no-await-in-loop -- Each offset is one case.
+    const graph = await buildModuleGraph(
+      babelModuleFrontend,
+      createFfiModuleLoader(new Map([[entry, sourceRecord(entry, source)]]), [
+        module,
+      ]),
+      fileModuleResolver,
+      entry,
+    );
+    assert.deepEqual(graph.diagnostics, []);
+    const { diagnostics, mir } = compilePrivateFfiEntry(
+      graph.graph!,
+      [module],
+      inspected.calls,
+    );
+    assert.deepEqual(diagnostics, []);
+    const helpers = cBackend
+      .emit(mir!)
+      .source.split(/^(?=(?:static )?size_t \w+\()/mu)
+      .filter((text) => text.includes("result = oseo_ffi_"));
+    assert.ok(helpers.length > 1);
+    for (const helper of helpers) {
+      assert.match(
+        helper.slice(0, helper.indexOf("result = oseo_ffi_")),
+        /extern OseoResult oseo_ffi_/u,
+        `${lines} blank lines`,
+      );
+    }
+  }
+});
+
 const program = `
 import {compare} from "./bytes.ffi.js";
 import {record, count, reset} from "./probe.ffi.js";
