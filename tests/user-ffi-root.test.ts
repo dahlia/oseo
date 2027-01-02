@@ -602,6 +602,27 @@ test("the project needs a row of the matrix", { skip }, async () => {
   });
 });
 
+// The next test returns early where no row admits an SDK, such as the host C
+// compiler on macOS, so this one runs a system binding in every lane.
+test("a project with only a system binding runs", { skip }, async () => {
+  await project(async (root) => {
+    await writeFile(join(root, "main.ts"), call + "console.log(scale(3, 2));");
+    const result = await runNativeCli(
+      { version: "test", args: args(root, "run") },
+      host,
+      undefined,
+      undefined,
+      preview,
+    );
+    assert.equal(result.exitStatus, 0, result.stderr);
+    assert.equal(result.stdout, "12\n");
+    assert.deepEqual(
+      result.nativeSymbols?.map((s) => [s.symbol, s.kind]),
+      [["ldexp", "system"]],
+    );
+  });
+});
+
 test(
   "typed and untyped calls share checks and verified providers",
   { skip },
