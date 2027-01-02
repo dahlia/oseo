@@ -6,10 +6,14 @@ passed the [adoption limits](./PROTOCOL.md) on `linux-x86_64-gnu`, including
 the [timing limits](#timing) on an exclusive host. The default runtime on the
 integration branch has used the TypeScript bodies since ABI `m5-172`.
 
-The later [macOS stack comparison](./MACOS-STACK.md#result) failed
-`peak-stack`. In the optimized mixed program, one dispatch used 896 bytes
-against 576 in C. The [preview gate](../PROTOCOL.md#what-stays-open) still
-requires a pass. Keep the C control and the comparison harness.
+The [first macOS stack comparison](./MACOS-STACK.md#result) failed
+`peak-stack`. The maintainer approved a
+[second attempt](./MACOS-SECOND.md#result) on 2027-01-02. It passed.
+All Zig executable peaks and library entry displacements matched C.
+Whole peaks in Zig still rose in 17 pairs and fell in 13. The second rule
+does not bound library stack use in Zig. Clang kept the whole-dispatch
+limit. Keep the C control and harness pending the
+[preview gate](../PROTOCOL.md#what-stays-open) decision.
 
 The unit's tests passed on `macos-aarch64` in `checked` and `optimized` builds
 and with the host C sanitizers, in
@@ -165,11 +169,10 @@ recorded verdict again. No timing from the shared development host is recorded
 here or was used.
 
 
-What a pass would remove
-------------------------
+Files used by the control
+-------------------------
 
-Only after the macOS stack comparison passes can a commit remove the files
-and tests that exist only for the control.
+Keep these files and tests while the stage 1 gate remains open.
 
  -  *control.ts* and *control.c.txt* in *tests/scalar-entry/math/*;
  -  the control's side of *compare.ts*, and the limits test in
@@ -177,8 +180,10 @@ and tests that exist only for the control.
  -  *build.ts*, *replay.sh*, *env.sh*, *measure.py*, *compare.py*, *observe.c*,
     *gate.ts*, and *failures.c* next to the [attempt's record](../README.md),
     and *stage.ts*, *time.py*, *observe-macos.c*, *observer.sh*,
-    *stack-test.S*, *peak-sites.h*, and *peak-sites.sh* here. The records
-    then name the last revision that has them.
+    *stack-test.S*, *peak-sites.h*, *peak-sites.sh*, *boundary.h*,
+    *boundary.sh*, *boundary-test.S*, *stubs.sh*, *build-boundary.sh*,
+    *run-boundary.py*, *boundary.py* and *test-boundary.py* here. If removed,
+    the records must name the last revision that has them.
 
 The generator, its check, the comparison with the host under both
 specialization policies, and the records stay.

@@ -517,3 +517,11 @@ first instruction to set the peak, its live chain and the transfers from
 the main image to other images. Each transfer records the last local
 instruction, often an import stub, the live continuation, the destination,
 the displacement and, for recognized allocations, the requested sizes.
+
+
+Second attempt
+--------------
+
+The maintainer approved a [second attempt](./MACOS-SECOND.md) on 2027-01-02.
+It [passed](./MACOS-SECOND.md#result) under a separate protocol. The first
+verdict above stands.
