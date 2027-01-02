@@ -98,12 +98,30 @@ were a Windows job and the job that collects the native results.
 [sanitizer]: https://github.com/dahlia/oseo/actions/runs/52992039789/job/164259883397
 
 
+Stack use of `math-scalar`
+--------------------------
+
+A separate
+[comparison on an Apple M1](../scalar-math/adoption/MACOS-STACK.md#result)
+tested the packaged unit against the C control in both Zig builds and with
+Apple Clang and sanitizers. Of 1,374 `peak-stack` comparisons, 19
+failed, all in the two Zig builds. Callback displacements,
+live-call counts, and the limit tests matched in all builds. Dispatch 22 of the
+optimized mixed program with ordinary collection used 896 bytes against 576 in
+C. The CI jobs above tested execution and did not measure these peaks.
+
+
 What stays open
 ---------------
 
  -  No provider SDK was built with the host C compiler on macOS, and no row
     admits one.
- -  The *user-ffi-root* tests now expect system bindings to build under the host
-    C compiler on macOS. No CI run has tested that yet.
+ -  The *user-ffi-root* tests passed under the host C compiler in
+    [a later run][root] at `0462861f8`: 23 passed, and the static musl
+    cross-link was skipped. That lane emits the C of a system binding and
+    refuses SDK bindings. It does not execute the system binding.
  -  The FFI property files have no `optimized` run on macOS.
- -  No stack or slot figure was taken on macOS.
+ -  Only `math-scalar` has stack and slot figures on macOS. Its peak limit
+    remains unmet.
+
+[root]: https://github.com/dahlia/oseo/actions/runs/53112770105/job/164608759226

@@ -20,8 +20,9 @@ const [, , directory, selection, program] = process.argv;
 assert.ok(directory);
 assert.ok(selection === "c" || selection === "ts");
 assert.ok(program && ["screen", "math", "mixed"].includes(program));
-assert.equal(process.platform, "linux");
-assert.equal(process.arch, "x64");
+const mac = process.platform === "darwin";
+assert.ok(mac || process.platform === "linux");
+assert.equal(process.arch, mac ? "arm64" : "x64");
 const original = createNodeHost();
 const text = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
 const control =
@@ -58,9 +59,11 @@ const result = await runNativeUnits(
   {
     sources: [
       { source, sourceName: "program.c" },
-      { source: await text("observe.c"), sourceName: "observe.c" },
+      ...(mac
+        ? []
+        : [{ source: await text("observe.c"), sourceName: "observe.c" }]),
     ],
-    prebuiltObjectPaths: [],
+    prebuiltObjectPaths: mac ? [join(directory, "observe.o")] : [],
   },
   "program.c",
   {

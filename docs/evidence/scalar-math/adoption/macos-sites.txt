@@ -1,0 +1,1393 @@
+optimized math ordinary
+1 1504 p1 p2 p1 p3 p1 p1 p2 p1 p3 p3 p1 p1
+2 1504 p1 p1 p3 p3 p3 p1 p1 p3 p1 p1 p1 p3
+3 1504 p1 p3 p3 p1 p3 p1 p1 p1 p1 p3 p3 p4
+4 1504 p3 p5 p4 p3 p5 p4 p1 p1 p4 p1 p1 p1
+5 1504 p4 p2 p4 p3 p4 p1 p3 p4 p4 p5 p4 p1
+6 1504 p4 p3 p1 p4 p1 p4 p4 p3 p4 p3 p1 p3
+7 1504 p1 p5 p4 p1 p4 p3 p3 p4 p4 p3 p4 p4
+8 1584 p6 p1 p1 p7 p6 p8 p8 p8 p6 p9 p8 p8
+9 1504 p4 p4 p4 p4 p3 p4 p4 p4 p4 p5 p4 p3
+10 1504 p2 p4 p4 p4 p4 p1 p4 p4 p4 p4 p4 p4
+11 1504 p4 p1 p4 p4 p5 p4 p4 p4 p4 p4 p2 p2
+12 1504 p4 p4 p4 p4 p5 p4 p4 p4 p4 p4 p4 p4
+13 1504 p4 p4 p3 p4 p4 p4 p4 p4 p4 p4 p4 p4
+14 1504 p4 p4 p4 p4 p3 p4 p4 p4 p4 p4 p4 p4
+15 1504 p4 p4 p4 p4 p5 p4 p4 p4 p1 p4 p3 p4
+16 1504 p4 p5 p3 p5 p4 p4 p4 p4 p4 p4 p4 p4
+17 1504 p4 p4 p4 p4 p1 p4 p4 p4 p3 p4 p4 p4
+18 1504 p4 p4 p4 p4 p4 p4 p4 p4 p4 p4 p3 p4
+19 1504 p10 p11 p12 p10 p12 p10 p10 p10 p10 p10 p10 p10
+21 1504 p4 p4 p4 p4 p5 p4 p4 p4 p4 p4 p4 p4
+22 1504 p4 p4 p4 p5 p5 p4 p4 p4 p4 p4 p4 p3
+23 1504 p4 p4 p3 p4 p4 p4 p4 p4 p4 p4 p4 p4
+24 1504 p4 p4 p4 p4 p4 p4 p4 p4 p4 p4 p4 p4
+25 1504 p10 p11 p12 p11 p10 p10 p10 p10 p10 p10 p10 p10
+26 1504 p10 p10 p10 p10 p11 p10 p10 p13 p10 p11 p10 p10
+27 1584 p8 p8 p8 p7 p8 p8 p8 p8 p8 p8 p8 p6
+29 1504 p4 p4 p4 p4 p4 p4 p4 p1 p4 p4 p4 p4
+30 1504 p4 p4 p4 p4 p3 p1 p4 p4 p4 p4 p4 p4
+31 1504 p4 p5 p4 p5 p5 p4 p4 p4 p4 p4 p4 p4
+32 1504 p4 p4 p4 p1 p4 p3 p4 p4 p4 p4 p4 p1
+33 1504 p4 p4 p4 p4 p4 p3 p4 p4 p4 p4 p4 p4
+34 1504 p4 p5 p4 p5 p4 p4 p1 p4 p4 p4 p4 p4
+35 1504 p4 p1 p4 p4 p4 p4 p4 p4 p4 p4 p4 p4
+37 1584 p14 p15 p16 p17 p16 p14 p14 p18 p15 p16 p16 p16
+62 1504 p1 p5 p5 p5 p5 p5 p5 p4 p5 p5 p5 p5
+68 1168 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19
+80 1504 p5 p4 p5 p5 p5 p5 p5 p4 p5 p5 p5 p5
+90 1168 p19 p19 p19 p20 p19 p19 p19 p19 p19 p19 p20 p19
+104 1168 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19
+111 1584 p7 p7 p7 p7 p8 p7 p7 p8 p7 p7 p7 p7
+119 1504 p4 p5 p5 p5 p4 p5 p5 p4 p5 p5 p5 p5
+120 1584 p7 p7 p21 p7 p8 p7 p7 p7 p7 p7 p7 p7
+134 1168 p19 p19 p20 p19 p19 p19 p19 p19 p19 p19 p19 p19
+
+optimized math forced
+1 1584 p3 p3 p3 p2 p2 p3 p5 p3 p3 p2 p3 p1
+2 1584 p3 p3 p5 p4 p1 p1 p2 p5 p4 p2 p2 p4
+3 1584 p2 p2 p2 p1 p3 p4 p3 p5 p4 p3 p4 p2
+4 1584 p1 p4 p2 p3 p3 p2 p2 p3 p3 p4 p3 p4
+5 1584 p5 p2 p5 p5 p2 p5 p4 p2 p2 p2 p2 p5
+6 1584 p4 p4 p4 p4 p2 p4 p3 p5 p4 p3 p3 p4
+7 1584 p2 p4 p3 p4 p4 p4 p4 p5 p4 p4 p4 p3
+8 1664 p8 p8 p8 p21 p8 p8 p7 p9 p8 p21 p8 p7
+9 1584 p4 p5 p3 p5 p4 p5 p5 p4 p5 p4 p4 p4
+10 1584 p5 p4 p4 p4 p4 p5 p1 p4 p1 p4 p4 p5
+11 1584 p4 p4 p4 p5 p4 p4 p5 p4 p4 p2 p4 p5
+13 1584 p4 p5 p4 p4 p4 p5 p5 p5 p5 p5 p4 p5
+14 1584 p4 p3 p4 p4 p4 p4 p5 p5 p4 p4 p4 p4
+15 1584 p4 p5 p4 p4 p3 p4 p4 p3 p5 p4 p4 p4
+16 1584 p4 p4 p4 p4 p4 p5 p4 p1 p4 p4 p4 p5
+17 1584 p3 p5 p4 p4 p4 p4 p4 p4 p5 p5 p4 p5
+18 1584 p5 p4 p4 p4 p4 p4 p4 p4 p4 p5 p4 p5
+19 1584 p11 p10 p13 p10 p10 p10 p10 p11 p11 p10 p10 p11
+21 1584 p5 p4 p5 p5 p4 p4 p4 p4 p4 p5 p4 p4
+22 1584 p5 p5 p4 p4 p4 p4 p5 p5 p4 p4 p4 p5
+24 1584 p4 p5 p4 p4 p4 p4 p4 p5 p4 p4 p4 p4
+25 1584 p10 p10 p11 p10 p13 p10 p10 p10 p10 p11 p10 p11
+26 1584 p13 p10 p10 p10 p10 p13 p11 p10 p11 p10 p10 p10
+27 1664 p8 p1 p8 p8 p8 p8 p8 p7 p7 p7 p21 p8
+29 1584 p4 p4 p4 p5 p3 p4 p4 p5 p4 p5 p4 p5
+30 1584 p5 p5 p1 p5 p4 p5 p3 p5 p5 p4 p4 p4
+31 1584 p4 p5 p4 p4 p4 p4 p5 p4 p4 p5 p4 p3
+32 1584 p4 p4 p4 p4 p4 p5 p3 p4 p5 p4 p4 p4
+34 1584 p4 p4 p5 p4 p4 p4 p5 p4 p4 p4 p4 p5
+35 1584 p4 p5 p4 p5 p4 p4 p1 p4 p5 p4 p4 p5
+36 1584 p5 p1 p4 p4 p4 p4 p4 p4 p4 p5 p1 p4
+37 1584 p14 p22 p14 p16 p16 p14 p17 p22 p23 p23 p14 p14
+56 1584 p24 p24 p24 p24 p24 p24 p24 p24 p24 p24 p24 p24
+62 1584 p25 p5 p5 p5 p25 p5 p5 p5 p4 p5 p5 p5
+70 1168 p19 p19 p20 p19 p19 p19 p19 p19 p19 p19 p19 p19
+72 1168 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19
+80 1584 p5 p25 p5 p5 p5 p5 p5 p25 p5 p5 p4 p25
+86 1168 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19
+98 1584 p5 p5 p5 p5 p4 p5 p4 p25 p4 p5 p4 p5
+108 1168 p19 p19 p19 p19 p20 p19 p19 p19 p19 p19 p19 p19
+110 1584 p25 p5 p25 p5 p4 p25 p4 p25 p5 p5 p5 p25
+111 1664 p26 p26 p7 p7 p7 p26 p7 p7 p26 p7 p21 p7
+119 1584 p25 p5 p5 p5 p5 p5 p5 p5 p4 p5 p5 p5
+120 1664 p7 p26 p26 p7 p8 p7 p7 p7 p26 p6 p26 p7
+128 1168 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19 p19
+129 1248 p27 p27 p27 p27 p27 p27 p27 p27 p27 p27 p27 p27
+
+optimized mixed ordinary
+8 544 p28 p29 p28 p28 p28 p29 p28 p28 p28 p28 p29 p29
+13 1584 p30 p30 p31 p30 p32 p30 p31 p32 p30 p30 p30 p30
+14 960 p33 p33 p33 p33 p34 p34 p33 p33 p33 p33 p34 p33
+15 1504 p35 p36 p35 p37 p35 p35 p35 p35 p35 p35 p38 p35
+22 544 p29 p29 p29 p29 p28 p29 p29 p29 p28 p29 p28 p29
+27 1584 p30 p39 p39 p31 p30 p30 p30 p30 p32 p31 p30 p31
+35 544 p29 p28 p29 p29 p29 p29 p29 p29 p29 p29 p29 p29
+40 1584 p40 p30 p31 p39 p39 p30 p39 p31 p31 p31 p31 p39
+44 544 p29 p29 p29 p29 p29 p29 p29 p29 p29 p29 p29 p28
+49 1584 p40 p30 p30 p39 p39 p39 p31 p31 p39 p30 p31 p39
+52 544 p29 p29 p29 p29 p29 p29 p29 p29 p29 p29 p29 p29
+57 1584 p39 p31 p40 p39 p39 p39 p31 p40 p31 p39 p31 p31
+58 960 p34 p33 p33 p33 p33 p33 p41 p33 p42 p34 p33 p34
+59 1504 p35 p37 p43 p36 p43 p43 p43 p37 p43 p38 p35 p37
+64 544 p29 p29 p28 p29 p29 p29 p29 p29 p29 p29 p29 p29
+69 1584 p39 p39 p31 p39 p31 p31 p31 p39 p39 p31 p39 p39
+77 544 p29 p29 p29 p29 p29 p29 p29 p29 p29 p29 p29 p29
+82 1584 p31 p31 p39 p39 p39 p39 p31 p39 p39 p39 p31 p31
+89 544 p29 p29 p28 p29 p29 p29 p29 p29 p29 p28 p29 p29
+94 1584 p31 p32 p39 p31 p39 p31 p39 p39 p39 p31 p31 p31
+
+optimized mixed forced
+8 544 p28 p28 p29 p29 p28 p29 p29 p29 p29 p29 p29 p29
+13 1664 p39 p30 p30 p39 p32 p30 p39 p30 p30 p40 p40 p40
+14 1008 p34 p41 p34 p33 p34 p34 p33 p34 p44 p34 p41 p34
+15 1584 p38 p35 p43 p35 p37 p35 p35 p36 p37 p37 p35 p37
+22 544 p29 p29 p29 p29 p29 p29 p29 p28 p29 p28 p29 p29
+27 1664 p30 p39 p30 p40 p30 p30 p30 p30 p30 p40 p39 p39
+35 544 p29 p29 p29 p29 p29 p29 p29 p29 p28 p29 p29 p29
+40 1664 p40 p39 p30 p30 p39 p30 p30 p39 p40 p30 p30 p30
+44 544 p29 p29 p28 p28 p29 p29 p29 p29 p29 p29 p28 p29
+49 1664 p39 p39 p40 p39 p40 p30 p40 p40 p32 p39 p39 p39
+57 1664 p39 p39 p39 p39 p39 p39 p39 p39 p40 p39 p39 p39
+58 1008 p44 p44 p44 p34 p34 p42 p44 p44 p34 p44 p34 p34
+59 1584 p43 p43 p43 p43 p38 p43 p43 p37 p43 p37 p43 p37
+64 544 p29 p29 p28 p29 p29 p29 p29 p29 p29 p29 p29 p29
+69 1664 p39 p39 p39 p39 p39 p39 p40 p39 p39 p32 p39 p39
+77 544 p29 p29 p29 p29 p29 p28 p29 p28 p29 p29 p29 p29
+82 1664 p39 p39 p39 p39 p39 p39 p39 p39 p39 p39 p30 p39
+94 1664 p39 p39 p39 p39 p39 p39 p40 p39 p40 p39 p39 p39
+
+checked math ordinary
+1 2752 p45 p45 p45 p45 p46 p47 p46 p45 p45 p46 p45 p45
+2 2752 p45 p46 p48 p46 p45 p48 p45 p45 p47 p46 p46 p46
+3 2752 p45 p48 p46 p48 p45 p45 p45 p48 p46 p48 p45 p45
+4 2752 p45 p45 p45 p48 p48 p48 p48 p47 p48 p48 p45 p48
+5 2752 p48 p45 p48 p48 p46 p45 p48 p47 p46 p45 p48 p46
+6 2752 p45 p48 p48 p46 p48 p46 p48 p46 p48 p45 p48 p48
+7 2752 p46 p46 p46 p45 p48 p48 p45 p46 p48 p45 p48 p46
+8 2752 p48 p48 p48 p48 p49 p50 p48 p51 p48 p45 p48 p48
+9 2752 p48 p46 p48 p48 p48 p48 p48 p48 p48 p46 p47 p45
+10 2752 p46 p48 p48 p48 p48 p48 p48 p51 p51 p48 p48 p48
+11 2752 p46 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48
+12 2752 p48 p48 p48 p48 p48 p48 p48 p48 p51 p48 p48 p48
+13 2752 p48 p46 p48 p48 p48 p48 p48 p51 p48 p48 p48 p45
+14 2752 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48
+15 2752 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48
+16 2752 p48 p46 p51 p45 p48 p48 p48 p48 p48 p48 p48 p48
+17 2752 p48 p48 p51 p48 p48 p48 p48 p48 p51 p48 p48 p48
+18 2752 p48 p48 p48 p45 p48 p48 p48 p51 p45 p45 p48 p48
+19 2656 p52 p52 p52 p52 p52 p52 p52 p53 p52 p52 p52 p52
+20 2752 p48 p48 p48 p48 p51 p48 p54 p50 p48 p48 p48 p48
+22 2752 p48 p48 p48 p48 p46 p46 p45 p48 p48 p48 p48 p48
+23 2752 p48 p48 p48 p48 p51 p48 p48 p48 p51 p48 p48 p48
+24 2752 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48
+25 2656 p52 p52 p53 p52 p53 p52 p52 p52 p52 p52 p55 p52
+26 2656 p52 p56 p53 p52 p52 p52 p52 p53 p52 p52 p52 p52
+27 2752 p48 p48 p51 p48 p45 p48 p48 p48 p51 p48 p48 p48
+29 2752 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48
+30 2752 p48 p48 p51 p48 p48 p48 p45 p48 p46 p48 p48 p48
+31 2752 p48 p45 p51 p48 p51 p48 p48 p51 p48 p48 p48 p48
+32 2752 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48
+33 2752 p48 p48 p51 p48 p48 p48 p48 p48 p51 p48 p48 p48
+34 2752 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p48 p46
+36 2752 p48 p48 p48 p48 p48 p48 p48 p48 p51 p48 p45 p48
+37 3328 p57 p58 p58 p57 p58 p57 p58 p57 p57 p57 p58 p57
+56 2752 p51 p51 p51 p51 p51 p48 p51 p51 p51 p51 p51 p45
+62 2752 p51 p51 p51 p51 p47 p51 p51 p51 p51 p51 p51 p51
+80 2752 p51 p51 p51 p48 p51 p51 p51 p51 p51 p51 p51 p46
+92 2752 p51 p51 p51 p51 p51 p51 p51 p48 p51 p51 p51 p51
+98 2752 p51 p51 p51 p48 p51 p51 p51 p51 p51 p51 p51 p51
+110 2752 p51 p51 p51 p51 p48 p51 p51 p48 p51 p51 p51 p51
+111 2752 p49 p49 p49 p49 p49 p59 p49 p49 p49 p49 p49 p59
+119 2752 p51 p51 p51 p51 p48 p51 p51 p51 p51 p51 p51 p48
+
+checked math forced
+56 3216 p60 p60 p60 p60 p60 p60 p60 p60 p60 p60 p60 p60
+
+checked mixed ordinary
+8 640 p61 p62 p61 p61 p61 p62 p61 p62 p61 p61 p61 p61
+13 2640 p63 p63 p64 p65 p65 p63 p63 p64 p63 p63 p63 p63
+14 1344 p66 p66 p66 p66 p67 p66 p66 p66 p66 p67 p66 p67
+15 2640 p68 p68 p68 p69 p70 p71 p69 p68 p68 p68 p68 p68
+22 640 p61 p62 p62 p61 p62 p62 p62 p62 p61 p62 p62 p62
+27 2640 p64 p64 p65 p63 p65 p64 p64 p63 p72 p64 p72 p63
+35 640 p62 p62 p62 p61 p62 p61 p62 p61 p62 p61 p62 p62
+40 2640 p72 p64 p72 p63 p64 p65 p63 p72 p72 p72 p72 p64
+44 640 p62 p61 p62 p62 p62 p61 p62 p62 p62 p62 p62 p62
+49 2640 p72 p72 p64 p65 p72 p72 p65 p72 p64 p72 p64 p72
+52 640 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62
+57 2640 p72 p64 p72 p64 p63 p64 p72 p64 p72 p72 p73 p72
+58 1344 p66 p67 p66 p66 p66 p67 p67 p67 p67 p66 p67 p66
+59 2640 p69 p74 p69 p71 p68 p70 p69 p69 p69 p69 p69 p74
+64 640 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p61
+69 2640 p72 p63 p72 p73 p72 p64 p72 p64 p72 p72 p72 p65
+77 640 p61 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62
+82 2640 p64 p64 p64 p64 p64 p72 p72 p64 p64 p64 p63 p64
+89 640 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62
+94 2640 p72 p72 p72 p72 p64 p64 p64 p64 p64 p64 p63 p64
+
+checked mixed forced
+8 640 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p61 p62
+22 640 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62
+35 640 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62
+44 640 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62
+52 640 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62 p62
+64 640 p62 p62 p62 p62 p62 p62 p62 p62 p62 p61 p62 p62
+
+p1
+1840 kernel+954 mach_vm_map+4
+1728 malloc+1ca7c mvm_allocate_pages_plat+140
+1568 malloc+31c4 tiny_malloc_should_clear+510
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-math+1f5c oseo_roots_allocate+54
+1312 c-math+8ad98 generated_c_oseo_function_1+34
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+78b40 oseo_internal_math_builtin_dispatch+644
+0 c-math+44bac call_in_running_realm+26c
+
+p2
+1696 malloc+3528 tiny_malloc_from_free_list+4
+1568 malloc+2dc4 tiny_malloc_should_clear+110
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-math+1f5c oseo_roots_allocate+54
+1312 c-math+8ad98 generated_c_oseo_function_1+34
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+78b40 oseo_internal_math_builtin_dispatch+644
+0 c-math+44bac call_in_running_realm+26c
+
+p3
+1776 malloc+1518 nanov2_allocate_from_block+4
+1760 malloc+1380 nanov2_find_block_and_allocate+45c
+1568 malloc+27394 nanov2_allocate_outlined+100
+1456 malloc+25bac nanov2_malloc_type+1d8
+1424 c-math+6d4c oseo_environment_create+90
+1360 c-math+6f74 oseo_environment_clone+3c
+1312 c-math+8ade4 generated_c_oseo_function_1+80
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+78b40 oseo_internal_math_builtin_dispatch+644
+0 c-math+44bac call_in_running_realm+26c
+
+p4
+1760 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1696 malloc+36c8 tiny_malloc_from_free_list+1a4
+1568 malloc+2dc4 tiny_malloc_should_clear+110
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-math+1f5c oseo_roots_allocate+54
+1312 c-math+8ad98 generated_c_oseo_function_1+34
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+78b40 oseo_internal_math_builtin_dispatch+644
+0 c-math+44bac call_in_running_realm+26c
+
+p5
+1760 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1696 malloc+3a50 tiny_malloc_from_free_list+52c
+1568 malloc+2dc4 tiny_malloc_should_clear+110
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-math+1f5c oseo_roots_allocate+54
+1312 c-math+8ad98 generated_c_oseo_function_1+34
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+78b40 oseo_internal_math_builtin_dispatch+644
+0 c-math+44bac call_in_running_realm+26c
+
+p6
+1920 kernel+954 mach_vm_map+4
+1808 malloc+1ca7c mvm_allocate_pages_plat+140
+1648 malloc+31c4 tiny_malloc_should_clear+510
+1504 malloc+1be8 szone_malloc_should_clear+54
+1440 c-math+1f5c oseo_roots_allocate+54
+1392 c-math+8ad98 generated_c_oseo_function_1+34
+1312 c-math+9ba10 oseo_dispatch_function+c8
+1232 c-math+44b2c call_in_running_realm+1ec
+1024 c-math+44788 call_once+118
+896 c-math+43f28 oseo_call_function+14
+864 c-math+55a00 ordinary_to_primitive_value+23c
+736 c-math+54624 to_primitive_value+130
+624 c-math+5402c oseo_internal_to_number+d4
+560 c-math+797a4 math_operand+58
+480 c-math+78bc8 oseo_internal_math_builtin_dispatch+6cc
+0 c-math+44bac call_in_running_realm+26c
+
+p7
+1840 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1776 malloc+3a50 tiny_malloc_from_free_list+52c
+1648 malloc+2dc4 tiny_malloc_should_clear+110
+1504 malloc+1be8 szone_malloc_should_clear+54
+1440 c-math+1f5c oseo_roots_allocate+54
+1392 c-math+8ad98 generated_c_oseo_function_1+34
+1312 c-math+9ba10 oseo_dispatch_function+c8
+1232 c-math+44b2c call_in_running_realm+1ec
+1024 c-math+44788 call_once+118
+896 c-math+43f28 oseo_call_function+14
+864 c-math+55a00 ordinary_to_primitive_value+23c
+736 c-math+54624 to_primitive_value+130
+624 c-math+5402c oseo_internal_to_number+d4
+560 c-math+797a4 math_operand+58
+480 c-math+78bc8 oseo_internal_math_builtin_dispatch+6cc
+0 c-math+44bac call_in_running_realm+26c
+
+p8
+1840 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1776 malloc+36c8 tiny_malloc_from_free_list+1a4
+1648 malloc+2dc4 tiny_malloc_should_clear+110
+1504 malloc+1be8 szone_malloc_should_clear+54
+1440 c-math+1f5c oseo_roots_allocate+54
+1392 c-math+8ad98 generated_c_oseo_function_1+34
+1312 c-math+9ba10 oseo_dispatch_function+c8
+1232 c-math+44b2c call_in_running_realm+1ec
+1024 c-math+44788 call_once+118
+896 c-math+43f28 oseo_call_function+14
+864 c-math+55a00 ordinary_to_primitive_value+23c
+736 c-math+54624 to_primitive_value+130
+624 c-math+5402c oseo_internal_to_number+d4
+560 c-math+797a4 math_operand+58
+480 c-math+78bc8 oseo_internal_math_builtin_dispatch+6cc
+0 c-math+44bac call_in_running_realm+26c
+
+p9
+1776 malloc+3528 tiny_malloc_from_free_list+4
+1648 malloc+2dc4 tiny_malloc_should_clear+110
+1504 malloc+1be8 szone_malloc_should_clear+54
+1440 c-math+1f5c oseo_roots_allocate+54
+1392 c-math+8ad98 generated_c_oseo_function_1+34
+1312 c-math+9ba10 oseo_dispatch_function+c8
+1232 c-math+44b2c call_in_running_realm+1ec
+1024 c-math+44788 call_once+118
+896 c-math+43f28 oseo_call_function+14
+864 c-math+55a00 ordinary_to_primitive_value+23c
+736 c-math+54624 to_primitive_value+130
+624 c-math+5402c oseo_internal_to_number+d4
+560 c-math+797a4 math_operand+58
+480 c-math+78bc8 oseo_internal_math_builtin_dispatch+6cc
+0 c-math+44bac call_in_running_realm+26c
+
+p10
+1760 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1696 malloc+36c8 tiny_malloc_from_free_list+1a4
+1568 malloc+2dc4 tiny_malloc_should_clear+110
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-math+1f5c oseo_roots_allocate+54
+1312 c-math+8ad98 generated_c_oseo_function_1+34
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+7871c oseo_internal_math_builtin_dispatch+220
+0 c-math+44bac call_in_running_realm+26c
+
+p11
+1760 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1696 malloc+3a50 tiny_malloc_from_free_list+52c
+1568 malloc+2dc4 tiny_malloc_should_clear+110
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-math+1f5c oseo_roots_allocate+54
+1312 c-math+8ad98 generated_c_oseo_function_1+34
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+7871c oseo_internal_math_builtin_dispatch+220
+0 c-math+44bac call_in_running_realm+26c
+
+p12
+1840 kernel+954 mach_vm_map+4
+1728 malloc+1ca7c mvm_allocate_pages_plat+140
+1568 malloc+31c4 tiny_malloc_should_clear+510
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-math+1f5c oseo_roots_allocate+54
+1312 c-math+8ad98 generated_c_oseo_function_1+34
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+7871c oseo_internal_math_builtin_dispatch+220
+0 c-math+44bac call_in_running_realm+26c
+
+p13
+1776 malloc+1518 nanov2_allocate_from_block+4
+1760 malloc+1380 nanov2_find_block_and_allocate+45c
+1568 malloc+27394 nanov2_allocate_outlined+100
+1456 malloc+25bac nanov2_malloc_type+1d8
+1424 c-math+6d4c oseo_environment_create+90
+1360 c-math+6f74 oseo_environment_clone+3c
+1312 c-math+8ade4 generated_c_oseo_function_1+80
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+7871c oseo_internal_math_builtin_dispatch+220
+0 c-math+44bac call_in_running_realm+26c
+
+p14
+1728 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1664 malloc+36c8 tiny_malloc_from_free_list+1a4
+1536 malloc+2dc4 tiny_malloc_should_clear+110
+1392 malloc+1be8 szone_malloc_should_clear+54
+1328 c-math+1f5c oseo_roots_allocate+54
+1280 c-math+8b1b4 generated_c_oseo_function_4+34
+1200 c-math+9b9e0 oseo_dispatch_function+98
+1120 c-math+44b2c call_in_running_realm+1ec
+912 c-math+44788 call_once+118
+784 c-math+43f28 oseo_call_function+14
+752 c-math+4dd50 oseo_iterator_close+1d8
+592 c-math+79d24 sum_precise_close+70
+480 c-math+78ca0 oseo_internal_math_builtin_dispatch+7a4
+0 c-math+44bac call_in_running_realm+26c
+
+p15
+1664 malloc+1518 nanov2_allocate_from_block+4
+1648 malloc+1380 nanov2_find_block_and_allocate+45c
+1456 malloc+27394 nanov2_allocate_outlined+100
+1344 malloc+25bac nanov2_malloc_type+1d8
+1312 c-math+8654 allocate_string+190
+1200 c-math+8b05c generated_c_oseo_function_3+d8
+1104 c-math+9ba68 oseo_dispatch_function+120
+1024 c-math+44b2c call_in_running_realm+1ec
+816 c-math+44788 call_once+118
+688 c-math+43f28 oseo_call_function+14
+656 c-math+4d9b0 oseo_iterator_next+120
+480 c-math+788b8 oseo_internal_math_builtin_dispatch+3bc
+0 c-math+44bac call_in_running_realm+26c
+
+p16
+1808 malloc+1518 nanov2_allocate_from_block+4
+1792 malloc+1380 nanov2_find_block_and_allocate+45c
+1600 malloc+27394 nanov2_allocate_outlined+100
+1488 malloc+25bac nanov2_malloc_type+1d8
+1456 c-math+ffb4 oseo_internal_grow_properties+f8
+1392 c-math+12a5c oseo_internal_define_data_reported+544
+1248 c-math+124a0 oseo_object_define+2c
+1200 c-math+8b0bc generated_c_oseo_function_3+138
+1104 c-math+9ba68 oseo_dispatch_function+120
+1024 c-math+44b2c call_in_running_realm+1ec
+816 c-math+44788 call_once+118
+688 c-math+43f28 oseo_call_function+14
+656 c-math+4d9b0 oseo_iterator_next+120
+480 c-math+788b8 oseo_internal_math_builtin_dispatch+3bc
+0 c-math+44bac call_in_running_realm+26c
+
+p17
+1712 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1648 malloc+3a50 tiny_malloc_from_free_list+52c
+1520 malloc+2dc4 tiny_malloc_should_clear+110
+1376 malloc+1be8 szone_malloc_should_clear+54
+1312 c-math+fd68 object_create+74
+1280 c-math+8b29c generated_c_oseo_function_4+11c
+1200 c-math+9b9e0 oseo_dispatch_function+98
+1120 c-math+44b2c call_in_running_realm+1ec
+912 c-math+44788 call_once+118
+784 c-math+43f28 oseo_call_function+14
+752 c-math+4dd50 oseo_iterator_close+1d8
+592 c-math+79d24 sum_precise_close+70
+480 c-math+78ca0 oseo_internal_math_builtin_dispatch+7a4
+0 c-math+44bac call_in_running_realm+26c
+
+p18
+1664 malloc+3528 tiny_malloc_from_free_list+4
+1536 malloc+2dc4 tiny_malloc_should_clear+110
+1392 malloc+1be8 szone_malloc_should_clear+54
+1328 c-math+1f5c oseo_roots_allocate+54
+1280 c-math+8b1b4 generated_c_oseo_function_4+34
+1200 c-math+9b9e0 oseo_dispatch_function+98
+1120 c-math+44b2c call_in_running_realm+1ec
+912 c-math+44788 call_once+118
+784 c-math+43f28 oseo_call_function+14
+752 c-math+4dd50 oseo_iterator_close+1d8
+592 c-math+79d24 sum_precise_close+70
+480 c-math+78ca0 oseo_internal_math_builtin_dispatch+7a4
+0 c-math+44bac call_in_running_realm+26c
+
+p19
+1168 c-math+8b48 oseo_internal_property_key_equal+4c
+1152 c-math+fb24 oseo_internal_own_property_index+d0
+1088 c-math+1217c oseo_internal_own_descriptor+14c
+1008 c-math+12258 oseo_internal_own_property_descriptor+6c
+928 c-math+10644 object_get+104
+784 c-math+558c8 ordinary_to_primitive_value+104
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+78b40 oseo_internal_math_builtin_dispatch+644
+0 c-math+44bac call_in_running_realm+26c
+
+p20
+1200 malloc+1518 nanov2_allocate_from_block+4
+1184 malloc+1380 nanov2_find_block_and_allocate+45c
+992 malloc+27394 nanov2_allocate_outlined+100
+880 malloc+261b4 nanov2_calloc_type+238
+832 c-math+1f5c oseo_roots_allocate+54
+784 c-math+55824 ordinary_to_primitive_value+60
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+78b40 oseo_internal_math_builtin_dispatch+644
+0 c-math+44bac call_in_running_realm+26c
+
+p21
+1856 malloc+1518 nanov2_allocate_from_block+4
+1840 malloc+1380 nanov2_find_block_and_allocate+45c
+1648 malloc+27394 nanov2_allocate_outlined+100
+1536 malloc+25bac nanov2_malloc_type+1d8
+1504 c-math+6d4c oseo_environment_create+90
+1440 c-math+6f74 oseo_environment_clone+3c
+1392 c-math+8ade4 generated_c_oseo_function_1+80
+1312 c-math+9ba10 oseo_dispatch_function+c8
+1232 c-math+44b2c call_in_running_realm+1ec
+1024 c-math+44788 call_once+118
+896 c-math+43f28 oseo_call_function+14
+864 c-math+55a00 ordinary_to_primitive_value+23c
+736 c-math+54624 to_primitive_value+130
+624 c-math+5402c oseo_internal_to_number+d4
+560 c-math+797a4 math_operand+58
+480 c-math+78bc8 oseo_internal_math_builtin_dispatch+6cc
+0 c-math+44bac call_in_running_realm+26c
+
+p22
+1728 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1664 malloc+3a50 tiny_malloc_from_free_list+52c
+1536 malloc+2dc4 tiny_malloc_should_clear+110
+1392 malloc+1be8 szone_malloc_should_clear+54
+1328 c-math+1f5c oseo_roots_allocate+54
+1280 c-math+8b1b4 generated_c_oseo_function_4+34
+1200 c-math+9b9e0 oseo_dispatch_function+98
+1120 c-math+44b2c call_in_running_realm+1ec
+912 c-math+44788 call_once+118
+784 c-math+43f28 oseo_call_function+14
+752 c-math+4dd50 oseo_iterator_close+1d8
+592 c-math+79d24 sum_precise_close+70
+480 c-math+78ca0 oseo_internal_math_builtin_dispatch+7a4
+0 c-math+44bac call_in_running_realm+26c
+
+p23
+1712 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1648 malloc+36c8 tiny_malloc_from_free_list+1a4
+1520 malloc+2dc4 tiny_malloc_should_clear+110
+1376 malloc+1be8 szone_malloc_should_clear+54
+1312 c-math+fd68 object_create+74
+1280 c-math+8b29c generated_c_oseo_function_4+11c
+1200 c-math+9b9e0 oseo_dispatch_function+98
+1120 c-math+44b2c call_in_running_realm+1ec
+912 c-math+44788 call_once+118
+784 c-math+43f28 oseo_call_function+14
+752 c-math+4dd50 oseo_iterator_close+1d8
+592 c-math+79d24 sum_precise_close+70
+480 c-math+78ca0 oseo_internal_math_builtin_dispatch+7a4
+0 c-math+44bac call_in_running_realm+26c
+
+p24
+1840 malloc+6594 tiny_free_list_remove_ptr+4
+1808 malloc+5e34 tiny_free_no_lock+318
+1664 malloc+599c free_tiny+1cc
+1552 c-math+3e64 oseo_collect+1cbc
+1456 c-math+3eb4 oseo_internal_allocate_heap_bytes+28
+1424 c-math+6d4c oseo_environment_create+90
+1360 c-math+6f74 oseo_environment_clone+3c
+1312 c-math+8ade4 generated_c_oseo_function_1+80
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+78b40 oseo_internal_math_builtin_dispatch+644
+0 c-math+44bac call_in_running_realm+26c
+
+p25
+1760 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1696 malloc+377c tiny_malloc_from_free_list+258
+1568 malloc+2dc4 tiny_malloc_should_clear+110
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-math+1f5c oseo_roots_allocate+54
+1312 c-math+8ad98 generated_c_oseo_function_1+34
+1232 c-math+9ba10 oseo_dispatch_function+c8
+1152 c-math+44b2c call_in_running_realm+1ec
+944 c-math+44788 call_once+118
+816 c-math+43f28 oseo_call_function+14
+784 c-math+55a00 ordinary_to_primitive_value+23c
+656 c-math+54624 to_primitive_value+130
+544 c-math+5402c oseo_internal_to_number+d4
+480 c-math+78b40 oseo_internal_math_builtin_dispatch+644
+0 c-math+44bac call_in_running_realm+26c
+
+p26
+1840 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1776 malloc+377c tiny_malloc_from_free_list+258
+1648 malloc+2dc4 tiny_malloc_should_clear+110
+1504 malloc+1be8 szone_malloc_should_clear+54
+1440 c-math+1f5c oseo_roots_allocate+54
+1392 c-math+8ad98 generated_c_oseo_function_1+34
+1312 c-math+9ba10 oseo_dispatch_function+c8
+1232 c-math+44b2c call_in_running_realm+1ec
+1024 c-math+44788 call_once+118
+896 c-math+43f28 oseo_call_function+14
+864 c-math+55a00 ordinary_to_primitive_value+23c
+736 c-math+54624 to_primitive_value+130
+624 c-math+5402c oseo_internal_to_number+d4
+560 c-math+797a4 math_operand+58
+480 c-math+78bc8 oseo_internal_math_builtin_dispatch+6cc
+0 c-math+44bac call_in_running_realm+26c
+
+p27
+1248 c-math+8b48 oseo_internal_property_key_equal+4c
+1232 c-math+fb24 oseo_internal_own_property_index+d0
+1168 c-math+1217c oseo_internal_own_descriptor+14c
+1088 c-math+12258 oseo_internal_own_property_descriptor+6c
+1008 c-math+10644 object_get+104
+864 c-math+558c8 ordinary_to_primitive_value+104
+736 c-math+54624 to_primitive_value+130
+624 c-math+5402c oseo_internal_to_number+d4
+560 c-math+797a4 math_operand+58
+480 c-math+78bc8 oseo_internal_math_builtin_dispatch+6cc
+0 c-math+44bac call_in_running_realm+26c
+
+p28
+896 malloc+1518 nanov2_allocate_from_block+4
+880 malloc+1380 nanov2_find_block_and_allocate+45c
+688 malloc+27394 nanov2_allocate_outlined+100
+576 malloc+261b4 nanov2_calloc_type+238
+528 c-mixed+1f0c oseo_roots_allocate+54
+480 c-mixed+7a504 oseo_internal_math_builtin_dispatch+18c
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p29
+576 malloc+25f80 nanov2_calloc_type+4
+528 c-mixed+1f0c oseo_roots_allocate+54
+480 c-mixed+7a504 oseo_internal_math_builtin_dispatch+18c
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p30
+1856 malloc+1518 nanov2_allocate_from_block+4
+1840 malloc+1380 nanov2_find_block_and_allocate+45c
+1648 malloc+27394 nanov2_allocate_outlined+100
+1536 malloc+25bac nanov2_malloc_type+1d8
+1504 c-mixed+6cfc oseo_environment_create+90
+1440 c-mixed+6f24 oseo_environment_clone+3c
+1392 c-mixed+8c948 oseo_dispatch_function+260
+1232 c-mixed+44b04 call_in_running_realm+1ec
+1024 c-mixed+44760 call_once+118
+896 c-mixed+43f00 oseo_call_function+14
+864 c-mixed+56dcc ordinary_to_primitive_value+23c
+736 c-mixed+559f0 to_primitive_value+130
+624 c-mixed+553f8 oseo_internal_to_number+d4
+560 c-mixed+7b620 math_operand+58
+480 c-mixed+7aa44 oseo_internal_math_builtin_dispatch+6cc
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p31
+1776 malloc+3528 tiny_malloc_from_free_list+4
+1648 malloc+2dc4 tiny_malloc_should_clear+110
+1504 malloc+1be8 szone_malloc_should_clear+54
+1440 c-mixed+1f0c oseo_roots_allocate+54
+1392 c-mixed+8c7c8 oseo_dispatch_function+e0
+1232 c-mixed+44b04 call_in_running_realm+1ec
+1024 c-mixed+44760 call_once+118
+896 c-mixed+43f00 oseo_call_function+14
+864 c-mixed+56dcc ordinary_to_primitive_value+23c
+736 c-mixed+559f0 to_primitive_value+130
+624 c-mixed+553f8 oseo_internal_to_number+d4
+560 c-mixed+7b620 math_operand+58
+480 c-mixed+7aa44 oseo_internal_math_builtin_dispatch+6cc
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p32
+1920 kernel+954 mach_vm_map+4
+1808 malloc+1ca7c mvm_allocate_pages_plat+140
+1648 malloc+31c4 tiny_malloc_should_clear+510
+1504 malloc+1be8 szone_malloc_should_clear+54
+1440 c-mixed+1f0c oseo_roots_allocate+54
+1392 c-mixed+8c7c8 oseo_dispatch_function+e0
+1232 c-mixed+44b04 call_in_running_realm+1ec
+1024 c-mixed+44760 call_once+118
+896 c-mixed+43f00 oseo_call_function+14
+864 c-mixed+56dcc ordinary_to_primitive_value+23c
+736 c-mixed+559f0 to_primitive_value+130
+624 c-mixed+553f8 oseo_internal_to_number+d4
+560 c-mixed+7b620 math_operand+58
+480 c-mixed+7aa44 oseo_internal_math_builtin_dispatch+6cc
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p33
+1232 malloc+1518 nanov2_allocate_from_block+4
+1216 malloc+1380 nanov2_find_block_and_allocate+45c
+1024 malloc+27394 nanov2_allocate_outlined+100
+912 malloc+25bac nanov2_malloc_type+1d8
+880 c-mixed+ff8c oseo_internal_grow_properties+f8
+816 c-mixed+12a34 oseo_internal_define_data_reported+544
+672 c-mixed+12478 oseo_object_define+2c
+624 c-mixed+46014 oseo_internal_throw_error+134
+480 c-mixed+7a9bc oseo_internal_math_builtin_dispatch+644
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p34
+1136 malloc+1518 nanov2_allocate_from_block+4
+1120 malloc+1380 nanov2_find_block_and_allocate+45c
+928 malloc+27394 nanov2_allocate_outlined+100
+816 malloc+25bac nanov2_malloc_type+1d8
+784 c-mixed+8604 allocate_string+190
+672 c-mixed+461c0 ascii_runtime_string+158
+624 c-mixed+45f74 oseo_internal_throw_error+94
+480 c-mixed+7a9bc oseo_internal_math_builtin_dispatch+644
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p35
+1776 malloc+1518 nanov2_allocate_from_block+4
+1760 malloc+1380 nanov2_find_block_and_allocate+45c
+1568 malloc+27394 nanov2_allocate_outlined+100
+1456 malloc+25bac nanov2_malloc_type+1d8
+1424 c-mixed+6cfc oseo_environment_create+90
+1360 c-mixed+6f24 oseo_environment_clone+3c
+1312 c-mixed+8c948 oseo_dispatch_function+260
+1152 c-mixed+44b04 call_in_running_realm+1ec
+944 c-mixed+44760 call_once+118
+816 c-mixed+43f00 oseo_call_function+14
+784 c-mixed+56dcc ordinary_to_primitive_value+23c
+656 c-mixed+559f0 to_primitive_value+130
+544 c-mixed+553f8 oseo_internal_to_number+d4
+480 c-mixed+7a9bc oseo_internal_math_builtin_dispatch+644
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p36
+1696 malloc+3528 tiny_malloc_from_free_list+4
+1568 malloc+2dc4 tiny_malloc_should_clear+110
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-mixed+1f0c oseo_roots_allocate+54
+1312 c-mixed+8c7c8 oseo_dispatch_function+e0
+1152 c-mixed+44b04 call_in_running_realm+1ec
+944 c-mixed+44760 call_once+118
+816 c-mixed+43f00 oseo_call_function+14
+784 c-mixed+56dcc ordinary_to_primitive_value+23c
+656 c-mixed+559f0 to_primitive_value+130
+544 c-mixed+553f8 oseo_internal_to_number+d4
+480 c-mixed+7a9bc oseo_internal_math_builtin_dispatch+644
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p37
+1760 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1696 malloc+36c8 tiny_malloc_from_free_list+1a4
+1568 malloc+2dc4 tiny_malloc_should_clear+110
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-mixed+1f0c oseo_roots_allocate+54
+1312 c-mixed+8c7c8 oseo_dispatch_function+e0
+1152 c-mixed+44b04 call_in_running_realm+1ec
+944 c-mixed+44760 call_once+118
+816 c-mixed+43f00 oseo_call_function+14
+784 c-mixed+56dcc ordinary_to_primitive_value+23c
+656 c-mixed+559f0 to_primitive_value+130
+544 c-mixed+553f8 oseo_internal_to_number+d4
+480 c-mixed+7a9bc oseo_internal_math_builtin_dispatch+644
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p38
+1840 kernel+954 mach_vm_map+4
+1728 malloc+1ca7c mvm_allocate_pages_plat+140
+1568 malloc+31c4 tiny_malloc_should_clear+510
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-mixed+1f0c oseo_roots_allocate+54
+1312 c-mixed+8c7c8 oseo_dispatch_function+e0
+1152 c-mixed+44b04 call_in_running_realm+1ec
+944 c-mixed+44760 call_once+118
+816 c-mixed+43f00 oseo_call_function+14
+784 c-mixed+56dcc ordinary_to_primitive_value+23c
+656 c-mixed+559f0 to_primitive_value+130
+544 c-mixed+553f8 oseo_internal_to_number+d4
+480 c-mixed+7a9bc oseo_internal_math_builtin_dispatch+644
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p39
+1840 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1776 malloc+3a50 tiny_malloc_from_free_list+52c
+1648 malloc+2dc4 tiny_malloc_should_clear+110
+1504 malloc+1be8 szone_malloc_should_clear+54
+1440 c-mixed+1f0c oseo_roots_allocate+54
+1392 c-mixed+8c7c8 oseo_dispatch_function+e0
+1232 c-mixed+44b04 call_in_running_realm+1ec
+1024 c-mixed+44760 call_once+118
+896 c-mixed+43f00 oseo_call_function+14
+864 c-mixed+56dcc ordinary_to_primitive_value+23c
+736 c-mixed+559f0 to_primitive_value+130
+624 c-mixed+553f8 oseo_internal_to_number+d4
+560 c-mixed+7b620 math_operand+58
+480 c-mixed+7aa44 oseo_internal_math_builtin_dispatch+6cc
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p40
+1840 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1776 malloc+36c8 tiny_malloc_from_free_list+1a4
+1648 malloc+2dc4 tiny_malloc_should_clear+110
+1504 malloc+1be8 szone_malloc_should_clear+54
+1440 c-mixed+1f0c oseo_roots_allocate+54
+1392 c-mixed+8c7c8 oseo_dispatch_function+e0
+1232 c-mixed+44b04 call_in_running_realm+1ec
+1024 c-mixed+44760 call_once+118
+896 c-mixed+43f00 oseo_call_function+14
+864 c-mixed+56dcc ordinary_to_primitive_value+23c
+736 c-mixed+559f0 to_primitive_value+130
+624 c-mixed+553f8 oseo_internal_to_number+d4
+560 c-mixed+7b620 math_operand+58
+480 c-mixed+7aa44 oseo_internal_math_builtin_dispatch+6cc
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p41
+1056 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+992 malloc+36c8 tiny_malloc_from_free_list+1a4
+864 malloc+2dc4 tiny_malloc_should_clear+110
+720 malloc+1be8 szone_malloc_should_clear+54
+656 c-mixed+fd18 object_create+74
+624 c-mixed+45f54 oseo_internal_throw_error+74
+480 c-mixed+7a9bc oseo_internal_math_builtin_dispatch+644
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p42
+1136 kernel+954 mach_vm_map+4
+1024 malloc+1ca7c mvm_allocate_pages_plat+140
+864 malloc+31c4 tiny_malloc_should_clear+510
+720 malloc+1be8 szone_malloc_should_clear+54
+656 c-mixed+fd18 object_create+74
+624 c-mixed+45f54 oseo_internal_throw_error+74
+480 c-mixed+7a9bc oseo_internal_math_builtin_dispatch+644
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p43
+1760 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+1696 malloc+3a50 tiny_malloc_from_free_list+52c
+1568 malloc+2dc4 tiny_malloc_should_clear+110
+1424 malloc+1be8 szone_malloc_should_clear+54
+1360 c-mixed+1f0c oseo_roots_allocate+54
+1312 c-mixed+8c7c8 oseo_dispatch_function+e0
+1152 c-mixed+44b04 call_in_running_realm+1ec
+944 c-mixed+44760 call_once+118
+816 c-mixed+43f00 oseo_call_function+14
+784 c-mixed+56dcc ordinary_to_primitive_value+23c
+656 c-mixed+559f0 to_primitive_value+130
+544 c-mixed+553f8 oseo_internal_to_number+d4
+480 c-mixed+7a9bc oseo_internal_math_builtin_dispatch+644
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p44
+1056 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+992 malloc+3a50 tiny_malloc_from_free_list+52c
+864 malloc+2dc4 tiny_malloc_should_clear+110
+720 malloc+1be8 szone_malloc_should_clear+54
+656 c-mixed+fd18 object_create+74
+624 c-mixed+45f54 oseo_internal_throw_error+74
+480 c-mixed+7a9bc oseo_internal_math_builtin_dispatch+644
+0 c-mixed+44b84 call_in_running_realm+26c
+
+p45
+3024 kernel+954 mach_vm_map+4
+2912 malloc+1ca7c mvm_allocate_pages_plat+140
+2752 malloc+31c4 tiny_malloc_should_clear+510
+2608 malloc+1be8 szone_malloc_should_clear+54
+2544 c-math+26808 oseo_roots_allocate+9c
+2464 c-math+2608e0 generated_c_oseo_function_1+54
+1840 c-math+3b5e18 oseo_dispatch_function+170
+1504 c-math+1028d8 call_in_running_realm+2e0
+1264 c-math+1019a0 call_once+1ec
+1072 c-math+fcff4 oseo_call_function+14
+1040 c-math+148398 ordinary_to_primitive_value+7a4
+848 c-math+145290 to_primitive_value+33c
+720 c-math+1440a4 oseo_internal_to_number+13c
+592 c-math+1d8650 math_operand+98
+496 c-math+1d6718 oseo_internal_math_builtin_dispatch+2dc
+0 c-math+102c78 call_in_running_realm+680
+
+p46
+3024 malloc+1518 nanov2_allocate_from_block+4
+3008 malloc+1380 nanov2_find_block_and_allocate+45c
+2816 malloc+27394 nanov2_allocate_outlined+100
+2704 malloc+25bac nanov2_malloc_type+1d8
+2672 c-math+3aa40 oseo_environment_create+8c
+2560 c-math+3b45c oseo_environment_clone+7c
+2464 c-math+260b1c generated_c_oseo_function_1+290
+1840 c-math+3b5e18 oseo_dispatch_function+170
+1504 c-math+1028d8 call_in_running_realm+2e0
+1264 c-math+1019a0 call_once+1ec
+1072 c-math+fcff4 oseo_call_function+14
+1040 c-math+148398 ordinary_to_primitive_value+7a4
+848 c-math+145290 to_primitive_value+33c
+720 c-math+1440a4 oseo_internal_to_number+13c
+592 c-math+1d8650 math_operand+98
+496 c-math+1d6718 oseo_internal_math_builtin_dispatch+2dc
+0 c-math+102c78 call_in_running_realm+680
+
+p47
+2880 malloc+3528 tiny_malloc_from_free_list+4
+2752 malloc+2dc4 tiny_malloc_should_clear+110
+2608 malloc+1be8 szone_malloc_should_clear+54
+2544 c-math+26808 oseo_roots_allocate+9c
+2464 c-math+2608e0 generated_c_oseo_function_1+54
+1840 c-math+3b5e18 oseo_dispatch_function+170
+1504 c-math+1028d8 call_in_running_realm+2e0
+1264 c-math+1019a0 call_once+1ec
+1072 c-math+fcff4 oseo_call_function+14
+1040 c-math+148398 ordinary_to_primitive_value+7a4
+848 c-math+145290 to_primitive_value+33c
+720 c-math+1440a4 oseo_internal_to_number+13c
+592 c-math+1d8650 math_operand+98
+496 c-math+1d6718 oseo_internal_math_builtin_dispatch+2dc
+0 c-math+102c78 call_in_running_realm+680
+
+p48
+2944 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+2880 malloc+36c8 tiny_malloc_from_free_list+1a4
+2752 malloc+2dc4 tiny_malloc_should_clear+110
+2608 malloc+1be8 szone_malloc_should_clear+54
+2544 c-math+26808 oseo_roots_allocate+9c
+2464 c-math+2608e0 generated_c_oseo_function_1+54
+1840 c-math+3b5e18 oseo_dispatch_function+170
+1504 c-math+1028d8 call_in_running_realm+2e0
+1264 c-math+1019a0 call_once+1ec
+1072 c-math+fcff4 oseo_call_function+14
+1040 c-math+148398 ordinary_to_primitive_value+7a4
+848 c-math+145290 to_primitive_value+33c
+720 c-math+1440a4 oseo_internal_to_number+13c
+592 c-math+1d8650 math_operand+98
+496 c-math+1d6718 oseo_internal_math_builtin_dispatch+2dc
+0 c-math+102c78 call_in_running_realm+680
+
+p49
+2944 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+2880 malloc+3a50 tiny_malloc_from_free_list+52c
+2752 malloc+2dc4 tiny_malloc_should_clear+110
+2608 malloc+1be8 szone_malloc_should_clear+54
+2544 c-math+26808 oseo_roots_allocate+9c
+2464 c-math+2608e0 generated_c_oseo_function_1+54
+1840 c-math+3b5e18 oseo_dispatch_function+170
+1504 c-math+1028d8 call_in_running_realm+2e0
+1264 c-math+1019a0 call_once+1ec
+1072 c-math+fcff4 oseo_call_function+14
+1040 c-math+148398 ordinary_to_primitive_value+7a4
+848 c-math+145290 to_primitive_value+33c
+720 c-math+1440a4 oseo_internal_to_number+13c
+592 c-math+1d8650 math_operand+98
+496 c-math+1d6758 oseo_internal_math_builtin_dispatch+31c
+0 c-math+102c78 call_in_running_realm+680
+
+p50
+3024 kernel+954 mach_vm_map+4
+2912 malloc+1ca7c mvm_allocate_pages_plat+140
+2752 malloc+31c4 tiny_malloc_should_clear+510
+2608 malloc+1be8 szone_malloc_should_clear+54
+2544 c-math+26808 oseo_roots_allocate+9c
+2464 c-math+2608e0 generated_c_oseo_function_1+54
+1840 c-math+3b5e18 oseo_dispatch_function+170
+1504 c-math+1028d8 call_in_running_realm+2e0
+1264 c-math+1019a0 call_once+1ec
+1072 c-math+fcff4 oseo_call_function+14
+1040 c-math+148398 ordinary_to_primitive_value+7a4
+848 c-math+145290 to_primitive_value+33c
+720 c-math+1440a4 oseo_internal_to_number+13c
+592 c-math+1d8650 math_operand+98
+496 c-math+1d6758 oseo_internal_math_builtin_dispatch+31c
+0 c-math+102c78 call_in_running_realm+680
+
+p51
+2944 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+2880 malloc+3a50 tiny_malloc_from_free_list+52c
+2752 malloc+2dc4 tiny_malloc_should_clear+110
+2608 malloc+1be8 szone_malloc_should_clear+54
+2544 c-math+26808 oseo_roots_allocate+9c
+2464 c-math+2608e0 generated_c_oseo_function_1+54
+1840 c-math+3b5e18 oseo_dispatch_function+170
+1504 c-math+1028d8 call_in_running_realm+2e0
+1264 c-math+1019a0 call_once+1ec
+1072 c-math+fcff4 oseo_call_function+14
+1040 c-math+148398 ordinary_to_primitive_value+7a4
+848 c-math+145290 to_primitive_value+33c
+720 c-math+1440a4 oseo_internal_to_number+13c
+592 c-math+1d8650 math_operand+98
+496 c-math+1d6718 oseo_internal_math_builtin_dispatch+2dc
+0 c-math+102c78 call_in_running_realm+680
+
+p52
+2848 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+2784 malloc+36c8 tiny_malloc_from_free_list+1a4
+2656 malloc+2dc4 tiny_malloc_should_clear+110
+2512 malloc+1be8 szone_malloc_should_clear+54
+2448 c-math+26808 oseo_roots_allocate+9c
+2368 c-math+2608e0 generated_c_oseo_function_1+54
+1744 c-math+3b5e18 oseo_dispatch_function+170
+1408 c-math+1028d8 call_in_running_realm+2e0
+1168 c-math+1019a0 call_once+1ec
+976 c-math+fcff4 oseo_call_function+14
+944 c-math+148398 ordinary_to_primitive_value+7a4
+752 c-math+145290 to_primitive_value+33c
+624 c-math+1440a4 oseo_internal_to_number+13c
+496 c-math+1d6d60 oseo_internal_math_builtin_dispatch+924
+0 c-math+102c78 call_in_running_realm+680
+
+p53
+2848 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+2784 malloc+3a50 tiny_malloc_from_free_list+52c
+2656 malloc+2dc4 tiny_malloc_should_clear+110
+2512 malloc+1be8 szone_malloc_should_clear+54
+2448 c-math+26808 oseo_roots_allocate+9c
+2368 c-math+2608e0 generated_c_oseo_function_1+54
+1744 c-math+3b5e18 oseo_dispatch_function+170
+1408 c-math+1028d8 call_in_running_realm+2e0
+1168 c-math+1019a0 call_once+1ec
+976 c-math+fcff4 oseo_call_function+14
+944 c-math+148398 ordinary_to_primitive_value+7a4
+752 c-math+145290 to_primitive_value+33c
+624 c-math+1440a4 oseo_internal_to_number+13c
+496 c-math+1d6d60 oseo_internal_math_builtin_dispatch+924
+0 c-math+102c78 call_in_running_realm+680
+
+p54
+3024 malloc+1518 nanov2_allocate_from_block+4
+3008 malloc+1380 nanov2_find_block_and_allocate+45c
+2816 malloc+27394 nanov2_allocate_outlined+100
+2704 malloc+25bac nanov2_malloc_type+1d8
+2672 c-math+3aa40 oseo_environment_create+8c
+2560 c-math+3b45c oseo_environment_clone+7c
+2464 c-math+260b1c generated_c_oseo_function_1+290
+1840 c-math+3b5e18 oseo_dispatch_function+170
+1504 c-math+1028d8 call_in_running_realm+2e0
+1264 c-math+1019a0 call_once+1ec
+1072 c-math+fcff4 oseo_call_function+14
+1040 c-math+148398 ordinary_to_primitive_value+7a4
+848 c-math+145290 to_primitive_value+33c
+720 c-math+1440a4 oseo_internal_to_number+13c
+592 c-math+1d8650 math_operand+98
+496 c-math+1d6758 oseo_internal_math_builtin_dispatch+31c
+0 c-math+102c78 call_in_running_realm+680
+
+p55
+2928 malloc+1518 nanov2_allocate_from_block+4
+2912 malloc+1380 nanov2_find_block_and_allocate+45c
+2720 malloc+27394 nanov2_allocate_outlined+100
+2608 malloc+25bac nanov2_malloc_type+1d8
+2576 c-math+3aa40 oseo_environment_create+8c
+2464 c-math+3b45c oseo_environment_clone+7c
+2368 c-math+260b1c generated_c_oseo_function_1+290
+1744 c-math+3b5e18 oseo_dispatch_function+170
+1408 c-math+1028d8 call_in_running_realm+2e0
+1168 c-math+1019a0 call_once+1ec
+976 c-math+fcff4 oseo_call_function+14
+944 c-math+148398 ordinary_to_primitive_value+7a4
+752 c-math+145290 to_primitive_value+33c
+624 c-math+1440a4 oseo_internal_to_number+13c
+496 c-math+1d6d60 oseo_internal_math_builtin_dispatch+924
+0 c-math+102c78 call_in_running_realm+680
+
+p56
+2928 kernel+954 mach_vm_map+4
+2816 malloc+1ca7c mvm_allocate_pages_plat+140
+2656 malloc+31c4 tiny_malloc_should_clear+510
+2512 malloc+1be8 szone_malloc_should_clear+54
+2448 c-math+26808 oseo_roots_allocate+9c
+2368 c-math+2608e0 generated_c_oseo_function_1+54
+1744 c-math+3b5e18 oseo_dispatch_function+170
+1408 c-math+1028d8 call_in_running_realm+2e0
+1168 c-math+1019a0 call_once+1ec
+976 c-math+fcff4 oseo_call_function+14
+944 c-math+148398 ordinary_to_primitive_value+7a4
+752 c-math+145290 to_primitive_value+33c
+624 c-math+1440a4 oseo_internal_to_number+13c
+496 c-math+1d6d60 oseo_internal_math_builtin_dispatch+924
+0 c-math+102c78 call_in_running_realm+680
+
+p57
+3536 malloc+1518 nanov2_allocate_from_block+4
+3520 malloc+1380 nanov2_find_block_and_allocate+45c
+3328 malloc+27394 nanov2_allocate_outlined+100
+3216 malloc+25bac nanov2_malloc_type+1d8
+3184 c-math+5da60 oseo_internal_grow_properties+410
+3056 c-math+666d8 oseo_internal_define_data_reported+948
+2848 c-math+65cd0 oseo_object_define+3c
+2800 c-math+261dfc generated_c_oseo_function_3+93c
+1456 c-math+3b5ef8 oseo_dispatch_function+250
+1120 c-math+1028d8 call_in_running_realm+2e0
+880 c-math+1019a0 call_once+1ec
+688 c-math+fcff4 oseo_call_function+14
+656 c-math+11fd28 oseo_iterator_next+158
+496 c-math+1d6944 oseo_internal_math_builtin_dispatch+508
+0 c-math+102c78 call_in_running_realm+680
+
+p58
+3328 c-math+445b8 oseo_internal_array_index+10
+3200 c-math+5c47c oseo_internal_note_property_inserted+10c
+3056 c-math+667bc oseo_internal_define_data_reported+a2c
+2848 c-math+65cd0 oseo_object_define+3c
+2800 c-math+261dfc generated_c_oseo_function_3+93c
+1456 c-math+3b5ef8 oseo_dispatch_function+250
+1120 c-math+1028d8 call_in_running_realm+2e0
+880 c-math+1019a0 call_once+1ec
+688 c-math+fcff4 oseo_call_function+14
+656 c-math+11fd28 oseo_iterator_next+158
+496 c-math+1d6944 oseo_internal_math_builtin_dispatch+508
+0 c-math+102c78 call_in_running_realm+680
+
+p59
+2944 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+2880 malloc+36c8 tiny_malloc_from_free_list+1a4
+2752 malloc+2dc4 tiny_malloc_should_clear+110
+2608 malloc+1be8 szone_malloc_should_clear+54
+2544 c-math+26808 oseo_roots_allocate+9c
+2464 c-math+2608e0 generated_c_oseo_function_1+54
+1840 c-math+3b5e18 oseo_dispatch_function+170
+1504 c-math+1028d8 call_in_running_realm+2e0
+1264 c-math+1019a0 call_once+1ec
+1072 c-math+fcff4 oseo_call_function+14
+1040 c-math+148398 ordinary_to_primitive_value+7a4
+848 c-math+145290 to_primitive_value+33c
+720 c-math+1440a4 oseo_internal_to_number+13c
+592 c-math+1d8650 math_operand+98
+496 c-math+1d6758 oseo_internal_math_builtin_dispatch+31c
+0 c-math+102c78 call_in_running_realm+680
+
+p60
+3264 malloc+6594 tiny_free_list_remove_ptr+4
+3232 malloc+5e34 tiny_free_no_lock+318
+3088 malloc+599c free_tiny+1cc
+2976 c-math+2adb4 collect+3c5c
+2752 c-math+2bcd0 oseo_internal_allocate_heap_bytes+100
+2672 c-math+3aa40 oseo_environment_create+8c
+2560 c-math+3b45c oseo_environment_clone+7c
+2464 c-math+260b1c generated_c_oseo_function_1+290
+1840 c-math+3b5e18 oseo_dispatch_function+170
+1504 c-math+1028d8 call_in_running_realm+2e0
+1264 c-math+1019a0 call_once+1ec
+1072 c-math+fcff4 oseo_call_function+14
+1040 c-math+148398 ordinary_to_primitive_value+7a4
+848 c-math+145290 to_primitive_value+33c
+720 c-math+1440a4 oseo_internal_to_number+13c
+592 c-math+1d8650 math_operand+98
+496 c-math+1d6718 oseo_internal_math_builtin_dispatch+2dc
+0 c-math+102c78 call_in_running_realm+680
+
+p61
+944 malloc+1518 nanov2_allocate_from_block+4
+928 malloc+1380 nanov2_find_block_and_allocate+45c
+736 malloc+27394 nanov2_allocate_outlined+100
+624 malloc+261b4 nanov2_calloc_type+238
+576 c-mixed+267b8 oseo_roots_allocate+9c
+496 c-mixed+1d669c oseo_internal_math_builtin_dispatch+2b0
+0 c-mixed+102c28 call_in_running_realm+680
+
+p62
+640 c-mixed+26440 oseo_roots_push+0
+576 c-mixed+26810 oseo_roots_allocate+f4
+496 c-mixed+1d669c oseo_internal_math_builtin_dispatch+2b0
+0 c-mixed+102c28 call_in_running_realm+680
+
+p63
+2912 malloc+1518 nanov2_allocate_from_block+4
+2896 malloc+1380 nanov2_find_block_and_allocate+45c
+2704 malloc+27394 nanov2_allocate_outlined+100
+2592 malloc+25bac nanov2_malloc_type+1d8
+2560 c-mixed+3a9f0 oseo_environment_create+8c
+2448 c-mixed+3b40c oseo_environment_clone+7c
+2352 c-mixed+261cd0 oseo_function_1+290
+1728 c-mixed+262274 oseo_dispatch_function+13c
+1504 c-mixed+102888 call_in_running_realm+2e0
+1264 c-mixed+101950 call_once+1ec
+1072 c-mixed+fcfa4 oseo_call_function+14
+1040 c-mixed+148348 ordinary_to_primitive_value+7a4
+848 c-mixed+145240 to_primitive_value+33c
+720 c-mixed+144054 oseo_internal_to_number+13c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d6708 oseo_internal_math_builtin_dispatch+31c
+0 c-mixed+102c28 call_in_running_realm+680
+
+p64
+2768 malloc+3528 tiny_malloc_from_free_list+4
+2640 malloc+2dc4 tiny_malloc_should_clear+110
+2496 malloc+1be8 szone_malloc_should_clear+54
+2432 c-mixed+267b8 oseo_roots_allocate+9c
+2352 c-mixed+261a94 oseo_function_1+54
+1728 c-mixed+262274 oseo_dispatch_function+13c
+1504 c-mixed+102888 call_in_running_realm+2e0
+1264 c-mixed+101950 call_once+1ec
+1072 c-mixed+fcfa4 oseo_call_function+14
+1040 c-mixed+148348 ordinary_to_primitive_value+7a4
+848 c-mixed+145240 to_primitive_value+33c
+720 c-mixed+144054 oseo_internal_to_number+13c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d6708 oseo_internal_math_builtin_dispatch+31c
+0 c-mixed+102c28 call_in_running_realm+680
+
+p65
+2912 kernel+954 mach_vm_map+4
+2800 malloc+1ca7c mvm_allocate_pages_plat+140
+2640 malloc+31c4 tiny_malloc_should_clear+510
+2496 malloc+1be8 szone_malloc_should_clear+54
+2432 c-mixed+267b8 oseo_roots_allocate+9c
+2352 c-mixed+261a94 oseo_function_1+54
+1728 c-mixed+262274 oseo_dispatch_function+13c
+1504 c-mixed+102888 call_in_running_realm+2e0
+1264 c-mixed+101950 call_once+1ec
+1072 c-mixed+fcfa4 oseo_call_function+14
+1040 c-mixed+148348 ordinary_to_primitive_value+7a4
+848 c-mixed+145240 to_primitive_value+33c
+720 c-mixed+144054 oseo_internal_to_number+13c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d6708 oseo_internal_math_builtin_dispatch+31c
+0 c-mixed+102c28 call_in_running_realm+680
+
+p66
+1552 malloc+1518 nanov2_allocate_from_block+4
+1536 malloc+1380 nanov2_find_block_and_allocate+45c
+1344 malloc+27394 nanov2_allocate_outlined+100
+1232 malloc+25bac nanov2_malloc_type+1d8
+1200 c-mixed+5da10 oseo_internal_grow_properties+410
+1072 c-mixed+66688 oseo_internal_define_data_reported+948
+864 c-mixed+65c80 oseo_object_define+3c
+816 c-mixed+1076e4 define_ascii_property+9c
+704 c-mixed+1072e8 oseo_internal_throw_error+12c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d66c8 oseo_internal_math_builtin_dispatch+2dc
+0 c-mixed+102c28 call_in_running_realm+680
+
+p67
+1344 c-mixed+44568 oseo_internal_array_index+10
+1216 c-mixed+5c42c oseo_internal_note_property_inserted+10c
+1072 c-mixed+6676c oseo_internal_define_data_reported+a2c
+864 c-mixed+65c80 oseo_object_define+3c
+816 c-mixed+1076e4 define_ascii_property+9c
+704 c-mixed+1072e8 oseo_internal_throw_error+12c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d66c8 oseo_internal_math_builtin_dispatch+2dc
+0 c-mixed+102c28 call_in_running_realm+680
+
+p68
+2912 malloc+1518 nanov2_allocate_from_block+4
+2896 malloc+1380 nanov2_find_block_and_allocate+45c
+2704 malloc+27394 nanov2_allocate_outlined+100
+2592 malloc+25bac nanov2_malloc_type+1d8
+2560 c-mixed+3a9f0 oseo_environment_create+8c
+2448 c-mixed+3b40c oseo_environment_clone+7c
+2352 c-mixed+261cd0 oseo_function_1+290
+1728 c-mixed+262274 oseo_dispatch_function+13c
+1504 c-mixed+102888 call_in_running_realm+2e0
+1264 c-mixed+101950 call_once+1ec
+1072 c-mixed+fcfa4 oseo_call_function+14
+1040 c-mixed+148348 ordinary_to_primitive_value+7a4
+848 c-mixed+145240 to_primitive_value+33c
+720 c-mixed+144054 oseo_internal_to_number+13c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d66c8 oseo_internal_math_builtin_dispatch+2dc
+0 c-mixed+102c28 call_in_running_realm+680
+
+p69
+2832 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+2768 malloc+3a50 tiny_malloc_from_free_list+52c
+2640 malloc+2dc4 tiny_malloc_should_clear+110
+2496 malloc+1be8 szone_malloc_should_clear+54
+2432 c-mixed+267b8 oseo_roots_allocate+9c
+2352 c-mixed+261a94 oseo_function_1+54
+1728 c-mixed+262274 oseo_dispatch_function+13c
+1504 c-mixed+102888 call_in_running_realm+2e0
+1264 c-mixed+101950 call_once+1ec
+1072 c-mixed+fcfa4 oseo_call_function+14
+1040 c-mixed+148348 ordinary_to_primitive_value+7a4
+848 c-mixed+145240 to_primitive_value+33c
+720 c-mixed+144054 oseo_internal_to_number+13c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d66c8 oseo_internal_math_builtin_dispatch+2dc
+0 c-mixed+102c28 call_in_running_realm+680
+
+p70
+2768 malloc+3528 tiny_malloc_from_free_list+4
+2640 malloc+2dc4 tiny_malloc_should_clear+110
+2496 malloc+1be8 szone_malloc_should_clear+54
+2432 c-mixed+267b8 oseo_roots_allocate+9c
+2352 c-mixed+261a94 oseo_function_1+54
+1728 c-mixed+262274 oseo_dispatch_function+13c
+1504 c-mixed+102888 call_in_running_realm+2e0
+1264 c-mixed+101950 call_once+1ec
+1072 c-mixed+fcfa4 oseo_call_function+14
+1040 c-mixed+148348 ordinary_to_primitive_value+7a4
+848 c-mixed+145240 to_primitive_value+33c
+720 c-mixed+144054 oseo_internal_to_number+13c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d66c8 oseo_internal_math_builtin_dispatch+2dc
+0 c-mixed+102c28 call_in_running_realm+680
+
+p71
+2912 kernel+954 mach_vm_map+4
+2800 malloc+1ca7c mvm_allocate_pages_plat+140
+2640 malloc+31c4 tiny_malloc_should_clear+510
+2496 malloc+1be8 szone_malloc_should_clear+54
+2432 c-mixed+267b8 oseo_roots_allocate+9c
+2352 c-mixed+261a94 oseo_function_1+54
+1728 c-mixed+262274 oseo_dispatch_function+13c
+1504 c-mixed+102888 call_in_running_realm+2e0
+1264 c-mixed+101950 call_once+1ec
+1072 c-mixed+fcfa4 oseo_call_function+14
+1040 c-mixed+148348 ordinary_to_primitive_value+7a4
+848 c-mixed+145240 to_primitive_value+33c
+720 c-mixed+144054 oseo_internal_to_number+13c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d66c8 oseo_internal_math_builtin_dispatch+2dc
+0 c-mixed+102c28 call_in_running_realm+680
+
+p72
+2832 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+2768 malloc+3a50 tiny_malloc_from_free_list+52c
+2640 malloc+2dc4 tiny_malloc_should_clear+110
+2496 malloc+1be8 szone_malloc_should_clear+54
+2432 c-mixed+267b8 oseo_roots_allocate+9c
+2352 c-mixed+261a94 oseo_function_1+54
+1728 c-mixed+262274 oseo_dispatch_function+13c
+1504 c-mixed+102888 call_in_running_realm+2e0
+1264 c-mixed+101950 call_once+1ec
+1072 c-mixed+fcfa4 oseo_call_function+14
+1040 c-mixed+148348 ordinary_to_primitive_value+7a4
+848 c-mixed+145240 to_primitive_value+33c
+720 c-mixed+144054 oseo_internal_to_number+13c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d6708 oseo_internal_math_builtin_dispatch+31c
+0 c-mixed+102c28 call_in_running_realm+680
+
+p73
+2832 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+2768 malloc+36c8 tiny_malloc_from_free_list+1a4
+2640 malloc+2dc4 tiny_malloc_should_clear+110
+2496 malloc+1be8 szone_malloc_should_clear+54
+2432 c-mixed+267b8 oseo_roots_allocate+9c
+2352 c-mixed+261a94 oseo_function_1+54
+1728 c-mixed+262274 oseo_dispatch_function+13c
+1504 c-mixed+102888 call_in_running_realm+2e0
+1264 c-mixed+101950 call_once+1ec
+1072 c-mixed+fcfa4 oseo_call_function+14
+1040 c-mixed+148348 ordinary_to_primitive_value+7a4
+848 c-mixed+145240 to_primitive_value+33c
+720 c-mixed+144054 oseo_internal_to_number+13c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d6708 oseo_internal_math_builtin_dispatch+31c
+0 c-mixed+102c28 call_in_running_realm+680
+
+p74
+2832 malloc+3960c _tiny_check_and_zero_inline_meta_from_freelist+4
+2768 malloc+36c8 tiny_malloc_from_free_list+1a4
+2640 malloc+2dc4 tiny_malloc_should_clear+110
+2496 malloc+1be8 szone_malloc_should_clear+54
+2432 c-mixed+267b8 oseo_roots_allocate+9c
+2352 c-mixed+261a94 oseo_function_1+54
+1728 c-mixed+262274 oseo_dispatch_function+13c
+1504 c-mixed+102888 call_in_running_realm+2e0
+1264 c-mixed+101950 call_once+1ec
+1072 c-mixed+fcfa4 oseo_call_function+14
+1040 c-mixed+148348 ordinary_to_primitive_value+7a4
+848 c-mixed+145240 to_primitive_value+33c
+720 c-mixed+144054 oseo_internal_to_number+13c
+592 c-mixed+1d8600 math_operand+98
+496 c-mixed+1d66c8 oseo_internal_math_builtin_dispatch+2dc
+0 c-mixed+102c28 call_in_running_realm+680

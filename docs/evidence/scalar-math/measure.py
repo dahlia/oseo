@@ -36,14 +36,19 @@ symbols = {}
 for line in subprocess.check_output(["nm", path], text=True).splitlines():
     fields = line.split()
     if len(fields) == 3 and fields[1] in "tT":
-        symbols[fields[2]] = fields[0]
+        name = fields[2]
+        if sys.platform == "darwin" and name.startswith("_"):
+            name = name[1:]
+        symbols[name] = fields[0]
 names = [dispatcher, provider, *callbacks]
 names += sorted(name for name in symbols if body.match(name))
 output = f"{path}-{gc}-{run}"
 with open(output + ".watch", "w") as file:
     file.writelines(f"{symbols[name]} {name}\n" for name in names)
 environment = {**os.environ, "OBSERVE": output + ".watch"}
-if path.endswith("-mixed"):
+if sys.platform == "darwin":
+    environment["DYLD_BIND_AT_LAUNCH"] = "1"
+elif path.endswith("-mixed"):
     # Otherwise the dynamic linker resolves floor() and sqrt() inside their
     # first dispatch, and its stack varies from run to run.
     environment["LD_BIND_NOW"] = "1"
@@ -51,6 +56,7 @@ if gc == "forced":
     environment["OSEO_GC_EVERY_SAFEPOINT"] = "1"
 else:
     assert gc == "ordinary"
+    environment.pop("OSEO_GC_EVERY_SAFEPOINT", None)
 with open(output + ".out", "w") as out, open(output + ".rows", "w") as rows:
     subprocess.run([path], env=environment, stdout=out, stderr=rows,
                    check=True)
