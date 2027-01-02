@@ -268,6 +268,8 @@ frame when it merges both entries.
 Replay
 ------
 
+Replay from `ecd4e40a9`, the last revision with *env.sh* and *build.ts*.
+
 ~~~~ sh
 source docs/evidence/scalar-math/env.sh
 mise run build

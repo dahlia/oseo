@@ -123,13 +123,13 @@ Procedure
 
 1.  Write the lowering and the two bodies. Correct them against the behavior
     tests, which report values and no stack figure.
-2.  Run [*replay.sh*](./replay.sh). It builds both selections from the same user
+2.  Run [*replay.sh*]. It builds both selections from the same user
     C in checked Zig, optimized Zig, and GCC with AddressSanitizer and
-    UndefinedBehaviorSanitizer. [*observe.c*](./observe.c) steps through every
+    UndefinedBehaviorSanitizer. [*observe.c*] steps through every
     dispatch three times for each collection mode. The largest of the three
     figures counts for each side, because the second trial once saw a peak vary
     between runs of one binary.
-3.  [*compare.py*](./compare.py) applies the resource limits and prints each
+3.  [*compare.py*] applies the resource limits and prints each
     failure.
 4.  From the first run of step 2, the bodies, the lowering, the selection, and
     the flags are fixed. If a criterion fails, the attempt ends. The record
@@ -140,6 +140,10 @@ Before this document was committed, three runs of each control executable gave
 identical figures in both collection modes. *compare.py* accepted those runs
 against a copy of themselves, and it rejected copies with one callback, peak,
 live-call count, or output line made worse.
+
+[*replay.sh*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/replay.sh
+[*observe.c*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/observe.c
+[*compare.py*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/compare.py
 
 
 What stays open

@@ -12,8 +12,8 @@ The [first macOS stack comparison](./MACOS-STACK.md#result) failed
 All Zig executable peaks and library entry displacements matched C.
 Whole peaks in Zig still rose in 17 pairs and fell in 13. The second rule
 does not bound library stack use in Zig. Clang kept the whole-dispatch
-limit. Keep the C control and harness pending the
-[preview gate](../PROTOCOL.md#what-stays-open) decision.
+limit. That closed the [preview gate](../PROTOCOL.md#what-stays-open), and the
+C control [left the tree](#what-adoption-removed).
 
 The unit's tests passed on `macos-aarch64` in `checked` and `optimized` builds
 and with the host C sanitizers, in
@@ -109,6 +109,8 @@ most 1.0010 times the control's size, as before.
 Replay
 ------
 
+Replay from `ecd4e40a9`.
+
 ~~~~ sh
 (
   set -e
@@ -135,7 +137,7 @@ The comparison needs a Linux x86-64 host that does nothing else. Stop other
 builds, agents, and virtual machines, and keep the power profile and clock
 policy fixed during the run. `strace` and `taskset` must be installed.
 
-1.  Check out the commit to judge, with no local changes, and run
+1.  Check out `ecd4e40a9` with no local changes, and run
     `mise install`.
 
 2.  Check the setup. This command runs every step once, prints only executable
@@ -169,21 +171,27 @@ recorded verdict again. No timing from the shared development host is recorded
 here or was used.
 
 
-Files used by the control
--------------------------
+What adoption removed
+---------------------
 
-Keep these files and tests while the stage 1 gate remains open.
+`G-STAGE1` closed on 2027-01-02, after the second macOS stack comparison. The
+files that existed only for the control then left the tree. Revision
+`ecd4e40a9` is the last one that has them:
 
  -  *control.ts* and *control.c.txt* in *tests/scalar-entry/math/*;
  -  the control's side of *compare.ts*, and the limits test in
-    *tests/runtime-scalar-entry.test.ts* that compares with it;
+    *tests/runtime-scalar-entry.test.ts* that compared with it;
  -  *build.ts*, *replay.sh*, *env.sh*, *measure.py*, *compare.py*, *observe.c*,
     *gate.ts*, and *failures.c* next to the [attempt's record](../README.md),
     and *stage.ts*, *time.py*, *observe-macos.c*, *observer.sh*,
     *stack-test.S*, *peak-sites.h*, *peak-sites.sh*, *boundary.h*,
     *boundary.sh*, *boundary-test.S*, *stubs.sh*, *build-boundary.sh*,
-    *run-boundary.py*, *boundary.py* and *test-boundary.py* here. If removed,
-    the records must name the last revision that has them.
+    *run-boundary.py*, *boundary.py*, and *test-boundary.py* here.
+
+Every replay in these records needs that revision or an earlier one that the
+record names. No test in the tree now measures the stack or the resource limits
+of these four functions against C. To judge another compiler version, build the
+last revision with it.
 
 The generator, its check, the comparison with the host under both
 specialization policies, and the records stay.

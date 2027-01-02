@@ -33,7 +33,7 @@ Keep the first complete comparison, pass or fail. Log each stopped process.
 Retry only a step gap (observer exit 113 or 114) with zero observation
 rows, using the same executable. Other stops leave the result unresolved.
 
-Run [*compare.py*](../compare.py) unchanged for all builds. Keep the
+Run [*compare.py*] unchanged for all builds. Keep the
 callback, body and provider live-call rules, callback displacements,
 slot and depth ceilings, restoration checks, output and event requirements.
 Record the whole-dispatch peak pairs and count both directions. They decide
@@ -57,12 +57,14 @@ checks, unmatched allocation origins, unknown operations or sites outside
 the map leave the attempt unresolved. Neither failure nor unresolved
 evidence permits closing G-STAGE1. Do not extend the map after observation.
 
+[*compare.py*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/compare.py
+
 
 How to pair sites
 -----------------
 
-[*boundary.sh*](./boundary.sh) adds [*boundary.h*](./boundary.h) and
-[*peak-sites.h*](./peak-sites.h) to a copy of the
+[*boundary.sh*] adds [*boundary.h*] and
+[*peak-sites.h*] to a copy of the
 [Mach observer](./MACOS-STACK.md#how-the-observer-counts) for Zig. Step
 through system code too. For each transfer, keep the instruction that
 branches into the import stub (or branches directly out), and the live
@@ -72,7 +74,7 @@ Use symbol-relative offsets after ASLR. Require a named entry at offset zero.
 The source map comes from
 [*runtime\_math.c*](../../../../packages/runtime-c/native/runtime_math.c),
 [*runtime\_primitive.c*](../../../../packages/runtime-c/native/runtime_primitive.c),
-the [control](../../../../tests/scalar-entry/math/control.ts) and
+the [control] and
 [packaged header](../../../../packages/runtime-c/native/runtime_math_scalar.generated.h).
 The changed helpers can move instructions in the unary switch and dispatcher.
 Both product forms call an internal provider. No external operation has an
@@ -98,13 +100,18 @@ the provider in place of its source-level `fmod` call. The optimized binary
 imports `fmod` elsewhere. The checked binary has a local copy. Neither
 observation exempts a transfer from the map.
 
+[*boundary.sh*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/boundary.sh
+[*boundary.h*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/boundary.h
+[*peak-sites.h*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/peak-sites.h
+[control]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/tests/scalar-entry/math/control.ts
+
 
 Allocation identity
 -------------------
 
 On the main thread, watch the executable's allocator stubs and
 `realpath(path, NULL)` from observer startup through program teardown.
-[*stubs.sh*](./stubs.sh) checks the imports, including possible aligned
+[*stubs.sh*] checks the imports, including possible aligned
 allocators. The Zig checked compiler support also imports a variant of
 `realpath` with a caller-supplied buffer. Oseo requests its own path with
 the plain symbol in
@@ -126,6 +133,8 @@ operands. Match each `free` to its ordinal, using zero for null. A successful
 stays fixed. Record the new size. Require no unaccounted live addresses at
 exit. A null allocation result, duplicate live address or unknown free
 prevents scoring.
+
+[*stubs.sh*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/stubs.sh
 
 
 Limits of the comparison
@@ -161,9 +170,12 @@ To test the scorer separately, use a new path, replace `both` with
 `control` in both commands and run `python3 "$root/test-boundary.py" "$out"`
 in place of the last command. It compares runs 1 to 3 with 4 to 6, then
 edits private copies to seed defects. The Clang observer runs the
-[original assembly tests](./stack-test.S). The Zig observer runs
-[a new one](./boundary-test.S) for a tail call, allocation identity,
+[original assembly tests]. The Zig observer runs
+[a new one] for a tail call, allocation identity,
 operand sizes and unequal entry depths.
+
+[original assembly tests]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/stack-test.S
+[a new one]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/boundary-test.S
 
 
 Checks before the freeze
@@ -184,7 +196,7 @@ for exact offsets in the first two rows of the map. The control also
 confirmed the unary tail branches.
 
 I ran the assembly tests on the M1. I then ran
-[*test-boundary.py*](./test-boundary.py) using six fresh C processes for
+[*test-boundary.py*] using six fresh C processes for
 each Zig case and the first six C processes per case from the
 [earlier diagnostic](./MACOS-STACK.md) for unchanged Clang scoring. The
 Zig controls used the original `c-` filenames on both sides. C passed
@@ -199,6 +211,8 @@ and raising a Clang peak. Raising only a Zig whole-dispatch peak left the
 verdict unchanged. Changing an enclosing symbol or introducing an unmapped
 operation, a missing file or a truncated trace produced an unresolved
 result. No candidate process had run under this method.
+
+[*test-boundary.py*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/test-boundary.py
 
 
 Result

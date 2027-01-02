@@ -1,10 +1,10 @@
 FFI rollout status
 ==================
 
-As of 2026-12-31, 33 of the 38 units in the [work graph](./WORK-GRAPH.md)
-have landed on the integration branch. The other five, F6-05, F7-04, and
-F8-01 to F8-03, wait for `G-STAGE1`, either directly or through a unit they
-depend on.
+As of 2027-01-02, 33 of the 38 units in the [work graph](./WORK-GRAPH.md)
+have landed on the integration branch. The other five are F6-05, F7-04, and
+F8-01 to F8-03. `G-STAGE1`, the gate that they waited for, closed on
+2027-01-02.
 
 The FFI fixtures of every landed unit passed on `macos-aarch64` in `checked`
 builds, and those of the runtime and user FFI tests also in `optimized` builds.
@@ -72,7 +72,13 @@ failed `peak-stack` in 19 of 1,374 pairs. The maintainer approved a
 [second attempt](../scalar-math/adoption/MACOS-SECOND.md#result) on 2027-01-02.
 It passed. All 916 Zig executable peaks and 3,768 library entry displacements
 matched C. That rule does not bound stack use inside libraries. All 458 Clang
-whole-dispatch peaks matched. Keep the C control while `G-STAGE1` stays open.
+whole-dispatch peaks matched.
+
+With that result `G-STAGE1` is closed: `math-scalar` qualified through its
+generated adapter on both execution targets. The control and the harness that
+only served the comparison left the tree afterwards. The
+[adoption record](../scalar-math/adoption/README.md#what-adoption-removed)
+names the last revision that has them.
 
 
 Maintainer decisions of 2026-12-29

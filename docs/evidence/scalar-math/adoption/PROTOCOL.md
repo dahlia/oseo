@@ -34,12 +34,14 @@ What will be judged
 The control
 -----------
 
-[*control.ts*](../../../../tests/scalar-entry/math/control.ts) puts the C
+[*control.ts*] puts the C
 helpers back into the packaged *runtime\_math.c* and drops the generated
 header. The result must have SHA-256
 `a99bcac6400de899d667ef9c129f2b5d4f0f4644da912c84407beefa6a5f96b2`, the digest
 of that file at `40aaf9ff`. Every other asset and the ABI number are the
 candidate's own. The control exists in *tests/* only.
+
+[*control.ts*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/tests/scalar-entry/math/control.ts
 
 
 Criteria
@@ -86,13 +88,16 @@ the figure.
 :   Every executable of the four inputs and of the Math namespace fixture is at
     most 1.01 times the control's size. The [timing limits](#timing) apply.
 
-The [test selection's harness](../replay.sh) applies the resource criteria, and
-[*gate.ts*](../gate.ts) applies `failure`, `memory`, `build`, and size.
+The [test selection's harness] applies the resource criteria, and
+[*gate.ts*] applies `failure`, `memory`, `build`, and size.
 [*test262.sh*](./test262.sh) runs the reviewed entries.
 
 The resource criteria are judged on the first run of *replay.sh* against the
 packaged form. After it, the bodies, the compiler, the header, and the edits to
 *runtime\_math.c* are fixed.
+
+[test selection's harness]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/replay.sh
+[*gate.ts*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/gate.ts
 
 
 Timing
@@ -104,11 +109,11 @@ Timing
 | Median cold archive build wall time                       |                      1.15 |
 | Median warm archive build wall time                       |                      1.10 |
 
-[*time.py*](./time.py) runs the frozen
+[*time.py*] runs the frozen
 [URI Encode runner](../../uri-encode-c-baseline/measure.py) on the control and
 then on the candidate. It changes only the inputs, their iteration counts, and
 the CPU variable. Each side is a copy of the built packages, made by
-[*stage.ts*](./stage.ts), and runs the public CLI with its own default runtime.
+[*stage.ts*], and runs the public CLI with its own default runtime.
 The four inputs are the unit's three workloads and *mixed.js*.
 
 The median absolute deviation may be at most 5% of the median for calls and 10%
@@ -119,6 +124,9 @@ samples. A criterion that is still noisy is unresolved. The verdict is a pass
 only if every criterion passes.
 
 A shared host cannot give this evidence. Nothing timed on one is recorded.
+
+[*time.py*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/time.py
+[*stage.ts*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/stage.ts
 
 
 Before the freeze

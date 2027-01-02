@@ -65,8 +65,10 @@ The Zig builds merge the unary entry into `math_unary_value()` and keep
 the product entry as a separate function, as they did with `math_imul()`. GCC
 merges both into the dispatcher. No attribute forces either choice. Another
 compiler version can decide differently, and no ordinary test measures the
-stack, so repeat [*replay.sh*](./replay.sh) when the pinned Zig or the
-sanitizer's GCC changes.
+stack. When the pinned Zig or the sanitizer's GCC changes, run the last
+revision of [*replay.sh*] with the new one.
+
+[*replay.sh*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/replay.sh
 
 
 Executable size
@@ -105,12 +107,13 @@ replaces that selection and moves the compiler to
 Replay
 ------
 
-Replay from `40aaf9ff`, which has the tightened harness. The scripts next to
-this record now judge the [packaged form](./adoption/PROTOCOL.md) instead.
-There, *gate.ts* prints the SHA-256 digests of the generated *scalar.h* and the
-routed *runtime\_math.c*. The first leaves out the header's stamp line, which
-covers absolute paths, and the runtime ABI number in the adapter's name. The C
-measured first, on `m5-170`, and the C at `40aaf9ff` both have these digests:
+Replay from `40aaf9ff`, which has the tightened harness. Later revisions
+of the scripts judge the [packaged form](./adoption/PROTOCOL.md) instead, and
+`ecd4e40a9` is the last that has them. There, *gate.ts* prints the SHA-256
+digests of the generated *scalar.h* and the routed *runtime\_math.c*. The first
+leaves out the header's stamp line, which covers absolute paths, and the
+runtime ABI number in the adapter's name. The C measured first, on `m5-170`,
+and the C at `40aaf9ff` both have these digests:
 
 ~~~~ text
 887f288716d1a0828f3e2255b53c25280392d50a78a48e3233fbb9e43cd83e8b
@@ -135,8 +138,8 @@ The header has 4,445 bytes without its stamp line.
 )
 ~~~~
 
-[*replay.sh*](./replay.sh) applies the resource limits.
-[*gate.ts*](./gate.ts), with [*failures.c*](./failures.c), checks `failure`,
+[*replay.sh*] applies the resource limits.
+[*gate.ts*], with [*failures.c*], checks `failure`,
 `memory`, `build`, and executable size. It was added after the stack run.
 
 Review tightened the harness after the run. *compare.py* now pairs the
@@ -156,6 +159,9 @@ tightened after that, and it passes in the three builds at `40aaf9ff`.
 The first drafts of *failures.c* set the wrong attempt number, because
 `oseo_context_fail_allocation_at()` restarts the count. Their output was
 discarded. The driver was corrected without a change to the candidate.
+
+[*gate.ts*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/gate.ts
+[*failures.c*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/failures.c
 
 
 What was open after this attempt
