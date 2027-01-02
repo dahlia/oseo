@@ -297,7 +297,7 @@ const mathOperand = fc.oneof(
 );
 
 test(
-  "generated Math operands match the C helpers and the host",
+  "generated Math operands match the host",
   { skip: nativeTarget == null ? "requires a supported native host" : false },
   async () => {
     await assertAsyncProperty(

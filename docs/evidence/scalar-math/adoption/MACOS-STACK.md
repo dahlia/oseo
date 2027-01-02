@@ -6,7 +6,7 @@ Protocol
 
 Compare the packaged `m5-172` bodies at `0602ed663` with the
 [adoption control](./PROTOCOL.md#the-control) on one `macos-aarch64` host.
-Use Node.js and [*build.ts*](../build.ts), identical emitted user C, and
+Use Node.js and [*build.ts*], identical emitted user C, and
 the repository's Zig `optimized`, Zig `checked`, and host C `checked`
 builds. Apple Clang with AddressSanitizer and UndefinedBehaviorSanitizer
 takes GCC's place. Keep the native flags, default specialization, and
@@ -41,7 +41,7 @@ below an unchanged stack pointer or stack on another thread. Instruction
 counts are diagnostic. Compare only within one build and collection mode.
 
 Apply [the original criteria](../PROTOCOL.md#criteria) with
-[*compare.py*](../compare.py). Require complete, repeatable event sequences
+[*compare.py*]. Require complete, repeatable event sequences
 and live counts, matching output, and the restoration checks in
 [*limits.c*](../../scalar-entry/limits.c). Take the largest displacement
 of the three runs on each side at each point. Pair in execution order.
@@ -56,6 +56,9 @@ The candidate must be at most the control in every pair. Reject an
 incomplete trace. The first complete comparison stands even on failure.
 Keep the implementations, flags, and limits fixed. Check the observer
 separately with a program that adds a live call and stack space.
+
+[*build.ts*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/build.ts
+[*compare.py*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/compare.py
 
 
 Result
@@ -156,7 +159,7 @@ siblings. A repeat cannot replace this result.
 How the observer counts
 -----------------------
 
-[*observer.sh*](./observer.sh) builds [*observe-macos.c*](./observe-macos.c)
+[*observer.sh*] builds [*observe-macos.c*]
 with the SDK's Mach exception server. Both executables link the same object.
 The main thread takes the traps. A second thread reads its registers, records
 events in static storage, and returns the register state unchanged. The main
@@ -174,7 +177,7 @@ pointer.
 An inner `RET` can return with a different stack pointer. During control trials,
 Apple's sanitizer runtime called a helper that restored 2,064 bytes of its
 caller's frame before returning. The return still consumes exactly one link.
-[*stack-test.S*](./stack-test.S) exercises that case, an indirect call, and a
+[*stack-test.S*] exercises that case, an indirect call, and a
 tail branch. A second version adds a 32-byte frame and an authenticated
 indirect call. Each of 3,000 dispatches in each version produced these figures.
 
@@ -212,6 +215,10 @@ once per collection mode. In the Zig checked control with forced collection,
 only that incomplete observation. The 24 complete traces matched the original
 event sequences, live counts, and output. The comparison uses only the
 original displacements.
+
+[*observer.sh*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/observer.sh
+[*observe-macos.c*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/observe-macos.c
+[*stack-test.S*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/stack-test.S
 
 
 Replay
@@ -268,7 +275,7 @@ event counts, output, and live calls.
 
 Group consecutive runs into disjoint triples. Pair triple 1 with 2, 3 with
 4, and so on. Use the earlier triple as the reference and the later one
-as the challenger. Apply [*compare.py*](../compare.py) unchanged, with
+as the challenger. Apply [*compare.py*] unchanged, with
 C in both roles. A comparison fails if any dispatch's largest displacement
 in the second triple exceeds its largest in the first. Report failures per
 build, program and mode, the number of varying dispatches, and the largest
@@ -511,9 +518,20 @@ for i in $(seq 1 12); do
 done
 ~~~~
 
-[*peak-sites.sh*](./peak-sites.sh) adds [*peak-sites.h*](./peak-sites.h)
+[*peak-sites.sh*] adds [*peak-sites.h*]
 to a private copy of the observer. Each *.watch.paths* file gives the
 first instruction to set the peak, its live chain and the transfers from
 the main image to other images. Each transfer records the last local
 instruction, often an import stub, the live continuation, the destination,
 the displacement and, for recognized allocations, the requested sizes.
+
+[*peak-sites.sh*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/peak-sites.sh
+[*peak-sites.h*]: https://github.com/dahlia/oseo/blob/ecd4e40a9ef8208754398ec57c9b62a00e200ae6/docs/evidence/scalar-math/adoption/peak-sites.h
+
+
+Second attempt
+--------------
+
+The maintainer approved a [second attempt](./MACOS-SECOND.md) on 2027-01-02.
+It [passed](./MACOS-SECOND.md#result) under a separate protocol. The first
+verdict above stands.

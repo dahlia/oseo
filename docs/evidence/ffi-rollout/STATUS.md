@@ -1,10 +1,10 @@
 FFI rollout status
 ==================
 
-As of 2026-12-31, 33 of the 38 units in the [work graph](./WORK-GRAPH.md)
-have landed on the integration branch. The other five, F6-05, F7-04, and
-F8-01 to F8-03, wait for `G-STAGE1`, either directly or through a unit they
-depend on.
+As of 2027-01-02, 33 of the 38 units in the [work graph](./WORK-GRAPH.md)
+have landed on the integration branch. The other five are F6-05, F7-04, and
+F8-01 to F8-03. `G-STAGE1`, the gate that they waited for, closed on
+2027-01-02.
 
 The FFI fixtures of every landed unit passed on `macos-aarch64` in `checked`
 builds, and those of the runtime and user FFI tests also in `optimized` builds.
@@ -68,11 +68,19 @@ Linux, including timing on an exclusive host. The tests passed on
 `macos-aarch64` in `checked` and `optimized` builds. The full local gate passed
 at commits `5130569c7`, `e4047621d`, and `b2810e030`.
 
-The [macOS stack comparison](../scalar-math/adoption/MACOS-STACK.md#result)
-failed `peak-stack` in 19 of 1,374 pairs. In the optimized mixed program with
-ordinary collection, dispatch 22 used 896 bytes against 576 in C. The
-[attempt's protocol](../scalar-math/PROTOCOL.md#what-stays-open) requires a
-pass before a preview opens. Keep the control while `G-STAGE1` stays open.
+The
+[first macOS stack comparison](../scalar-math/adoption/MACOS-STACK.md#result)
+failed `peak-stack` in 19 of 1,374 pairs. The maintainer approved a
+[second attempt](../scalar-math/adoption/MACOS-SECOND.md#result) on 2027-01-02.
+It passed. All 916 Zig executable peaks and 3,768 library entry displacements
+matched C. That rule does not bound stack use inside libraries. All 458 Clang
+whole-dispatch peaks matched.
+
+With that result `G-STAGE1` is closed: `math-scalar` qualified through its
+generated adapter on both execution targets. The control and the harness that
+only served the comparison left the tree afterwards. The
+[adoption record](../scalar-math/adoption/README.md#what-adoption-removed)
+names the last revision that has them.
 
 
 Maintainer decisions of 2026-12-29

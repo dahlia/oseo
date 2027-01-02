@@ -40,10 +40,7 @@ import {
   nativeBuildConfiguration,
   nativeToolchain,
 } from "./native-toolchain.ts";
-import {
-  compareMathLimits,
-  compareMathScalar,
-} from "./scalar-entry/math/compare.ts";
+import { compareMathScalar } from "./scalar-entry/math/compare.ts";
 import { mathEdges } from "./scalar-entry/math/program.ts";
 import { selectScalar } from "./scalar-entry/runtime.ts";
 
@@ -277,7 +274,7 @@ test(
 );
 
 test(
-  "scalar Math functions match the C helpers and the host",
+  "scalar Math functions match the host",
   {
     skip: nativeTarget == null ? "requires a supported native host" : false,
   },
@@ -288,12 +285,4 @@ test(
         [mathEdges[(i * 11 + 5) % mathEdges.length]!, x] as const,
       ]),
     ),
-);
-
-test(
-  "scalar Math functions keep the resource limits of the C helpers",
-  {
-    skip: nativeTarget == null ? "requires a supported native host" : false,
-  },
-  compareMathLimits,
 );

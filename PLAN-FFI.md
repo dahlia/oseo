@@ -687,7 +687,8 @@ Pilot and rollout
     step 1. A qualifying built-in must exercise a generated adapter before
     either preview opens. The first runtime stage
     [closed without one](./PLAN-RUNTIME-MIGRATION.md#migrate-type-2-with-the-current-interfaces),
-    so the internal rollout continues while both previews remain pending.
+    and the [`math-scalar` unit](./docs/evidence/scalar-math/README.md)
+    qualified during the second one.
 4.  Complete the synchronous binding and [asynchronous completion
     contracts](#asynchronous-binding-sketch). Implement the reusable UTF-16
     read, scalar and width checks, access-mode and range checks, structured
@@ -746,7 +747,7 @@ The first runtime stage has closed, so work on the remaining steps can start.
 Stabilization closes the FFI stage when the probes, trusted extensions, and
 both previews have evidence. Record that result in the
 [runtime migration work plan][migration-work-plan] before starting Type 3
-migrations. With no qualifying built-in, that condition cannot yet be met.
+migrations.
 The [FFI stage][ffi-stage] of the work plan records the ordering problem and
 the interpretation that the maintainer confirmed.
 

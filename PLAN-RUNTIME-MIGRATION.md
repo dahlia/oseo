@@ -20,9 +20,9 @@ It adopted nothing. Nineteen units are deferred, two moved to Type 3, and
 every C implementation in its scope stays. The
 [FFI stage](#complete-the-expanded-ffi-plan) is in progress. Its
 [status record](./docs/evidence/ffi-rollout/STATUS.md) lists the finished
-units and the maintainer decisions that opened the remaining ones. Both FFI
-previews remain pending, because no built-in has qualified through a generated
-adapter.
+units and the maintainer decisions that opened the remaining ones. The
+[`math-scalar` unit](./docs/evidence/scalar-math/README.md) has since qualified
+through a generated adapter, which both FFI previews required.
 
 The private build path from the original pilot is available. A runtime provider
 lists each entry in `RuntimeInput.generatedInputs` with a file name, the
@@ -209,9 +209,9 @@ is a Type 3 candidate. The historical `Math.atan2()` stack result remains a
 deferral. Its next attempt requires evidence at the matched conversion edges,
 including a sibling callback.
 
-Both FFI previews remain pending, because the
+This stage left both FFI previews pending, because the
 [FFI preview gate](./PLAN-FFI.md#pilot-and-rollout) requires a built-in that
-qualifies through its generated adapter. Internal FFI work can continue.
+qualifies through its generated adapter. The next stage supplied one.
 
 Every measurement in this stage ran on `linux-x86_64-gnu`. No candidate
 reached execution on `macos-aarch64`, the `linux-aarch64-musl` cross-link, or
@@ -260,9 +260,13 @@ frozen limit on `linux-x86_64-gnu` that needs no exclusive host, and its
 [packaged form](./docs/evidence/scalar-math/adoption/README.md) meets all of
 them there, including the timing limits measured on an exclusive host. The
 unit's tests also passed on `macos-aarch64`, so the TypeScript bodies are
-adopted from `m5-172`. The previews stay pending until the attempt's stack
-figures exist for `macos-aarch64`, and the C control stays in the tests until
-then.
+adopted from `m5-172`. The
+[first stack comparison](./docs/evidence/scalar-math/adoption/MACOS-STACK.md)
+on `macos-aarch64` failed, and C failed the same rule against itself. The
+maintainer approved a
+[second method](./docs/evidence/scalar-math/adoption/MACOS-SECOND.md), fixed
+before the candidate ran, and the unit passed it on 2027-01-02. That meets the
+preview gate.
 
 ### Migrate Type 3 in dependency order
 
